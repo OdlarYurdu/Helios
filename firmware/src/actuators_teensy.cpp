@@ -1,3 +1,5 @@
+// helios headers first: Arduino.h defines a bit() macro (see the header).
+#include "actuators.h"
 #include "actuators_teensy.h"
 
 #include <Arduino.h>
