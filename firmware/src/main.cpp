@@ -8,18 +8,19 @@
 #include <Arduino.h>
 
 #include "helios/sequencer.h"
+#include "actuators_teensy.h"
 #include "sensors_teensy.h"
 
 namespace {
 helios::Snapshot g_snap;
+helios::Sequencer g_seq;  // stepped by [link]; read by [can] [servo] [io]
 uint32_t g_lastTickMs = 0;
 }  // namespace
 
 void setup() {
     Serial.begin(115200);
     helios::fw::sensorsBegin();  // [sensors]
-    // [can]
-    // [servo]
+    helios::fw::actuatorsBegin();  // [can] [servo] [io] all outputs off
     // [sd]
     // [link]
 }
@@ -37,5 +38,5 @@ void loop() {
     // [can] fill CAN channels into g_snap
     // [io] fill g_snap.inputs
     // [link] [sd] sequencer step, telemetry, logging
-    // [can] [servo] [io] apply outputs
+    helios::fw::actuatorsApply(now, g_seq, g_snap);  // [can] [servo] [io] apply outputs
 }
