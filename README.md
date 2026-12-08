@@ -14,10 +14,11 @@ core code and the console does not change.
 | Part | Folder | What it does |
 |---|---|---|
 | **Shared core** | `common/` | Channel list, outputs and inputs, link protocol, abort limits and the test sequencer. Plain C++17, no Qt, no heap: the Teensy firmware will compile the same files. |
-| **Simulator** | `sim/` | `helios1-sim` pretends to be the PCU. It runs the real sequencer at 1 kHz against a simple model of the stand and talks the real protocol over UDP. |
+| **Simulator** | `sim/` | `helios1-sim` pretends to be the PCU. It runs the real sequencer at 1 kHz against a simple model of the stand and talks the real protocol over UDP with the same `PcuRuntime` as the Teensy. |
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
 | **Tests** | `tests/` | 20 tests: protocol, sensor voting, 3 s and 10 s burns, TVC servo gate and every abort path. |
-| **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md) and [sequence and abort logic](docs/SEQUENCE.md). |
+| **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). |
+| **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md) and [sequence and abort logic](docs/SEQUENCE.md). |
 
 ## Build
 
@@ -57,8 +58,11 @@ cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DHELIOS_BUILD_SIM=OFF
 Terminal 1 — the pretend PCU:
 
 ```bash
-./build/helios1-sim
+./build/helios1-sim                   # add --log run.H1L to also write the PCU SD log format
 ```
+
+The simulator uses the same link and logging code as the Teensy (`PcuRuntime`), so
+`./build/helios1-logdecode run.H1L` gives the same CSV you will get from the SD card.
 
 Terminal 2 — the console:
 

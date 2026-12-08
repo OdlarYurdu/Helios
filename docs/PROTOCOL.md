@@ -9,6 +9,10 @@ Both sides compile that file, so they cannot drift apart.
 - The PCU listens on **UDP 5005**. The ground station listens on **UDP 5006**.
 - The PCU sends telemetry to the address its last valid heartbeat or command came from.
 - There is **no wireless** anywhere in the command or abort path (HEL1-ELEC-002 §6.6).
+- Fixed addresses, no DHCP: PCU **10.10.0.10/24**, laptop **10.10.0.2** (any 10.10.0.x works).
+  Start the console with `helios1-ground --pcu 10.10.0.10`.
+- On the Teensy the protocol side is `PcuRuntime` (`common/src/pcu_runtime.cpp`, tested on the PC);
+  `firmware/src/eth_link.cpp` is only the QNEthernet socket.
 
 ## Packet
 
