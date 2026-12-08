@@ -13,7 +13,8 @@ bool inRange(State s, State from, State to) { return u8(s) >= u8(from) && u8(s) 
 
 bool has(uint16_t inputs, uint8_t i) { return (inputs & bit(i)) != 0; }
 
-float clamp01(float x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+// NaN -> 0: a bad division must never reach a pump command.
+float clamp01(float x) { return x > 0 ? (x < 1 ? x : 1) : 0; }
 
 }  // namespace
 
@@ -47,7 +48,7 @@ void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
 
     watchSensors(s);
 
-    // Safety layer L3: no heartbeat for 250 ms.
+    // Safety layer L3: no heartbeat for cfg.heartbeatTimeoutMs (250 ms built-in).
     if (!heartbeatOk_ && state_ != State::Safe && state_ != State::Safing &&
         state_ != State::Shutdown && state_ != State::Purge) {
         abort(AbortReason::HeartbeatLost, kNoChannel, nowMs);
@@ -474,7 +475,10 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             if (el < cfg_.fuelMainLagMs) {
                 o = static_cast<uint16_t>(o | bit(V15_FUEL_MAIN) | bit(V8_LOX_TANK_OUTLET) | bit(V13_FUEL_TANK_OUTLET));
             }
-            const float k = 1.0f - clamp01(static_cast<float>(el) / static_cast<float>(cfg_.pumpRampDownMs));
+            // stop.pump_ramp_down_ms = 0 (allowed by the limits file): stop at once.
+            const float k = cfg_.pumpRampDownMs == 0
+                                ? 0.0f
+                                : 1.0f - clamp01(static_cast<float>(el) / static_cast<float>(cfg_.pumpRampDownMs));
             pump_[0] = pumpAtShutdown_[0] * k;
             pump_[1] = pumpAtShutdown_[1] * k;
             if ((el >= cfg_.pumpRampDownMs && pumpsStopped(s)) || el >= cfg_.shutdownTimeoutMs) {

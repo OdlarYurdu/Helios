@@ -8,9 +8,9 @@ format = 1
 version = 1
 
 # --- Pumps (VESC set points) ---
-# LOX pump (PU1) mainstage speed [krpm]. 46 fixed by the pump team. Allowed 5 .. 55.
+# LOX pump (PU1) mainstage speed [krpm]. 46 fixed by the pump team. Allowed 5 .. 50.
 pump.lox_krpm = 46
-# Fuel pump (PU2) mainstage speed [krpm]. PLACEHOLDER: pump being redesigned. Allowed 5 .. 55.
+# Fuel pump (PU2) mainstage speed [krpm]. PLACEHOLDER: pump being redesigned. Allowed 5 .. 50.
 pump.fuel_krpm = 46
 # Below this a pump counts as stopped [krpm]. Allowed 0.1 .. 5.
 pump.stopped_krpm = 1
@@ -82,9 +82,9 @@ start.pc_check2_ms = 1000
 start.pc_check2_bar = 16
 
 # --- TVC servos (hold angle from ARMED until SAFE) ---
-# Servo 1 angle [deg]. Allowed -20 .. 20.
+# Servo 1 angle [deg]. Allowed -10 .. 10.
 tvc.hold1_deg = 5
-# Servo 2 angle [deg]. Allowed -20 .. 20.
+# Servo 2 angle [deg]. Allowed -10 .. 10.
 tvc.hold2_deg = 5
 # FIRE needs both servos this close [deg]. Allowed 0.05 .. 5.
 tvc.tolerance_deg = 0.5

@@ -10,6 +10,9 @@ the test sequence and the Teensy 4.1 firmware drivers are written and tested on 
 PC: the console runs against a simulator, and the firmware drivers are tested
 against fake chips. **The firmware has not run on a real Teensy yet.**
 
+Latest release: **v0.3.1** ([Releases](https://github.com/OdlarYurdu/Helios/releases)). What changed in each
+version is in [CHANGELOG.md](CHANGELOG.md).
+
 ![Ground station during a 10 s simulated burn at 46 krpm](docs/screenshot-mainstage.png)
 
 ## What is in this repository
@@ -22,7 +25,7 @@ against fake chips. **The firmware has not run on a real Teensy yet.**
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). |
 | **Limits file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt) goes on the PCU's SD card: abort limits, timings, pump speeds. No good file → no ARM. See [limits](docs/LIMITS.md). |
-| **Tests** | `tests/`, `firmware/test/` | 118 tests in 8 programs: protocol, sensor voting, 3 s and 10 s burns, every abort path, tank size and pump rise, the limits file, SD log, link, the watchdog kick, the bench shell, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
+| **Tests** | `tests/`, `firmware/test/` | 123 tests in 8 programs: protocol, sensor voting, 3 s and 10 s burns, every abort path, tank size and pump rise, the limits file, SD log, link, the watchdog kick, the bench shell, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
 | **Windows build** | `packaging/windows/` | Ready-to-run zip (no Qt install needed), built by GitHub Actions. See [Windows](#windows-no-build-needed). |
 | **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md), [limits file](docs/LIMITS.md). |
 
@@ -131,7 +134,7 @@ Use it to see every abort path before the real stand exists.
 ![Abort: chamber pressure below the floor 20 ms into mainstage, controlled shutdown, purge](docs/screenshot-abort.png)
 
 Every test is recorded to `~/helios1-recordings/helios1_<date>_<time>.csv`
-(one row per telemetry packet, 50 per second). Recording starts when the stand
+(one row per telemetry packet, 50 per second, with the abort reason and channel). Recording starts when the stand
 leaves SAFE and stops when it is SAFE again. The PCU's own SD log keeps every 1 ms sample.
 
 ## Run it with the real PCU (later)
@@ -155,6 +158,7 @@ The software is layers **L1–L3** of the safety design (HEL1-ELEC-001 §9):
 - **L1** abort limits checked 1000 times a second, with persistence filters
 - **L2** the operator ABORT button
 - **L3** heartbeat: if the PCU hears nothing from the console for 250 ms it aborts
+  (built-in value; `link.heartbeat_timeout_ms` in the limits file)
 
 The hard-wired layers — the watchdog (L4), the E-stop chain (L5) and the passive
 design (L6) — must work **without any software**. Never treat the console as the only
@@ -173,6 +177,8 @@ way to stop the stand.
 | 5 | **Pin map**: [`firmware/src/pins.h`](firmware/src/pins.h) does not match the pin map in ELEC-002 §6.3 (different SPI split, CAN, I/O boards, and pins 5/6 are DRDY lines instead of WDT_KICK/DO_EN). The watchdog kick is written and tested but sits on placeholder pin 54 until the schematic decides. | EL |
 | 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor) and the TVC hold angle are placeholders. | EL, TVC |
 | 7 | **ADS131M08** is out of stock at DigiKey until June 2027: order early or choose an alternative. | EL |
+| 8 | **Pack temperatures TT-37-1..4 have no sensor chosen yet**, so the firmware reports them as "not fitted". Their abort limit needs at least one good sensor, so **on the real PCU every ARM aborts after 0.5 s** ("no healthy sensor") and the *Sensors OK* lamp stays red. Choose the sensor and its scaling before the first ARM on the real PCU (the limits file cannot switch this limit off). | EL |
+| 9 | **Actuator faults are not reported yet.** The firmware checks VESC online/fault, main valve open/closed switches and TVC servo position, but the result is not sent to the console or written to the SD log. Only the bench firmware shows it. | EL, software |
 
 The PCU reads limits, timings and pump speeds from the SD card file ([docs/LIMITS.md](docs/LIMITS.md));
 the built-in values are in [`common/include/helios/config.h`](common/include/helios/config.h) and

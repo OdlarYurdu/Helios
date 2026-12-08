@@ -21,19 +21,20 @@ const char* stateName(State s) {
     return "?";
 }
 
+// No numbers here: the times and limits come from the limits file.
 const char* abortReasonText(AbortReason r) {
     switch (r) {
         case AbortReason::None: return "none";
         case AbortReason::Operator: return "operator pressed ABORT";
-        case AbortReason::HeartbeatLost: return "no heartbeat from the ground station for 250 ms";
+        case AbortReason::HeartbeatLost: return "no heartbeat from the ground station (link time-out)";
         case AbortReason::Redline: return "a sensor crossed its limit";
         case AbortReason::NoHealthySensor: return "no healthy sensor left for an abort channel";
-        case AbortReason::PrechargeFailed: return "pre-charge failed (bus below 90 % after 2 s)";
+        case AbortReason::PrechargeFailed: return "pre-charge failed (bus voltage too low at the time-out)";
         case AbortReason::ContactorFailed: return "contactor did not confirm closed";
-        case AbortReason::PressurizeTimeout: return "tanks did not reach pressure in 60 s";
-        case AbortReason::ChilldownTimeout: return "LOX pump not cold after 300 s";
+        case AbortReason::PressurizeTimeout: return "tanks did not reach pressure in time";
+        case AbortReason::ChilldownTimeout: return "LOX pump not cold in time";
         case AbortReason::FireCheckFailed: return "a go/no-go check went red during the count";
-        case AbortReason::IgniterNoConfirm: return "igniter not confirmed by T-0.5 s";
+        case AbortReason::IgniterNoConfirm: return "igniter current not seen in time";
         case AbortReason::StartPcLow: return "chamber pressure too low during start";
         case AbortReason::SafetyChainOpen: return "E-stop pressed or safety chain open";
         case AbortReason::ArmKeyOff: return "ARM key turned off";

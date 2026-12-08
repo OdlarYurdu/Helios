@@ -76,7 +76,8 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
         "QPushButton:hover { background:#e53935; }"
         "QPushButton:disabled { background:#4a2020; color:#a07070; }"));
     abort_->setToolTip(QStringLiteral("Stops the test at once. One click, no confirm.\n"
-                                      "Hot: controlled shutdown (LOX first). Cold: back to a safe state."));
+                                      "Hot: controlled shutdown (LOX first). Cold: back to a safe state.\n"
+                                      "Always enabled: even with LINK DOWN the PCU may still hear us."));
     connect(abort_, &QPushButton::clicked, this, [this] {
         // Sent three times: UDP can lose a packet, ABORT must arrive.
         for (int i = 0; i < 3; ++i) emit command(Cmd::Abort, 0);
@@ -115,7 +116,8 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
     hold_->setStyleSheet(buttonStyle(QStringLiteral("#455a64")));
     hold_->setMinimumHeight(38);
     safe_ = new ConfirmButton(QStringLiteral("SAFE"), QStringLiteral("#2e7d32"));
-    arm_->setToolTip(QStringLiteral("Closes the contactors after pre-charge. Beacon on."));
+    arm_->setProperty("tip0", QStringLiteral("Closes the contactors after pre-charge. Beacon on."));
+    arm_->setToolTip(arm_->property("tip0").toString());
     pressurize_->setToolTip(QStringLiteral("Closes the vents and opens He. Chill-down follows by itself."));
     fire_->setToolTip(QStringLiteral("Starts the T-10 s count. Needs every go/no-go check green."));
     hold_->setToolTip(QStringLiteral("Stops the count before ignition and goes back to READY."));
@@ -153,7 +155,7 @@ QWidget* CommandPanel::buildChecks() {
     const QVector<QPair<quint16, QString>> items = {
         {check::SafeChain, QStringLiteral("E-stop chain")},    {check::ArmKey, QStringLiteral("ARM key")},
         {check::ValvesSw, QStringLiteral("VALVES switch")},    {check::IgniterSw, QStringLiteral("IGNITER switch")},
-        {check::Precharge, QStringLiteral("Pre-charge done")}, {check::TanksInBand, QStringLiteral("Tanks 3.5–4.0 bar")},
+        {check::Precharge, QStringLiteral("Pre-charge done")}, {check::TanksInBand, QStringLiteral("Tanks in pressure band")},
         {check::LoxChilled, QStringLiteral("LOX pump cold")},  {check::SensorsOk, QStringLiteral("Abort sensors OK")},
         {check::Link, QStringLiteral("PCU hears us")},         {check::PumpsStopped, QStringLiteral("Pumps stopped")},
         {check::TvcInPosition, QStringLiteral("TVC servos at hold angle")},
@@ -287,17 +289,21 @@ void CommandPanel::setTelemetry(const Telemetry& t) {
 void CommandPanel::updateEnabled() {
     const bool ok = linkUp_ && have_;
     const State s = t_.state;
-    abort_->setEnabled(linkUp_);
+    // ABORT is never greyed out. "LINK DOWN" only means no telemetry reaches
+    // us: the PCU may still hear our heartbeat and keep running the test.
+    abort_->setEnabled(true);
     stage_->setEnabled(ok && s == State::Safe);
     setStage_->setEnabled(ok && s == State::Safe);
     // The PCU refuses ARM without a good limits file (AckResult::NoLimits);
     // the header says why.
     const bool limitsOk = t_.flags & flag::LimitsOk;
     arm_->setEnabled(ok && s == State::Safe && limitsOk);
-    arm_->setToolTip(limitsOk ? QString() : QStringLiteral("ARM refused: no valid limits file on the PCU's SD card"));
+    const QString tip = arm_->property("tip0").toString();
+    arm_->setToolTip(limitsOk ? tip : tip + QStringLiteral("\nARM refused: no valid limits file on the PCU's SD card"));
     pressurize_->setEnabled(ok && s == State::Armed && (t_.checks & check::Precharge));
     fire_->setEnabled(ok && s == State::Ready && (t_.checks & check::kAllForFire) == check::kAllForFire);
-    hold_->setEnabled(ok && s == State::Terminal && t_.tMs < -1500);
+    // TERMINAL ends at the spark time (ignition.spark_at_ms in the limits file).
+    hold_->setEnabled(ok && s == State::Terminal);
     safe_->setEnabled(ok && (s == State::Armed || s == State::Safing));
     manualBox_->setEnabled(ok && s == State::Safe);
 }

@@ -2,7 +2,52 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## 8 Dec (night) — fix: limits file refused on Linux with a comma locale (after v0.3.0)
+## 8 Dec (review) — full review: 3 bugs, console, limits ranges (next: v0.4.0)
+
+Bugs:
+
+- **`stop.pump_ramp_down_ms = 0` sent NaN to the pumps.** The file allows 0, but
+  the shutdown ramp divided by it: 0/0 = NaN, and the simulated pump speed stayed
+  NaN for good. Now 0 means "stop at once", and `clamp01` turns NaN into 0 so a bad
+  division can never reach a pump command (`common/src/sequencer.cpp`).
+- **A limits file saved by Windows Notepad ("UTF-8 with BOM") was refused** at
+  line 1. The 3 BOM bytes at the start are now skipped (`common/src/limits.cpp`).
+- **The simulator hung** when its UDP port was busy (a second `helios1-sim`) or the
+  `--log` path could not be opened: it printed the error and waited forever. Now it
+  exits with code 1 (`sim/main.cpp`).
+
+Console (`gui/`):
+
+- **ABORT stays enabled with LINK DOWN.** The link can be down one way only, so the
+  PCU may still hear us; before, the button went grey exactly when it was needed.
+- The ARM tooltip says why ARM is refused (no valid limits file).
+- HOLD is only enabled in the T-10 s count (it did nothing elsewhere).
+- Abort limits table: "always" only for limits that really are always active;
+  the ones not checked in SAFE now say "not SAFE".
+- Plot limit lines and the LINK DOWN message say "built-in", because the limits
+  file can change them.
+- The CSV recording has 3 new columns: `stage_s`, `abort_reason`, `abort_channel`.
+
+Limits file:
+
+- `pump.lox_krpm` / `pump.fuel_krpm`: allowed 5 .. **50** (was 55). The VESC driver
+  clamps at 50 krpm, so 55 was accepted but never reached.
+- `tvc.hold1_deg` / `tvc.hold2_deg`: allowed −10 .. **10** (was −20 .. 20), the
+  servo travel. New check: hold angle ± tolerance must fit in the ZT-40 range.
+- Abort messages no longer hold fixed numbers (250 ms, 60 s, 300 s …): the real values
+  come from the limits file.
+
+Firmware and small things:
+
+- Bench firmware: **a pump and its pre-charge relay are never on together**
+  (pump 1 ↔ KP1, pump 2 ↔ KP2): the motor current would go through the resistor.
+- PlatformIO versions pinned (Teensy platform 6.1.0, QNEthernet 0.37.0).
+- CMake project version 0.4.0. README: test count, open items 8 (pack temperature
+  sensors not chosen → every ARM on the real PCU aborts) and 9 (actuator faults not
+  reported yet).
+- 5 new tests (123 in total).
+
+## v0.3.1 — 8 Dec (night) — fix: limits file refused on Linux with a comma locale
 
 - **Bug:** on a Linux PC set to Azerbaijani (`az_AZ`), Turkish, German, ... the
   simulator read `0.95` in `helios1-limits.txt` as "not a number": the GUI header
@@ -14,7 +59,7 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   `de_DE` so it really runs there.
 - Not affected: the Teensy firmware (no locales) and the Windows app.
 
-## 8 Dec (evening) — limits file on the SD card, bench firmware (after v0.2.0)
+## v0.3.0 — 8 Dec (evening) — limits file on the SD card, bench firmware
 
 - **Limits file** `helios1-limits.txt` on the PCU's SD card: abort limit values and
   their times, sequence timings and pump speeds (`common/include/helios/limits.h`,
@@ -41,7 +86,7 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   that `config/helios1-limits.txt` matches the built-in values.
 - The Windows zip also contains `helios1-limits.txt`.
 
-## 8 Dec (later) — simulator realism, watchdog, Windows build
+## v0.2.0 — 8 Dec (later) — simulator realism, watchdog, Windows build
 
 - **Pump head rise** in the simulator: new fault "Pumps: 30 % less rise" models a 55 krpm
   impeller at 46 krpm (affinity law, (46/55)² = 0.70) through the injector equation.

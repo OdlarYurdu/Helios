@@ -244,6 +244,14 @@ void BenchShell::out(const char* tag, const char* onOffArg, uint32_t nowMs, cons
         printf("REFUSED: %s (%s) is locked off in the bench firmware\r\n", kOutputs[o].tag, kOutputs[o].name);
         return;
     }
+    // KPn feeds VESC n through the pre-charge resistor: a running pump would
+    // pull its motor current through that resistor.
+    const int kpPump = o == out::KP1_PRECHARGE ? 0 : (o == out::KP2_PRECHARGE ? 1 : -1);
+    if (on && kpPump >= 0 && pumpKrpm_[kpPump] != 0) {
+        printf("REFUSED: pump %d is running; 'pump %d 0' first (its current would go through the pre-charge resistor)\r\n",
+               kpPump + 1, kpPump + 1);
+        return;
+    }
     if (on) {
         outputs_ = static_cast<uint16_t>(outputs_ | bit(o));
         outputOnAt_[o] = nowMs;
@@ -271,6 +279,12 @@ void BenchShell::pump(const char* w, const char* krpmArg, uint32_t nowMs) {
     if (k < 0 || k > cfg_.pumpMaxKrpm) {
         printf("REFUSED: bench limit is 0 .. %.1f krpm (a dry pump must not spin fast)\r\n",
                static_cast<double>(cfg_.pumpMaxKrpm));
+        return;
+    }
+    const uint8_t kp = p == 0 ? out::KP1_PRECHARGE : out::KP2_PRECHARGE;
+    if (k != 0 && (outputs_ & bit(kp))) {
+        printf("REFUSED: %s is on; 'out %s off' first (the motor current would go through the pre-charge resistor)\r\n",
+               kOutputs[kp].tag, kOutputs[kp].tag);
         return;
     }
     pumpKrpm_[p] = k;

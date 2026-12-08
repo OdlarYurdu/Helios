@@ -73,12 +73,15 @@ public:
         rt_.setObserver(this);
         rt_.setSdOk(true);
         plant_.setTankLitres(tankLitres);
+        // On a failure ok() stays false and main() exits: QCoreApplication::exit()
+        // does nothing before the event loop runs, and without the tick timer
+        // nothing would ever look at Ctrl+C.
         if (!sock_.bind(QHostAddress::Any, listenPort)) {
-            console() << "Cannot listen on UDP port " << listenPort << ": " << sock_.errorString() << Qt::endl;
-            QCoreApplication::exit(1);
+            console() << "Cannot listen on UDP port " << listenPort << ": " << sock_.errorString()
+                      << " (is another helios1-sim running?)" << Qt::endl;
             return;
         }
-        if (!logPath.isEmpty()) openLog(logPath);
+        if (!logPath.isEmpty() && !openLog(logPath)) return;
         connect(&sock_, &QUdpSocket::readyRead, this, [this] { receive(); });
         tick_.setTimerType(Qt::PreciseTimer);
         tick_.setInterval(1);
@@ -89,7 +92,10 @@ public:
               << ", telemetry to the ground station on port " << groundPort << Qt::endl;
         console() << "Propellant tanks: " << tankLitres << " L each"
                   << (tankLitres < 7.0f ? " (a 10 s burn stops early on the LOX level limit)" : "") << Qt::endl;
+        ok_ = true;
     }
+
+    bool ok() const { return ok_; }
 
     ~SimPcu() override {
         if (logFile_.isOpen()) {
@@ -105,12 +111,11 @@ private:
         return c;
     }
 
-    void openLog(const QString& path) {
+    bool openLog(const QString& path) {
         logFile_.setFileName(path);
         if (!logFile_.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             console() << "Cannot write the log " << path << ": " << logFile_.errorString() << Qt::endl;
-            QCoreApplication::exit(1);
-            return;
+            return false;
         }
         LogFileHeader h;
         h.sessionId = QRandomGenerator::global()->generate() | 1u;
@@ -119,6 +124,7 @@ private:
         for (uint8_t i = 0; i < kChannelCount; ++i) std::strncpy(h.tags[i], kChannels[i].tag, kLogTagSize);
         log_.begin(h, 0);
         console() << "Logging like the PCU SD card to " << path << " (decode with helios1-logdecode)" << Qt::endl;
+        return true;
     }
 
     void drainLog() {
@@ -237,6 +243,7 @@ private:
     LogWriter log_;
     QFile logFile_;
     PcuRuntime rt_;
+    bool ok_ = false;
 };
 
 int main(int argc, char** argv) {
@@ -320,5 +327,6 @@ int main(int argc, char** argv) {
     std::signal(SIGTERM, onSignal);
     SimPcu pcu(static_cast<quint16>(parser.value(listen).toUInt()),
                static_cast<quint16>(parser.value(ground).toUInt()), parser.value(logOpt), tankLitres, limits);
+    if (!pcu.ok()) return 1;
     return app.exec();
 }

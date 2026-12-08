@@ -11,7 +11,7 @@ enum class SimFault : uint8_t {
     ChamberPressureLow,     // Pc settles near 17 bar: below the 18.2 bar floor
     LoxTankOverpressure,    // regulator fails high on the LOX side
     LoxPumpOverspeed,       // LOX pump loses load and runs 20 krpm above its command
-                            // (the 62 krpm limit was set for 55 krpm: +10 is not caught)
+                            // (46 + 20 = 66 > 62 krpm limit; +10 would stay under it)
     BrokenWirePT04A,        // PT-04-1 loop open: the pair falls back to PT-04-2
     SlowPrecharge,          // controller 1 bus charges too slowly
     TvcServoStuck,          // TVC servo 1 does not move: FIRE stays blocked
