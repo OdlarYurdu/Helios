@@ -65,7 +65,10 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
     Ack a;
     a.commandSeq = h.seq;
     a.cmd = c.cmd;
-    a.result = seq_.command(c, nowMs, snap_);
+    if (observer_ == nullptr || !observer_->interceptCommand(c, a.result)) {
+        a.result = seq_.command(c, nowMs, snap_);
+    }
+    if (observer_ != nullptr) observer_->onCommand(c, a.result, nowMs);
     send(nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
 
     if (log_ != nullptr) {
@@ -112,6 +115,7 @@ void PcuRuntime::tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s) {
     while (seq_.popEvent(e)) {
         send(nowMs, [&](const Header& h, uint8_t* b, size_t c) { return encodeEvent(h, e, b, c); });
         if (log_ != nullptr) log_->event(nowUs, e);
+        if (observer_ != nullptr) observer_->onEvent(e, nowMs);
     }
 
     if (!sentTelemetry_ || nowMs - lastTelemetryMs_ >= cfg_.telemetryPeriodMs) {

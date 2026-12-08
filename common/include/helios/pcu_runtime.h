@@ -35,6 +35,30 @@ protected:
     ~PacketSink() = default;
 };
 
+// Optional hooks, for the simulator and for diagnostics. All no-ops by default.
+class PcuObserver {
+public:
+    // Called before the Sequencer sees a command. Return true and set result
+    // to answer it here instead (the simulator's SIM SWITCH / SIM FAULT).
+    virtual bool interceptCommand(const Command& c, AckResult& result) {
+        (void)c;
+        (void)result;
+        return false;
+    }
+    virtual void onCommand(const Command& c, AckResult result, uint32_t nowMs) {
+        (void)c;
+        (void)result;
+        (void)nowMs;
+    }
+    virtual void onEvent(const Event& e, uint32_t nowMs) {
+        (void)e;
+        (void)nowMs;
+    }
+
+protected:
+    ~PcuObserver() = default;
+};
+
 struct PcuRuntimeConfig {
     uint32_t telemetryPeriodMs = 20;     // 50 Hz to the ground station
     uint32_t safeLogPeriodMs = 20;       // SD log rate while SAFE (saves card space)
@@ -55,6 +79,8 @@ public:
     // Once per millisecond with the fresh sensor snapshot.
     void tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s);
 
+    void setObserver(PcuObserver* o) { observer_ = o; }
+
     bool heartbeatOk(uint32_t nowMs) const;
     bool hasGround() const { return hasGround_; }
     uint32_t groundIp() const { return groundIp_; }
@@ -71,6 +97,7 @@ private:
     PacketSink& sink_;
     LogWriter* log_;
     PcuRuntimeConfig cfg_;
+    PcuObserver* observer_ = nullptr;
 
     Snapshot snap_;
 
