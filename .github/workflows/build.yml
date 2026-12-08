@@ -28,3 +28,21 @@ jobs:
           cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DHELIOS_BUILD_SIM=OFF
           cmake --build build
           ctest --test-dir build --output-on-failure
+
+  firmware:
+    # Teensy 4.1 firmware build (PlatformIO). The drivers' host tests run in
+    # the two jobs above through ctest.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('firmware/platformio.ini') }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build firmware
+        run: cd firmware && pio run -e teensy41
