@@ -60,6 +60,7 @@ struct Stand {
     bool sawState[static_cast<int>(State::COUNT)] = {};
     uint16_t outputsEver = 0;
     float maxPc = 0;
+    uint32_t mainstageMs = 0;
     // When the mains closed during the last shutdown.
     int32_t loxMainClosedAt = -1, fuelMainClosedAt = -1;
 
@@ -72,10 +73,14 @@ struct Stand {
         if ((before & bit(out::V10_LOX_MAIN)) && !(now & bit(out::V10_LOX_MAIN))) loxMainClosedAt = ms;
         if ((before & bit(out::V15_FUEL_MAIN)) && !(now & bit(out::V15_FUEL_MAIN))) fuelMainClosedAt = ms;
         const float pumps[2] = {seq.pumpCommandKrpm(0), seq.pumpCommandKrpm(1)};
-        plant.step(1, now, pumps);
+        const float tvc[2] = {seq.tvcCommandDeg(0), seq.tvcCommandDeg(1)};
+        plant.step(1, now, pumps, tvc);
         sawState[static_cast<int>(seq.state())] = true;
         outputsEver |= now;
-        if (seq.state() == State::Mainstage) maxPc = std::fmax(maxPc, snap.value[ch::PT28]);
+        if (seq.state() == State::Mainstage) {
+            maxPc = std::fmax(maxPc, snap.value[ch::PT28]);
+            ++mainstageMs;
+        }
         Event e;
         while (seq.popEvent(e)) {
         }
@@ -123,8 +128,10 @@ TEST(telemetry_round_trip) {
     t.inputs = 0x03FF;
     t.flags = flag::SimMode | flag::LinkAlive;
     t.checks = check::kAllForFire;
-    t.pumpCmdKrpm[0] = 55.0f;
-    t.pumpCmdKrpm[1] = 54.5f;
+    t.pumpCmdKrpm[0] = 46.0f;
+    t.pumpCmdKrpm[1] = 45.5f;
+    t.tvcCmdDeg[0] = 5.0f;
+    t.tvcCmdDeg[1] = -2.5f;
     for (int i = 0; i < kChannelCount; ++i) {
         t.value[i] = static_cast<float>(i) * 1.5f - 3.0f;
         t.status[i] = static_cast<uint8_t>(i % 5);
@@ -145,6 +152,7 @@ TEST(telemetry_round_trip) {
     CHECK(decodeTelemetry(p, pn, r));
     CHECK(r.state == State::Mainstage && r.abortChannel == ch::PT28 && r.tMs == -1234);
     CHECK(r.outputs == 0xBEEF && r.flags == t.flags && r.checks == t.checks);
+    CHECK(r.tvcCmdDeg[0] == 5.0f && r.tvcCmdDeg[1] == -2.5f);
     CHECK(std::memcmp(r.value, t.value, sizeof t.value) == 0);
     CHECK(std::memcmp(r.status, t.status, sizeof t.status) == 0);
 
@@ -174,6 +182,15 @@ TEST(command_round_trip) {
 }
 
 // ---------------------------------------------------------------- voting --
+
+TEST(every_channel_has_a_bus) {
+    for (int i = 0; i < kChannelCount; ++i) {
+        const char* b = busText(kChannels[i].daq);
+        CHECK(b[0] != '\0' && std::strcmp(b, "?") != 0);
+    }
+    CHECK(std::strcmp(busText("S2.7"), "ADS131M08 #2 · SPI") == 0);
+    CHECK(std::strcmp(busText("CAN 1"), "VESC 1 · CAN1 (isolated)") == 0);
+}
 
 TEST(pair_voting_rules) {
     float v[kChannelCount] = {};
@@ -218,6 +235,42 @@ TEST(nominal_hot_fire_3s) {
     CHECK(!(s.seq.outputs() & (bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR))));
     CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
     CHECK(s.seq.state() == State::Safe);
+}
+
+// The HELIOS 1 target: a full 10 s burn at 46 krpm with no abort.
+TEST(nominal_hot_fire_10s) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 40000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    CHECK(s.sawState[static_cast<int>(State::Mainstage)]);
+    // T0 to shutdown is 10 s; mainstage starts at T+1.0 s (second Pc check).
+    CHECK(s.mainstageMs >= 9000 && s.mainstageMs <= 10000);
+    CHECK(s.maxPc > 18.2f && s.maxPc < 26.0f);
+    CHECK(s.loxMainClosedAt > 0 && s.fuelMainClosedAt - s.loxMainClosedAt == 200);
+    // Not checked yet: propellant left at the end. With the 6.6 L tanks in
+    // the plant model the LOX tank runs dry near T+8 s (chill-down and the
+    // count use about a third of it). Real tank volumes are owed by S3.
+}
+
+TEST(tvc_servos_hold_angle_and_gate_fire) {
+    Stand s;
+    CHECK(s.toReady());
+    // Both servos settle at the hold angle once ARMED.
+    CHECK(std::fabs(s.snap.value[ch::ZT40_1] - 5.0f) < 0.5f);
+    CHECK(std::fabs(s.snap.value[ch::ZT40_2] - 5.0f) < 0.5f);
+    CHECK(s.seq.checks() & check::TvcInPosition);
+}
+
+TEST(stuck_tvc_servo_blocks_fire) {
+    Stand s;
+    s.plant.setFault(SimFault::TvcServoStuck, true);
+    CHECK(s.toReady());
+    CHECK(!(s.seq.checks() & check::TvcInPosition));
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Interlock);
+    CHECK(s.seq.state() == State::Ready);
 }
 
 TEST(hold_returns_to_ready) {

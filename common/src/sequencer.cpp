@@ -505,6 +505,16 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
 
 // -------------------------------------------------------------- checks ----
 
+bool Sequencer::tvcInPosition(const Snapshot& s) const {
+    if (state_ == State::Safe) return false;  // servos unpowered
+    const uint8_t chans[2] = {ch::ZT40_1, ch::ZT40_2};
+    for (int i = 0; i < 2; ++i) {
+        const Reading r = readChannel(s.value, s.status, chans[i]);
+        if (!r.valid || std::fabs(r.value - cfg_.tvcHoldDeg[i]) > cfg_.tvcToleranceDeg) return false;
+    }
+    return true;
+}
+
 uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
     uint16_t c = 0;
     if (has(s.inputs, in::SAFE_CHAIN)) c |= check::SafeChain;
@@ -516,6 +526,7 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
     if (loxChilled(s)) c |= check::LoxChilled;
     if (heartbeatOk) c |= check::Link;
     if (pumpsStopped(s)) c |= check::PumpsStopped;
+    if (tvcInPosition(s)) c |= check::TvcInPosition;
 
     bool sensorsOk = true;
     for (uint8_t i = 0; i < kChannelCount; ++i) {
@@ -568,6 +579,8 @@ void Sequencer::fillTelemetry(Telemetry& t) const {
     t.checks = checks_;
     t.pumpCmdKrpm[0] = pump_[0];
     t.pumpCmdKrpm[1] = pump_[1];
+    t.tvcCmdDeg[0] = tvcCommandDeg(0);
+    t.tvcCmdDeg[1] = tvcCommandDeg(1);
     uint16_t f = 0;
     if (heartbeatOk_) f |= flag::LinkAlive;
     if (state_ != State::Safe) f |= flag::ConfigLocked;

@@ -2,7 +2,8 @@
 //
 // Source: HEL1-ELEC-002 Rev A, §5.2 "The 46 signals" (TT-37 counts as four
 // channels here, one per pack) plus the two VESC bus voltages that the
-// pre-charge sequence needs (§4.3).
+// pre-charge sequence needs (§4.3), and the position feedback of the two
+// TVC servos (ZT-40-1/2), which hold the nozzle at a fixed angle.
 //
 // This file is plain C++17 with no heap and no Qt, so the Teensy firmware
 // can use the same table.
@@ -12,7 +13,7 @@
 
 namespace helios {
 
-enum class Unit : uint8_t { Bar, BarA, DegC, Percent, Lps, Krpm, GRms, KN, A, V };
+enum class Unit : uint8_t { Bar, BarA, DegC, Percent, Lps, Krpm, GRms, KN, A, V, Deg };
 
 // What the channel is used for. Abort channels must be healthy before FIRE.
 enum class Role : uint8_t { Monitor, Control, Abort, ControlAbort };
@@ -43,7 +44,7 @@ enum : uint8_t {
     PT18, ST19, VT19, PT20, FT21, PT22, TT23, TT24, PT25, TT26,
     PT27, PT28, PT29, TT30, TT31, TT32, VT33, WT34, IT35, IT36_1,
     IT36_2, ET36_1, ET36_2, TT37_1, TT37_2, TT37_3, TT37_4, TT38, TT39, BUS1,
-    BUS2,
+    BUS2, ZT40_1, ZT40_2,
     COUNT
 };
 }  // namespace ch
@@ -56,5 +57,16 @@ extern const ChannelInfo kChannels[kChannelCount];
 const char* unitText(Unit u);
 const char* statusText(ChannelStatus s);
 int findChannel(const char* tag);  // -1 if not found
+
+// The chip and the Teensy bus behind a DAQ slot, e.g. "S1.2" ->
+// "ADS131M08 #1 · SPI". Proposed PCU bus plan (Dec 2026 review):
+//   SPI  (fast)  S1, S2, S3, F   4 x ADS131M08, own CS + DRDY, CRC on, shared CLKIN/SYNC
+//   SPI1 (slow)  R               MAX31865 RTD
+//   SPI1 (slow)  T               MAX31856 thermocouple
+//   HS           pulse inputs    pump speed, fuel flow (timer capture)
+//   A            Teensy ADC      pack temperatures, TVC servo feedback
+//   CAN1, CAN2   VESC 1, VESC 2  one bus each, isolated transceiver (ISOW1044)
+// SD card on the built-in SDIO slot (not SPI). No I2C for any abort channel.
+const char* busText(const char* daq);
 
 }  // namespace helios

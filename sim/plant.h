@@ -3,7 +3,7 @@
 // sequence runs like the real one (pressures, chill-down, start, burn).
 //
 // Numbers come from HEL1-ELEC-002 §1–§4: Pc 20 bar, 0.52 L/s per side,
-// 55 krpm, 12S packs, pump rise 23.5 / 28.5 bar.
+// 46 krpm (pump team), 12S packs, pump rise 23.5 / 28.5 bar.
 #pragma once
 
 #include <cstdint>
@@ -21,7 +21,9 @@ public:
     // Advance the model by dtMs with the PCU's commanded outputs and pump
     // speed commands. The plant applies the hardware switches itself: a
     // valve without 24V_VALVE stays de-energised.
-    void step(uint32_t dtMs, uint16_t commandedOutputs, const float pumpCmdKrpm[2]);
+    // tvcCmdDeg: the two TVC servo commands (nullptr = keep the last ones).
+    void step(uint32_t dtMs, uint16_t commandedOutputs, const float pumpCmdKrpm[2],
+              const float* tvcCmdDeg = nullptr);
 
     // What the PCU would read right now.
     void read(Snapshot& s);
@@ -51,6 +53,7 @@ private:
     float loxLevel_ = 92.0f, fuelLevel_ = 92.0f;
     float loxInletC_ = 15.0f, loxInjC_ = 15.0f;
     float rpm_[2] = {0, 0};                    // krpm
+    float overspeed_ = 0;                      // krpm above rpm_[0] (fault)
     float qLox_ = 0, qFuel_ = 0;               // L/s
     float pc_ = 1.013f, pc2_ = 1.013f;         // bar(a)
     bool burning_ = false;
@@ -62,6 +65,8 @@ private:
     float packC_[4] = {24, 24, 25, 24};
     float escC_[2] = {28, 28};
     float igniterA_ = 0;
+    float tvcCmd_[2] = {0, 0};
+    float tvcDeg_[2] = {0, 0};
 };
 
 }  // namespace helios::sim

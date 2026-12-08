@@ -20,7 +20,7 @@ check abort limits → step the state machine → write outputs.
 | S5 | TERMINAL COUNT | + V13 fuel tank outlet, siren | T−1.5 s → S6 | any check goes red → SAFING; **HOLD** → S4 |
 | S6 | IGNITION | spark E1 on, chill valve closes | T0 → S7 | IT-35 below 1 A at T−0.5 s → SAFING (mains never open) |
 | S7 | START | T0 fuel main V15; T+0.1 s LOX main V10; pumps ramp T+0.1 → T+0.8 s; spark off T+0.5 s | Pc ≥ 16 bar at T+1.0 s → S8 | Pc ≤ 2 bar at T+0.3 s, or < 16 bar at T+1.0 s → HOT ABORT |
-| S8 | MAINSTAGE | mains open, pumps 55 krpm, all limits active | burn time reached → S9 | any limit → HOT ABORT |
+| S8 | MAINSTAGE | mains open, pumps 46 krpm, all limits active | burn time reached → S9 | any limit → HOT ABORT |
 | S9 | SHUTDOWN | pumps → 0 in 0.4 s; LOX main closes at once, fuel main 0.2 s later | both pumps < 1 krpm → S10 | 3 s → S10 anyway |
 | S10 | PURGE | vents still closed | 5 s → S11 | — |
 | S11 | SAFING | every valve off (mains closed, vents open, He closed); contactors open once pumps stop | operator **SAFE** | — |
@@ -85,5 +85,7 @@ These are choices made in the code where the documents do not say:
 2. **Igniter confirmation** = spark-unit current IT-35 ≥ 1 A. The Deputy CE owes the real method (current or ion probe).
 3. **PURGE** has no valve: the ELEC-002 output list has no purge valve. The 5 s state is kept so the sequence is complete; OUT15 is the spare for it.
 4. **Chill-down** must hold for 3 s (like the 5 s tank-pressure hold) so the state does not chatter at the limit.
-5. **Pump set point** 55 krpm for both pumps (ELEC-002 §2.2 design point).
+5. **Pump set point** 46 krpm for both pumps (fixed by the pump team, Dec 2026; ELEC-002 §2.2 said ≤ 55 krpm). Head rise at 46 krpm and the over- and underspeed limits are still owed by the pump team.
 6. **Start checks** (Pc > 2 bar at T+0.3 s, ≥ 16 bar at T+1.0 s) are from ELEC-001 and are compared with the chamber pressure channels as read (bar(a)).
+7. **TVC servos** hold a fixed angle (5° each, to confirm) from ARMED until SAFE. FIRE needs both feedback channels ZT-40-1/2 within ±0.5° of the hold angle (go/no-go "TVC servos at hold angle"); a servo that leaves the window during the count aborts like any other failed check. Servo power is assumed to come from 24V_ARM. There is no abort limit on servo position during the burn yet: that would be a new limit and needs team sign-off.
+8. **Propellant for a 10 s burn**: with the 6.6 L tanks in the plant model, chill-down and the 10 s count use about a third of the LOX, and the LOX tank runs dry near T+8 s. Real tank volumes and a low-level limit (LT-06, LT-09) are owed by S3.

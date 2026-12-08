@@ -134,6 +134,7 @@ QWidget* CommandPanel::buildChecks() {
         {check::Precharge, QStringLiteral("Pre-charge done")}, {check::TanksInBand, QStringLiteral("Tanks 3.5–4.0 bar")},
         {check::LoxChilled, QStringLiteral("LOX pump cold")},  {check::SensorsOk, QStringLiteral("Abort sensors OK")},
         {check::Link, QStringLiteral("PCU hears us")},         {check::PumpsStopped, QStringLiteral("Pumps stopped")},
+        {check::TvcInPosition, QStringLiteral("TVC servos at hold angle")},
     };
     for (int i = 0; i < items.size(); ++i) {
         auto* lab = new QLabel;

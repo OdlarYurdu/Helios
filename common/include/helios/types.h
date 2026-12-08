@@ -105,9 +105,11 @@ enum : uint16_t {
     SensorsOk = 1u << 7,
     Link = 1u << 8,
     PumpsStopped = 1u << 9,
+    TvcInPosition = 1u << 10,  // both TVC servos at their hold angle
 };
 constexpr uint16_t kAllForFire = SafeChain | ArmKey | ValvesSw | IgniterSw | Precharge |
-                                 TanksInBand | LoxChilled | SensorsOk | Link | PumpsStopped;
+                                 TanksInBand | LoxChilled | SensorsOk | Link | PumpsStopped |
+                                 TvcInPosition;
 }  // namespace check
 
 // Bits of Telemetry::flags.

@@ -28,7 +28,7 @@
 
 namespace helios {
 
-constexpr uint8_t kProtocolVersion = 1;
+constexpr uint8_t kProtocolVersion = 2;  // 2: TVC servo commands + ZT-40 channels
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;
@@ -60,6 +60,7 @@ struct Telemetry {
     uint16_t flags = 0;       // flag::
     uint16_t checks = 0;      // check::
     float pumpCmdKrpm[2] = {0, 0};
+    float tvcCmdDeg[2] = {0, 0};
     float value[kChannelCount] = {};
     uint8_t status[kChannelCount] = {};  // ChannelStatus
 };

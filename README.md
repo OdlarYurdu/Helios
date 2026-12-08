@@ -16,7 +16,7 @@ core code and the console does not change.
 | **Shared core** | `common/` | Channel list, outputs and inputs, link protocol, abort limits and the test sequencer. Plain C++17, no Qt, no heap: the Teensy firmware will compile the same files. |
 | **Simulator** | `sim/` | `helios1-sim` pretends to be the PCU. It runs the real sequencer at 1 kHz against a simple model of the stand and talks the real protocol over UDP. |
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
-| **Tests** | `tests/` | 16 tests: protocol, sensor voting, a full burn and every abort path. |
+| **Tests** | `tests/` | 20 tests: protocol, sensor voting, 3 s and 10 s burns, TVC servo gate and every abort path. |
 | **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md) and [sequence and abort logic](docs/SEQUENCE.md). |
 
 ## Build
@@ -78,7 +78,7 @@ A purple **SIMULATOR** badge shows that the data is not from the stand.
    becomes **READY / HOLD**.
 4. Check the **Go / no-go** list. All lamps green → **FIRE** is enabled.
 5. **FIRE** starts the T-10 s count. Ignition at T-1.5 s, fuel main at T0, LOX main at
-   T+0.1 s, pumps ramp to 55 krpm, burn, controlled shutdown (LOX first), purge.
+   T+0.1 s, pumps ramp to 46 krpm, burn, controlled shutdown (LOX first), purge.
 6. When the pumps stop, **SAFE** returns the stand to SAFE.
 
 **ABORT** works in every state with one click. **HOLD** stops the count before
@@ -132,6 +132,22 @@ console, in [`common/src/redlines.cpp`](common/src/redlines.cpp) and in
 [`common/include/helios/config.h`](common/include/helios/config.h).
 **Do not run a hot fire until every placeholder has a real number.**
 
+## PCU buses (proposed, Dec 2026)
+
+| Bus | What is on it | Why |
+|---|---|---|
+| SPI | 4 × ADS131M08 (slots S1, S2, S3, F) | The ADCs only have SPI; 8 ch × 24 bit at kHz rates needs Mbit/s; CRC on every frame |
+| SPI1 | MAX31865 RTD (R), MAX31856 thermocouple (T) | SPI-only chips; slow, kept off the fast ADC bus |
+| CAN1, CAN2 | VESC 1, VESC 2 | VESC is a smart device with native CAN; one bus each, isolated transceiver (ISOW1044) against ground loops |
+| Timer inputs | pump speed, fuel flow (HS) | pulse signals |
+| Teensy ADC | pack temperatures, TVC servo feedback (A) | slow, on-board |
+| SDIO | SD card logging | built-in slot, faster than SPI; SPI2 shares its pins |
+
+No I2C for any abort channel: it is slow, noise-sensitive near the motors and the igniter,
+and one stuck device hangs the whole bus. CAN is not used for sensors because each sensor
+would need its own MCU board, and classic CAN (1 Mbit/s) is too slow for the fast Pc and
+vibration channels. The console's channel table shows the chip and bus of every channel.
+
 ## Where the numbers come from
 
 - HEL1-ELEC-002 Rev A (11 Nov 2026) — channels, ranges, DAQ map, outputs, inputs, safety chain, abort table
@@ -140,9 +156,9 @@ console, in [`common/src/redlines.cpp`](common/src/redlines.cpp) and in
 
 ## Next steps
 
-1. **PCU firmware** (Teensy 4.1, PlatformIO): ADS131M08 and MAX31865 drivers, 4–20 mA
-   scaling and broken-wire detection, VESC CAN, Ethernet UDP — all wired into the
-   `common/` sequencer that is already tested here.
+1. **PCU firmware** (Teensy 4.1, PlatformIO): ADS131M08, MAX31865 and MAX31856 drivers,
+   4–20 mA scaling and broken-wire detection, VESC CAN, TVC servo PWM, Ethernet UDP —
+   all wired into the `common/` sequencer that is already tested here.
 2. Limits and timings from a versioned file on the SD card, locked once ARMED.
 3. Fill in the placeholders as the other teams send their numbers.
 4. Add the 15 Nov "group B" duplicate sensors to the channel map once their DAQ
