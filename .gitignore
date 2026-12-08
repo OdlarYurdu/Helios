@@ -8,3 +8,4 @@ CMakeLists.txt.user
 .vscode/
 .idea/
 firmware/.pio/
+*.H1L

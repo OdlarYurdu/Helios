@@ -1,0 +1,138 @@
+#include "sd_logger.h"
+
+#include <Arduino.h>
+#include <SdFat.h>
+
+#include <cstdio>
+#include <cstring>
+
+#include "helios/crc32.h"
+
+namespace helios::fw {
+namespace {
+
+// 1 GiB per file: about 55 min at 1 kHz, ~15 h at the 50 Hz SAFE rate.
+// A new file is opened when it is full.
+constexpr uint64_t kPreallocateBytes = 1ull << 30;
+// Ring in RAM2 (DMAMEM): 128 kB = ~0.4 s of 1 kHz samples. Covers the usual
+// SD write pauses (tens to a few hundred ms on a good card).
+constexpr size_t kRingBytes = 256 * kLogSector;
+constexpr uint32_t kSyncPeriodMs = 1000;
+constexpr int kMaxSectorsPerPass = 4;
+
+DMAMEM uint8_t g_ring[kRingBytes] __attribute__((aligned(32)));
+LogWriter g_writer(g_ring, sizeof g_ring);
+
+SdFs g_sd;
+FsFile g_file;
+bool g_ok = false;
+uint32_t g_fileNo = 0;
+uint64_t g_written = 0;
+uint32_t g_lastSyncMs = 0;
+bool g_dirty = false;
+
+bool quiet(State s) {
+    return s == State::Safe || s == State::Armed || s == State::Ready || s == State::Safing;
+}
+
+uint32_t makeSessionId(uint32_t fileNo) {
+    // File number + chip unique id + cycle counter: different for every boot
+    // and every file, so stale data on a re-used card never matches.
+    uint32_t words[4] = {fileNo, HW_OCOTP_CFG0, HW_OCOTP_CFG1, ARM_DWT_CYCCNT};
+    uint32_t id = crc32(reinterpret_cast<const uint8_t*>(words), sizeof words);
+    return id != 0 ? id : 1;
+}
+
+bool openNext() {
+    char name[16];
+    for (uint32_t n = g_fileNo + 1; n < 10000; ++n) {
+        std::snprintf(name, sizeof name, "LOG%04lu.H1L", static_cast<unsigned long>(n));
+        if (g_sd.exists(name)) continue;
+        if (!g_file.open(name, O_RDWR | O_CREAT | O_TRUNC)) return false;
+        if (!g_file.preAllocate(kPreallocateBytes)) {
+            g_file.close();
+            return false;
+        }
+        g_fileNo = n;
+        g_written = 0;
+
+        LogFileHeader h;
+        h.sessionId = makeSessionId(n);
+        h.unixTime = static_cast<uint32_t>(rtc_get());
+#ifdef HELIOS_GIT_HASH
+        std::strncpy(h.firmware, HELIOS_GIT_HASH, sizeof h.firmware);
+#else
+        std::strncpy(h.firmware, "dev", sizeof h.firmware);
+#endif
+        for (uint8_t i = 0; i < kChannelCount; ++i) std::strncpy(h.tags[i], kChannels[i].tag, kLogTagSize);
+        g_writer.begin(h, micros());
+        Serial.printf("SD: logging to %s (session %08lx)\n", name, static_cast<unsigned long>(h.sessionId));
+        return true;
+    }
+    return false;
+}
+
+void finishFile() {
+    g_writer.padSector();
+    while (const uint8_t* s = g_writer.frontSector()) {
+        if (g_file.write(s, kLogSector) != kLogSector) break;
+        g_written += kLogSector;
+        g_writer.popSector();
+    }
+    g_file.truncate();
+    g_file.sync();
+    g_file.close();
+}
+
+}  // namespace
+
+bool sdLogBegin() {
+    g_ok = g_sd.begin(SdioConfig(FIFO_SDIO)) && openNext();
+    if (!g_ok) Serial.println("SD: no card or cannot write: running WITHOUT on-board log");
+    return g_ok;
+}
+
+LogWriter* sdLogWriter() { return g_ok ? &g_writer : nullptr; }
+
+void sdLogService(State state) {
+    if (!g_ok) return;
+    for (int i = 0; i < kMaxSectorsPerPass; ++i) {
+        const uint8_t* s = g_writer.frontSector();
+        if (s == nullptr || g_sd.card()->isBusy()) break;
+        if (g_file.write(s, kLogSector) != kLogSector) {
+            Serial.println("SD: write failed, logging stopped");
+            g_ok = false;
+            return;
+        }
+        g_writer.popSector();
+        g_written += kLogSector;
+        g_dirty = true;
+    }
+
+    if (g_written + kLogSector * 2 >= kPreallocateBytes && quiet(state)) {
+        finishFile();
+        if (!openNext()) {
+            Serial.println("SD: cannot open the next file, logging stopped");
+            g_ok = false;
+        }
+        return;
+    }
+
+    const uint32_t now = millis();
+    if (g_dirty && quiet(state) && now - g_lastSyncMs >= kSyncPeriodMs && !g_sd.card()->isBusy()) {
+        g_file.sync();  // makes the data readable after a power cut
+        g_dirty = false;
+        g_lastSyncMs = now;
+    }
+}
+
+void sdLogClose() {
+    if (!g_ok) return;
+    finishFile();
+    g_ok = false;
+}
+
+bool sdLogOk() { return g_ok; }
+uint32_t sdLogBytesWritten() { return static_cast<uint32_t>(g_written); }
+
+}  // namespace helios::fw

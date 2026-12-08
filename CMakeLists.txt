@@ -22,6 +22,8 @@ add_library(helios_core STATIC
   common/src/protocol.cpp
   common/src/redlines.cpp
   common/src/sequencer.cpp
+  common/src/sdlog.cpp
+  common/src/pcu_runtime.cpp
 )
 target_include_directories(helios_core PUBLIC common/include)
 target_compile_options(helios_core PRIVATE ${HELIOS_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wconversion>)
@@ -38,6 +40,16 @@ add_executable(helios_tests tests/test_main.cpp)
 target_link_libraries(helios_tests PRIVATE helios_plant)
 target_compile_options(helios_tests PRIVATE ${HELIOS_WARNINGS})
 add_test(NAME helios_tests COMMAND helios_tests)
+
+add_executable(helios_link_log_tests tests/test_link_log.cpp)
+target_link_libraries(helios_link_log_tests PRIVATE helios_plant)
+target_compile_options(helios_link_log_tests PRIVATE ${HELIOS_WARNINGS})
+add_test(NAME helios_link_log_tests COMMAND helios_link_log_tests)
+
+# --- SD log decoder (host tool, no Qt) ---------------------------------------
+add_executable(helios1-logdecode tools/helios1-logdecode.cpp)
+target_link_libraries(helios1-logdecode PRIVATE helios_core)
+target_compile_options(helios1-logdecode PRIVATE ${HELIOS_WARNINGS})
 
 # --- Teensy firmware: drivers and their host tests (no Arduino, no Qt) --------
 add_subdirectory(firmware)

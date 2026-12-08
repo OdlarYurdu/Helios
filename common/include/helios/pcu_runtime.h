@@ -1,0 +1,122 @@
+// HELIOS 1 — the PCU main loop without any hardware: link protocol,
+// heartbeat watch, sequencer and SD logging glued together.
+//
+// The Teensy firmware feeds it UDP datagrams and a fresh Snapshot every
+// millisecond; the host tests feed it the plant model. So the heartbeat-loss
+// abort, the command/ack path and the logging are tested on the PC with the
+// same code that flies on the pad.
+//
+// Link rules (docs/PROTOCOL.md):
+//   - commands and heartbeats arrive on UDP 5005; bad packets are dropped silently
+//   - telemetry, events and acks go to the address of the last valid heartbeat
+//     or command, UDP 5006
+//   - no heartbeat for cfg.heartbeatTimeoutMs (250 ms) -> the Sequencer aborts
+//     (the abort logic itself is the Sequencer's, not changed here)
+//
+// Plain C++17, no heap, no Qt.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "helios/protocol.h"
+#include "helios/sdlog.h"
+#include "helios/sequencer.h"
+
+namespace helios {
+
+// Sends one UDP datagram to the ground station (port kGroundPort).
+// ip: IPv4 as four bytes a.b.c.d packed a | b<<8 | c<<16 | d<<24.
+class PacketSink {
+public:
+    virtual bool send(const uint8_t* data, size_t len, uint32_t ip) = 0;
+
+protected:
+    ~PacketSink() = default;
+};
+
+// Optional hooks, for the simulator and for diagnostics. All no-ops by default.
+class PcuObserver {
+public:
+    // Called before the Sequencer sees a command. Return true and set result
+    // to answer it here instead (the simulator's SIM SWITCH / SIM FAULT).
+    virtual bool interceptCommand(const Command& c, AckResult& result) {
+        (void)c;
+        (void)result;
+        return false;
+    }
+    virtual void onCommand(const Command& c, AckResult result, uint32_t nowMs) {
+        (void)c;
+        (void)result;
+        (void)nowMs;
+    }
+    virtual void onEvent(const Event& e, uint32_t nowMs) {
+        (void)e;
+        (void)nowMs;
+    }
+
+protected:
+    ~PcuObserver() = default;
+};
+
+struct PcuRuntimeConfig {
+    uint32_t telemetryPeriodMs = 20;     // 50 Hz to the ground station
+    uint32_t safeLogPeriodMs = 20;       // SD log rate while SAFE (saves card space)
+    uint32_t fullRateHoldMs = 10000;     // keep 1 kHz logging this long after returning to SAFE
+    uint32_t linkStatsPeriodMs = 1000;   // Link record in the log
+    bool simMode = false;                // set the SIM flag in telemetry
+};
+
+class PcuRuntime {
+public:
+    // log may be nullptr (no SD card): the PCU still runs, telemetry still goes out.
+    PcuRuntime(Sequencer& seq, PacketSink& sink, LogWriter* log,
+               const PcuRuntimeConfig& cfg = PcuRuntimeConfig{});
+
+    // One UDP datagram received on kPcuPort. Same clock as tick().
+    void onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, uint32_t nowMs, uint32_t nowUs);
+
+    // Once per millisecond with the fresh sensor snapshot.
+    void tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s);
+
+    void setObserver(PcuObserver* o) { observer_ = o; }
+
+    bool heartbeatOk(uint32_t nowMs) const;
+    bool hasGround() const { return hasGround_; }
+    uint32_t groundIp() const { return groundIp_; }
+    const LogLink& linkStats() const { return stats_; }  // totals since boot
+
+private:
+    template <typename Encode>
+    void send(uint32_t nowMs, Encode encode);
+    void fill(Telemetry& t) const;
+    void sendTelemetry(uint32_t nowMs);
+    bool logThisTick(uint32_t nowMs) const;
+
+    Sequencer& seq_;
+    PacketSink& sink_;
+    LogWriter* log_;
+    PcuRuntimeConfig cfg_;
+    PcuObserver* observer_ = nullptr;
+
+    Snapshot snap_;
+
+    bool hasGround_ = false;
+    uint32_t groundIp_ = 0;
+    bool heardHeartbeat_ = false;
+    uint32_t lastHeartbeatMs_ = 0;
+    uint32_t txSeq_ = 0;
+
+    uint32_t lastTelemetryMs_ = 0;
+    bool sentTelemetry_ = false;
+    uint32_t lastLogMs_ = 0;
+    bool loggedOnce_ = false;
+    uint32_t lastNotSafeMs_ = 0;
+    bool everNotSafe_ = false;
+    uint32_t lastStatsMs_ = 0;
+
+    LogLink stats_;
+    uint32_t gapSinceStats_ = 0;
+};
+
+}  // namespace helios
