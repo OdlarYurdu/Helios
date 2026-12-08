@@ -30,6 +30,10 @@ public:
 
     void setSwitch(uint8_t input, bool on);  // in::SAFE_CHAIN .. in::IGNITER_SW
     void setFault(SimFault f, bool on);
+
+    // Ground crew refills both tanks and the helium bottle (the simulator
+    // calls this when the stand returns to SAFE, so every run starts full).
+    void refill();
     bool fault(SimFault f) const { return (faults_ >> static_cast<uint8_t>(f)) & 1u; }
     uint16_t switches() const { return switches_; }
     uint16_t poweredOutputs() const { return powered_; }

@@ -237,6 +237,21 @@ TEST(nominal_hot_fire_3s) {
     CHECK(s.seq.state() == State::Safe);
 }
 
+// Each simulated run starts with full tanks: before refill() the LOX tank
+// stayed as the last burn left it, so a second run started half empty.
+TEST(plant_refill_restores_tanks) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 30000));
+    s.plant.read(s.snap);
+    CHECK(s.snap.value[ch::LT06] < 80.0f);
+    s.plant.refill();
+    s.plant.read(s.snap);
+    CHECK(s.snap.value[ch::LT06] > 91.0f && s.snap.value[ch::LT09] > 91.0f);
+}
+
 // The HELIOS 1 target: a full 10 s burn at 46 krpm with no abort.
 TEST(nominal_hot_fire_10s) {
     Stand s;
@@ -328,6 +343,22 @@ TEST(pump_overspeed_trips) {
     CHECK(s.runUntil(State::Shutdown, 20000));
     CHECK(s.seq.abortReason() == AbortReason::Redline);
     CHECK(s.seq.abortChannel() == ch::ST12);
+}
+
+// Pump speed limits must leave room around the set point. When the set point
+// moved from 55 to 46 krpm the 45 krpm underspeed limit was left behind,
+// 1 krpm under the command, where normal noise could abort a good burn.
+TEST(pump_speed_limits_clear_set_point) {
+    const float sp = SequencerConfig{}.pumpSetpointKrpm;
+    int found = 0;
+    for (size_t i = 0; i < kRedlineCount; ++i) {
+        const Redline& r = kRedlines[i];
+        if (r.channel != ch::ST12 && r.channel != ch::ST19) continue;
+        ++found;
+        if (r.low > -kNoLimit) CHECK(r.low <= 0.9f * sp);
+        if (r.high < kNoLimit) CHECK(r.high >= 1.1f * sp);
+    }
+    CHECK(found == 4);
 }
 
 TEST(lox_tank_overpressure_aborts_cold) {
