@@ -17,7 +17,8 @@ core code and the console does not change.
 | **Simulator** | `sim/` | `helios1-sim` pretends to be the PCU. It runs the real sequencer at 1 kHz against a simple model of the stand and talks the real protocol over UDP. |
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
 | **Tests** | `tests/` | 20 tests: protocol, sensor voting, 3 s and 10 s burns, TVC servo gate and every abort path. |
-| **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md) and [sequence and abort logic](docs/SEQUENCE.md). |
+| **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). |
+| **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md) and [sequence and abort logic](docs/SEQUENCE.md). |
 
 ## Build
 

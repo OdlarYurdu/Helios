@@ -9,9 +9,12 @@
 
 #include "helios/sequencer.h"
 #include "sensors_teensy.h"
+#include "eth_link.h"
+#include "sd_logger.h"
 
 namespace {
 helios::Snapshot g_snap;
+helios::Sequencer g_seq;  // stepped by [link]; read by [can] [servo] [io]
 uint32_t g_lastTickMs = 0;
 }  // namespace
 
@@ -20,14 +23,15 @@ void setup() {
     helios::fw::sensorsBegin();  // [sensors]
     // [can]
     // [servo]
-    // [sd]
-    // [link]
+    helios::fw::sdLogBegin();                                  // [sd]
+    helios::fw::linkBegin(g_seq, helios::fw::sdLogWriter());  // [link]
 }
 
 void loop() {
     helios::fw::sensorsPoll();  // [sensors] read every chip that has new data
     // [can] poll
-    // [link] poll
+    helios::fw::linkPoll(millis(), micros());  // [link] commands + heartbeats
+    helios::fw::sdLogService(g_seq.state());   // [sd] at most a few sectors, never waits
 
     const uint32_t now = millis();
     if (now == g_lastTickMs) return;
@@ -36,6 +40,6 @@ void loop() {
     helios::fw::sensorsRead(g_snap, now);  // [sensors] fills S/F/R/T channels
     // [can] fill CAN channels into g_snap
     // [io] fill g_snap.inputs
-    // [link] [sd] sequencer step, telemetry, logging
+    helios::fw::linkTick(now, micros(), g_snap);  // [link] [sd] sequencer step, telemetry, logging
     // [can] [servo] [io] apply outputs
 }
