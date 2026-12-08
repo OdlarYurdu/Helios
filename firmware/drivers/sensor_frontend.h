@@ -9,7 +9,8 @@
 //   SPI1 (slow)  R.0..R.5        6 x MAX31865 (one RTD each)
 //   SPI1 (slow)  T.0..T.5        6 x MAX31856 (one thermocouple each)
 //
-// poll() reads every ADC that has DRDY low and one slow chip every few ms;
+// poll() takes the ADC frames (from the AdcScheduler's DMA ring, or by
+// reading every ADC that has DRDY low) and reads one slow chip every few ms;
 // call it as often as possible from loop(). fill() runs once per sequencer
 // step (1 ms): each ADC channel gets the mean of the samples since the last
 // fill, vibration channels the RMS of the last full window.
@@ -23,6 +24,7 @@
 
 #include <cstdint>
 
+#include "adc_scheduler.h"
 #include "ads131m08.h"
 #include "hal.h"
 #include "helios/channels.h"
@@ -59,12 +61,14 @@ struct AnalogCal {
 AnalogCal defaultCal(uint8_t channel);
 
 struct FrontendConfig {
-    // S1..S3 at 2 kSPS, F (chamber pressure, vibration) at 8 kSPS.
+    // S1..S3 at 2 kSPS, F (chamber pressure, vibration) at 32 kSPS.
+    // 32 kSPS needs the AdcScheduler (DRDY interrupt + DMA); without it, use
+    // Osr512 (8 kSPS) or slower for F.
     Ads131m08::Config adc[kAdcCount] = {
         {Ads131m08::Osr2048, 0xFF, {}},
         {Ads131m08::Osr2048, 0xFF, {}},
         {Ads131m08::Osr2048, 0xFF, {}},
-        {Ads131m08::Osr512, 0xFF, {}},
+        {Ads131m08::Osr128, 0xFF, {}},
     };
     Max31865::Config rtd{};
     Max31856::Config tc{};
@@ -84,6 +88,10 @@ public:
         Max31856* tc[kTcCount] = {};
         DigitalOut* syncReset = nullptr;  // shared ADS131M08 SYNC/RESET, active low
         Clock* clock = nullptr;
+        // Optional. With it, the ADCs are read by DRDY interrupt + DMA and
+        // poll() only drains its frames; without it, poll() reads each ADC
+        // whose DRDY is low (fine up to ~8 kSPS).
+        AdcScheduler* scheduler = nullptr;
     };
 
     explicit SensorFrontend(const Hardware& hw, const FrontendConfig& cfg = FrontendConfig{});
@@ -132,6 +140,8 @@ private:
     void beginAdcs(uint32_t nowMs);
     void syncPulse();
     void readAdc(int i, uint32_t nowMs);
+    void useFrame(int i, const int32_t raw[Ads131m08::kChannels], uint32_t nowMs);
+    uint8_t readyMask() const;
     void readSlow(uint32_t nowMs);
     uint32_t rmsWindowSamples(int adc) const;
 
@@ -146,6 +156,7 @@ private:
     uint32_t adcSamples_[kAdcCount] = {};
     uint32_t adcBadFrames_[kAdcCount] = {};
     uint32_t lastRetryMs_ = 0;
+    uint32_t lastFastMs_ = 0;
     uint32_t lastSlowMs_ = 0;
     uint8_t slowNext_ = 0;
 };

@@ -96,10 +96,28 @@ Ads131m08::Result Ads131m08::begin(const Config& cfg) {
     return Result::Ok;
 }
 
-bool Ads131m08::readFrame(int32_t raw[kChannels]) {
-    uint8_t rx[kFrameBytes];
-    if (!exchange(kCmdNull, false, 0, rx)) return false;
+void Ads131m08::nullFrame(uint8_t tx[kFrameBytes]) {
+    for (int i = 0; i < kFrameBytes; ++i) tx[i] = 0;
+    const uint16_t crc = crc16Ccitt(tx, kWordBytes);
+    tx[kWordBytes] = static_cast<uint8_t>(crc >> 8);
+    tx[kWordBytes + 1] = static_cast<uint8_t>(crc);
+}
 
+bool Ads131m08::readFrame(int32_t raw[kChannels]) {
+    uint8_t tx[kFrameBytes];
+    uint8_t rx[kFrameBytes];
+    nullFrame(tx);
+    spi_.transfer(tx, rx, kFrameBytes);
+    return parseFrame(rx, raw);
+}
+
+bool Ads131m08::parseFrame(const uint8_t rx[kFrameBytes], int32_t raw[kChannels]) {
+    ++frames_;
+    const int last = kFrameWords - 1;
+    if (word16(rx, last) != crc16Ccitt(rx, static_cast<size_t>(last * kWordBytes))) {
+        ++crcErrors_;
+        return false;
+    }
     lastStatus_ = word16(rx, 0);
     if (lastStatus_ & kStatusReset) {
         // We cleared MODE.RESET in begin(); seeing it again means the chip

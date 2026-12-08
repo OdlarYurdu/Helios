@@ -1,14 +1,17 @@
 // HELIOS 1 PCU — sensor glue for the Teensy 4.1: SPI ports, chip selects,
-// DRDY lines and the shared ADS131M08 SYNC/RESET line.
+// DRDY lines, the shared ADS131M08 SYNC/RESET line, and the DRDY interrupt
+// + DMA path that reads the F board at 32 kSPS (AdcScheduler).
 //
 // The helios headers come before <Arduino.h>: Teensy's wiring.h defines a
 // bit() macro that clashes with helios::bit() in io.h.
 #include "sensors_teensy.h"
 
+#include "adc_scheduler.h"
 #include "pins.h"
 #include "sensor_frontend.h"
 
 #include <Arduino.h>
+#include <EventResponder.h>
 #include <SPI.h>
 
 namespace helios::fw {
@@ -64,6 +67,28 @@ private:
     uint8_t pin_;
 };
 
+// Main SPI bus for the four ADCs, driven by DMA. start() runs from an
+// interrupt (DRDY or the previous DMA-done); the DMA-done event ends the
+// transaction and hands over to the scheduler.
+class TeensyAsyncSpi : public AsyncSpiBus {
+public:
+    void begin(void (*done)(EventResponderRef)) { event_.attachImmediate(done); }
+    void start(uint8_t chip, const uint8_t* tx, uint8_t* rx, size_t n) override {
+        cs_ = pins::kAdcCs[chip & 3];
+        SPI.beginTransaction(kAdcSpi);
+        digitalWriteFast(cs_, LOW);
+        SPI.transfer(tx, rx, n, event_);
+    }
+    void finish() {
+        digitalWriteFast(cs_, HIGH);
+        SPI.endTransaction();
+    }
+
+private:
+    EventResponder event_;
+    volatile uint8_t cs_ = 0;
+};
+
 class TeensyClock : public Clock {
 public:
     uint32_t micros() const override { return ::micros(); }
@@ -87,6 +112,10 @@ TeensySpiDevice g_tcSpi[kTcCount] = {
     {SPI1, kSlowSpi, pins::kTcCs[4]}, {SPI1, kSlowSpi, pins::kTcCs[5]},
 };
 TeensyOut g_syncReset(pins::kAdcSyncReset);
+TeensyAsyncSpi g_asyncSpi;
+DigitalIn* const g_drdyPtr[kAdcCount] = {&g_drdy[0], &g_drdy[1], &g_drdy[2], &g_drdy[3]};
+constexpr uint8_t kFastAdc = 3;  // F board
+AdcScheduler g_scheduler(g_asyncSpi, g_drdyPtr, kFastAdc);
 TeensyClock g_clock;
 
 Ads131m08 g_adc[kAdcCount] = {{g_adcSpi[0], g_drdy[0]}, {g_adcSpi[1], g_drdy[1]},
@@ -103,10 +132,18 @@ SensorFrontend::Hardware hardware() {
     for (int i = 0; i < kTcCount; ++i) h.tc[i] = &g_tc[i];
     h.syncReset = &g_syncReset;
     h.clock = &g_clock;
+    h.scheduler = &g_scheduler;
     return h;
 }
 
 SensorFrontend g_frontend(hardware());
+
+void onAdcDmaDone(EventResponderRef) {
+    g_asyncSpi.finish();
+    g_scheduler.onDone();
+}
+
+void onFastDrdy() { g_scheduler.onFastDrdy(); }
 
 }  // namespace
 
@@ -119,7 +156,10 @@ void sensorsBegin() {
     SPI.begin();
     SPI1.setMISO(39);
     SPI1.begin();
-    g_frontend.begin(millis());
+    g_asyncSpi.begin(onAdcDmaDone);
+    // DMA-done and DRDY interrupts must not be held up by lower-priority work.
+    attachInterrupt(digitalPinToInterrupt(pins::kAdcDrdy[kFastAdc]), onFastDrdy, FALLING);
+    g_frontend.begin(millis());  // configures the chips, then starts the scheduler
 }
 
 void sensorsPoll() { g_frontend.poll(millis()); }

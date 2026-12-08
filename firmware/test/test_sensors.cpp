@@ -11,6 +11,7 @@
 #include "helios/sequencer.h"
 #include "max31856.h"
 #include "max31865.h"
+#include "adc_scheduler.h"
 #include "sensor_frontend.h"
 
 using namespace helios;
@@ -243,7 +244,13 @@ struct Rig {
         return h;
     }
 
-    Rig() : fe(hw(*this)) {
+    static FrontendConfig pollingConfig() {
+        FrontendConfig c;
+        c.adc[3].osr = Ads131m08::Osr512;  // F at 8 kSPS: polling, no DMA
+        return c;
+    }
+
+    Rig() : fe(hw(*this), pollingConfig()) {
         // Every loop sensor at 12 mA (mid-scale), the rest at 0 V.
         for (auto& c : adcChip) c.volts = [](int, uint32_t) { return 0.012 * 47.0; };
         for (auto& c : rtdChip) c.ohms = 110.0;
@@ -433,6 +440,225 @@ TEST(sequencer_sees_sensor_health_from_spi_layer) {
         if (e.code == EventCode::SensorFault && e.channel == ch::PT04_1) sawFault = true;
     }
     CHECK(sawFault);
+}
+
+// ---- DMA path: AdcScheduler at 32 kSPS ----------------------------------------
+
+// Stands in for the Teensy DMA SPI: start() remembers the transfer,
+// complete() moves the bytes through the fake chip and fires the
+// "DMA done" interrupt.
+struct FakeAsyncBus : AsyncSpiBus {
+    fake::Ads131m08* chips = nullptr;
+    fake::Pin* drdy = nullptr;
+    AdcScheduler* sched = nullptr;
+    bool pending = false;
+    uint8_t chip = 0;
+    const uint8_t* tx = nullptr;
+    uint8_t* rx = nullptr;
+    size_t n = 0;
+    int maxChain = 0;
+
+    void start(uint8_t c, const uint8_t* t, uint8_t* r, size_t len) override {
+        CHECK(!pending);  // never two transfers at once
+        pending = true;
+        chip = c; tx = t; rx = r; n = len;
+    }
+    bool complete() {
+        if (!pending) return false;
+        pending = false;
+        chips[chip].transfer(tx, rx, n);
+        drdy[chip].level = true;  // reading the frame releases DRDY
+        sched->onDone();
+        return true;
+    }
+    void spin() override { complete(); }
+    bool holdSlow = false;  // leave an S transfer on the bus (finishes late)
+    // Let the DMA chain run until the bus is idle; returns frames moved.
+    int drain() {
+        int k = 0;
+        while (!(holdSlow && pending && chip != 3) && complete()) ++k;
+        if (k > maxChain) maxChain = k;
+        return k;
+    }
+};
+
+struct DmaRig {
+    fake::Ads131m08 adcChip[kAdcCount];
+    fake::Pin drdy[kAdcCount];
+    fake::Max31865 rtdChip[kRtdCount];
+    fake::Max31856 tcChip[kTcCount];
+    fake::OutPin sync;
+    fake::Clock clock;
+    FakeAsyncBus bus;
+    DigitalIn* const drdyPtr[kAdcCount] = {&drdy[0], &drdy[1], &drdy[2], &drdy[3]};
+    AdcScheduler sched{bus, drdyPtr, 3};
+    Ads131m08 adc[kAdcCount] = {{adcChip[0], drdy[0]}, {adcChip[1], drdy[1]},
+                                {adcChip[2], drdy[2]}, {adcChip[3], drdy[3]}};
+    Max31865 rtd[kRtdCount] = {Max31865(rtdChip[0]), Max31865(rtdChip[1]), Max31865(rtdChip[2]),
+                               Max31865(rtdChip[3]), Max31865(rtdChip[4]), Max31865(rtdChip[5])};
+    Max31856 tc[kTcCount] = {Max31856(tcChip[0]), Max31856(tcChip[1]), Max31856(tcChip[2]),
+                             Max31856(tcChip[3]), Max31856(tcChip[4]), Max31856(tcChip[5])};
+    SensorFrontend fe;
+    Snapshot snap;
+    uint32_t ms = 0;
+    uint32_t fEdges = 0;
+    bool fRunning = true;
+    bool sRunning = true;
+    bool loopRuns = true;     // false: loop() stalls, nobody drains the ring
+    bool sLateCompletion = false;  // S DMA finishes after the next F edge
+
+    static SensorFrontend::Hardware hw(DmaRig& r) {
+        SensorFrontend::Hardware h;
+        for (int i = 0; i < kAdcCount; ++i) h.adc[i] = &r.adc[i];
+        for (int i = 0; i < kRtdCount; ++i) h.rtd[i] = &r.rtd[i];
+        for (int i = 0; i < kTcCount; ++i) h.tc[i] = &r.tc[i];
+        h.syncReset = &r.sync;
+        h.clock = &r.clock;
+        h.scheduler = &r.sched;
+        return h;
+    }
+
+    explicit DmaRig(bool fPresent = true) : fe(hw(*this)) {
+        adcChip[3].present = fPresent;
+        bus.chips = adcChip;
+        bus.drdy = drdy;
+        bus.sched = &sched;
+        for (auto& c : adcChip) c.volts = [](int, uint32_t) { return 0.012 * 47.0; };
+        for (auto& c : rtdChip) c.ohms = 110.0;
+        for (auto& c : tcChip) c.tempC = 200.0;
+        fe.begin(0);
+    }
+
+    // One millisecond = 32 F conversions. The S boards convert on every
+    // 16th F edge (2 kSPS, same CLKIN, synced). loop() runs every 4 edges.
+    void stepMs() {
+        ++ms;
+        for (int k = 0; k < 32; ++k) {
+            ++fEdges;
+            if (sRunning && fEdges % 16 == 0)
+                for (int i = 0; i < 3; ++i) drdy[i].level = false;
+            if (fRunning) {
+                drdy[3].level = false;
+                sched.onFastDrdy();
+            }
+            if (sLateCompletion && bus.pending && bus.chip != 3) {
+                // The S frame started in the last period is still on the bus.
+                bus.complete();
+            }
+            bus.drain();
+            if (loopRuns && k % 4 == 3) fe.poll(ms);
+        }
+        if (loopRuns) fe.fill(snap, ms);
+    }
+    void run(int n) { for (int i = 0; i < n; ++i) stepMs(); }
+    uint8_t status(uint8_t c) const { return snap.status[c]; }
+};
+
+TEST(dma_reads_f_at_32ksps_and_s_at_2ksps) {
+    DmaRig r;
+    CHECK(r.sched.running());
+    CHECK(r.sched.enabled() == 0x0F);
+    CHECK(r.adcChip[3].reg[Ads131m08::CLOCK] == 0xFF02);  // F: OSR 128 = 32 kSPS
+    const uint32_t f0 = r.fe.adcSamples(3);
+    const uint32_t s0 = r.fe.adcSamples(0);
+    const uint32_t s1 = r.fe.adcSamples(1);
+    const uint32_t s2 = r.fe.adcSamples(2);
+    r.run(100);
+    CHECK(r.fe.adcSamples(3) - f0 == 3200);  // every F conversion read
+    CHECK(r.fe.adcSamples(0) - s0 == 200);   // and every S conversion
+    // S2 and S3 are read one and two F periods after S1, so the last one
+    // of each lands just after the 100 ms.
+    CHECK(r.fe.adcSamples(1) - s1 >= 199);
+    CHECK(r.fe.adcSamples(2) - s2 >= 199);
+    CHECK(r.bus.maxChain <= 2);              // at most F + one S per F period
+    CHECK(r.sched.overruns() == 0);
+    CHECK(r.sched.dropped() == 0);
+    for (int i = 0; i < kAdcCount; ++i) CHECK(r.fe.adcBadFrames(i) == 0);
+    CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::PT28], 15.0f, 0.01f);  // 0..30 bar(a) at 12 mA
+    CHECK_NEAR(r.snap.value[ch::PT04_1], 5.0f, 0.01f);
+}
+
+TEST(dma_vibration_rms_at_32ksps) {
+    DmaRig r;
+    // VT-12 (F.2): 6 kHz tone (above what 8 kSPS could see), 0.3 V peak.
+    r.adcChip[3].volts = [](int ch, uint32_t n) {
+        if (ch != 2) return 0.012 * 47.0;
+        return 0.3 * std::sin(2.0 * kPi * 6000.0 * n / 32000.0);
+    };
+    r.run(120);
+    CHECK(r.status(ch::VT12) == st(ChannelStatus::Ok));
+    const float gPerV = kChannels[ch::VT12].max / 0.8f;
+    CHECK_NEAR(r.snap.value[ch::VT12], gPerV * 0.3f / std::sqrt(2.0f), 0.3f);
+}
+
+TEST(dma_late_s_frame_delays_f_but_loses_nothing) {
+    DmaRig r;
+    r.sLateCompletion = true;
+    r.bus.holdSlow = true;
+    const uint32_t f0 = r.fe.adcSamples(3);
+    r.run(20);
+    CHECK(r.sched.overruns() > 0);            // F edge came while S was on the bus
+    CHECK(r.fe.adcSamples(3) - f0 == 640);    // ...but every F frame was still read
+    CHECK(r.sched.dropped() == 0);
+}
+
+TEST(dma_s_boards_keep_running_without_f) {
+    DmaRig r;
+    r.fRunning = false;  // F's DRDY never comes (broken line)
+    r.run(10);
+    // 2 ms without F frames: loop() reads S itself.
+    CHECK(r.status(ch::PT04_1) == st(ChannelStatus::Ok));
+    CHECK(r.status(ch::PT28) == st(ChannelStatus::Stale));
+    const uint32_t s0 = r.fe.adcSamples(0);
+    r.run(10);
+    CHECK(r.fe.adcSamples(0) - s0 == 20);
+}
+
+TEST(dma_missing_f_board) {
+    DmaRig* r = new DmaRig(false);  // F board not fitted at power-on; large, so off the stack
+    CHECK(!r->fe.adcReady(3));
+    CHECK(r->sched.enabled() == 0x07);
+    r->run(10);
+    CHECK(r->status(ch::PT04_1) == st(ChannelStatus::Ok));
+    CHECK(r->status(ch::PT28) == st(ChannelStatus::Stale));
+    delete r;
+}
+
+TEST(dma_ring_overflow_is_counted_and_recovers) {
+    DmaRig r;
+    r.loopRuns = false;  // loop() blocked for 30 ms: ring holds ~14 ms
+    r.run(30);
+    CHECK(r.sched.dropped() > 0);
+    r.loopRuns = true;
+    r.run(30);
+    CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
+    CHECK(r.status(ch::PT03) == st(ChannelStatus::Ok));
+}
+
+TEST(dma_f_brownout_recovers) {
+    DmaRig r;
+    r.run(5);
+    r.adcChip[3].powerOn();
+    r.adcChip[3].pendingSet = false;
+    r.run(50);
+    CHECK(!r.fe.adcReady(3));
+    CHECK(r.status(ch::PT28) == st(ChannelStatus::Stale));
+    CHECK(r.status(ch::PT03) == st(ChannelStatus::Ok));  // S boards carry on
+    r.run(1000);
+    CHECK(r.fe.adcReady(3));
+    CHECK(r.sched.enabled() == 0x0F);
+    CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
+    CHECK(r.adcChip[3].reg[Ads131m08::CLOCK] == 0xFF02);
+}
+
+TEST(dma_crc_error_dropped) {
+    DmaRig r;
+    r.run(5);
+    r.adcChip[3].corruptNext = true;
+    r.run(1);
+    CHECK(r.fe.adcBadFrames(3) == 1);
+    CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
 }
 
 }  // namespace

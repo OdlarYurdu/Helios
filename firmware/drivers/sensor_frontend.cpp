@@ -108,12 +108,30 @@ void SensorFrontend::syncPulse() {
     hw_.syncReset->write(true);
 }
 
+uint8_t SensorFrontend::readyMask() const {
+    uint8_t m = 0;
+    for (int i = 0; i < kAdcCount; ++i)
+        if (adcReady(i)) m = static_cast<uint8_t>(m | (1u << i));
+    return m;
+}
+
 void SensorFrontend::beginAdcs(uint32_t nowMs) {
+    // The bus is ours while the scheduler is stopped.
+    if (hw_.scheduler) hw_.scheduler->stop();
     for (int i = 0; i < kAdcCount; ++i) {
         if (hw_.adc[i] && !hw_.adc[i]->ready()) hw_.adc[i]->begin(cfg_.adc[i]);
     }
     syncPulse();
+    if (hw_.scheduler) {
+        // Frames still in the ring came before the re-sync: drop them.
+        AdcScheduler::Frame f;
+        while (hw_.scheduler->pop(f)) {
+        }
+        hw_.scheduler->setEnabled(readyMask());
+        hw_.scheduler->start();
+    }
     lastRetryMs_ = nowMs;
+    lastFastMs_ = nowMs;
 }
 
 void SensorFrontend::begin(uint32_t nowMs) {
@@ -133,12 +151,16 @@ void SensorFrontend::begin(uint32_t nowMs) {
 }
 
 void SensorFrontend::readAdc(int i, uint32_t nowMs) {
-    Ads131m08& adc = *hw_.adc[i];
     int32_t raw[Ads131m08::kChannels];
-    if (!adc.readFrame(raw)) {
+    if (hw_.adc[i]->readFrame(raw)) {
+        useFrame(i, raw, nowMs);
+    } else {
         ++adcBadFrames_[i];
-        return;
     }
+}
+
+void SensorFrontend::useFrame(int i, const int32_t raw[Ads131m08::kChannels], uint32_t nowMs) {
+    Ads131m08& adc = *hw_.adc[i];
     ++adcSamples_[i];
     const uint32_t window = rmsWindowSamples(i);
     for (int in = 0; in < Ads131m08::kChannels; ++in) {
@@ -217,9 +239,28 @@ void SensorFrontend::readSlow(uint32_t nowMs) {
 }
 
 void SensorFrontend::poll(uint32_t nowMs) {
-    for (int i = 0; i < kAdcCount; ++i) {
-        Ads131m08* adc = hw_.adc[i];
-        if (adc && adc->ready() && adc->dataReady()) readAdc(i, nowMs);
+    if (AdcScheduler* sch = hw_.scheduler) {
+        constexpr int kFast = kAdcCount - 1;  // F
+        sch->service(nowMs - lastFastMs_ > 2);
+        AdcScheduler::Frame f;
+        int32_t raw[Ads131m08::kChannels];
+        while (sch->pop(f)) {
+            Ads131m08* adc = f.chip < kAdcCount ? hw_.adc[f.chip] : nullptr;
+            if (!adc) continue;
+            if (adc->parseFrame(f.bytes, raw)) {
+                useFrame(f.chip, raw, nowMs);
+                if (f.chip == kFast) lastFastMs_ = nowMs;
+            } else {
+                ++adcBadFrames_[f.chip];
+            }
+        }
+        // A chip that reported a reset is no longer read until begin() again.
+        sch->setEnabled(readyMask());
+    } else {
+        for (int i = 0; i < kAdcCount; ++i) {
+            Ads131m08* adc = hw_.adc[i];
+            if (adc && adc->ready() && adc->dataReady()) readAdc(i, nowMs);
+        }
     }
 
     if (nowMs - lastSlowMs_ >= cfg_.slowPeriodMs) {

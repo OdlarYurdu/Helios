@@ -105,6 +105,12 @@ public:
     // ready() turns false and the caller must run begin() again.
     bool readFrame(int32_t raw[kChannels]);
 
+    // Same, split for DMA: nullFrame() is the 30 bytes to clock out (a NULL
+    // command with a valid input CRC); parseFrame() checks and decodes the
+    // 30 bytes that came back. Used by AdcScheduler.
+    static void nullFrame(uint8_t tx[kFrameBytes]);
+    bool parseFrame(const uint8_t rx[kFrameBytes], int32_t raw[kChannels]);
+
     // Input voltage of one channel: ±1.2 V / gain full scale.
     float volts(int32_t raw, int ch) const;
 
