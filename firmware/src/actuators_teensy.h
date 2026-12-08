@@ -1,6 +1,7 @@
-// HELIOS 1 PCU — actuator glue for the Teensy 4.1: FlexCAN_T4 on CAN1/CAN2
-// (VESC 1/2), Teensy Servo library for the TVC servos, and the valve output
-// shift register. The logic lives in drivers/actuators.cpp.
+// HELIOS 1 PCU — actuator and local I/O glue for the Teensy 4.1: FlexCAN_T4
+// on CAN1/CAN2 (VESC 1/2), Teensy Servo library for the TVC servos, the
+// output/input shift chain, pulse inputs and the Teensy ADC. The logic lives
+// in drivers/actuators.cpp and drivers/local_io.cpp.
 //
 // Only forward declarations here: helios/io.h has a bit() function that the
 // Arduino bit() macro breaks, so files that include Arduino.h must not pull
@@ -16,6 +17,10 @@ namespace fw {
 class Actuators;
 
 void actuatorsBegin();
+// Once per millisecond, before the sequencer step: VESC channels (TT-38/39,
+// BUS-1/2), pulse speeds (ST-12/19, FT-21), Teensy ADC (A0-A5) and the 10
+// discrete inputs into the snapshot. Leaves the SPI channels alone.
+void actuatorsFill(Snapshot& snap, uint32_t nowMs);
 // Once per millisecond, after the sequencer step.
 void actuatorsApply(uint32_t nowMs, const Sequencer& seq, const Snapshot& snap);
 // For telemetry and the SD log: VESC status, servo state, health bits.
