@@ -36,9 +36,9 @@ than 0.5° off for 300 ms, TVC feedback missing, LOX/fuel main position
 switches not matching the command 1 s after a change, CAN TX dropped.
 None of these aborts the test: a new abort limit needs team sign-off.
 
-## Open items
+## Working assumptions (accepted 8 Dec 2026, change when real data comes)
 
-- Motor pole pairs (`VescConfig::polePairs`, now 1): pump team.
-- TVC servo model and calibration (`ServoCal`): TVC team, bench check.
-- Main valve travel time (`valveTravelMs`, now 1 s).
-- Output shift register (TPIC6B595) is a proposal: check the PCU schematic.
+- Output port: 2 x TPIC6B595 on pins 14–17, /G pulled up (all off at power-on).
+- Motor pole pairs (`VescConfig::polePairs`) = 1 until the pump team picks the motor.
+- TVC servo calibration (`ServoCal`) = 1500 µs at 0°, 10 µs/°: measure on the bench.
+- Main valve travel time (`valveTravelMs`) = 1 s.
