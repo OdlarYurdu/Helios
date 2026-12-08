@@ -1,0 +1,64 @@
+// HELIOS 1 — sequencer timings and set points.
+//
+// Values marked PLACEHOLDER are owed by another team (HEL1-ELEC-002 §6.7
+// and §9). Change them here; the GUI shows which ones are still open.
+// Later the PCU will read this from a versioned file on the SD card and
+// lock it once ARMED (HEL1-ELEC-001 §6).
+#pragma once
+
+#include <cstdint>
+
+namespace helios {
+
+struct SequencerConfig {
+    // Pumps
+    float pumpSetpointKrpm = 55.0f;     // design point ≤ 55 krpm (ELEC-002 §2.2)
+    float pumpsStoppedKrpm = 1.0f;
+
+    // Link
+    uint32_t heartbeatTimeoutMs = 250;  // ELEC-002 §6.7
+
+    // Pre-charge (ELEC-002 §4.3)
+    float prechargeGoodFraction = 0.95f;
+    float prechargeFailFraction = 0.90f;
+    uint32_t prechargeMaxMs = 2000;
+    uint32_t prechargeOverlapMs = 100;  // K on -> 100 ms -> KP off
+    uint32_t contactorConfirmMs = 200;  // aux contact must follow
+    float minPackVoltage = 30.0f;       // below this the pack is not connected
+
+    // Pressurize (ELEC-001 §8, S2)
+    float tankBandLowBar = 3.5f;
+    float tankBandHighBar = 4.0f;
+    uint32_t tankBandHoldMs = 5000;
+    uint32_t pressurizeTimeoutMs = 60000;
+
+    // LOX chill-down (S3) — PLACEHOLDER, owed by P4
+    float chillTempC = -170.0f;
+    float npshMinBarA = 3.0f;
+    uint32_t chillHoldMs = 3000;        // must stay cold this long (no chatter at the limit)
+    uint32_t chilldownTimeoutMs = 300000;
+
+    // Terminal count and ignition (S5, S6)
+    int32_t countdownMs = 10000;        // T-10 s
+    int32_t ignitionAtMs = -1500;       // spark on
+    int32_t igniterConfirmByMs = -500;
+    float igniterConfirmA = 1.0f;       // PLACEHOLDER, owed by Deputy CE
+
+    // Start (S7)
+    int32_t loxMainOpenMs = 100;
+    int32_t rampStartMs = 100;
+    int32_t rampEndMs = 800;
+    int32_t sparkOffMs = 500;
+    int32_t pcCheck1Ms = 300;
+    float pcCheck1Bar = 2.0f;
+    int32_t pcCheck2Ms = 1000;
+    float pcCheck2Bar = 16.0f;
+
+    // Shutdown and purge (S9, S10)
+    uint32_t pumpRampDownMs = 400;
+    uint32_t fuelMainLagMs = 200;       // LOX main first, fuel 0.2 s later
+    uint32_t shutdownTimeoutMs = 3000;
+    uint32_t purgeMs = 5000;
+};
+
+}  // namespace helios

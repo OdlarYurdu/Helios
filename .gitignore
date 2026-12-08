@@ -1,0 +1,9 @@
+build/
+build-*/
+cmake-build-*/
+.cache/
+compile_commands.json
+CMakeLists.txt.user
+*.csv
+.vscode/
+.idea/

@@ -1,0 +1,30 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6
+        run: sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  core-only:
+    # The shared core must build without Qt, as it will on the Teensy.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build core and tests
+        run: |
+          cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DHELIOS_BUILD_SIM=OFF
+          cmake --build build
+          ctest --test-dir build --output-on-failure

@@ -1,0 +1,53 @@
+// UDP link to the PCU (or the simulator): heartbeat out, telemetry in.
+#pragma once
+
+#include <QElapsedTimer>
+#include <QHash>
+#include <QHostAddress>
+#include <QObject>
+#include <QTimer>
+#include <QUdpSocket>
+
+#include "helios/protocol.h"
+
+class Link : public QObject {
+    Q_OBJECT
+public:
+    Link(const QHostAddress& pcu, quint16 pcuPort, quint16 localPort, QObject* parent = nullptr);
+
+    bool start(QString* error);
+    quint32 sendCommand(helios::Cmd cmd, quint32 arg = 0);
+
+    bool isUp() const { return up_; }
+    qint64 msSinceTelemetry() const;
+    QString pcuText() const { return QStringLiteral("%1:%2").arg(pcu_.toString()).arg(pcuPort_); }
+
+signals:
+    void telemetryReceived(const helios::Telemetry& t, quint32 pcuTimeMs);
+    void eventReceived(const helios::Event& e, quint32 pcuTimeMs);
+    void ackReceived(const helios::Ack& a);
+    void commandUnanswered(helios::Cmd cmd, quint32 seq);
+    void linkChanged(bool up);
+
+private:
+    void receive();
+    void sendHeartbeat();
+    void watch();
+
+    struct Pending {
+        helios::Cmd cmd;
+        qint64 sentAt;
+    };
+
+    QUdpSocket sock_;
+    QHostAddress pcu_;
+    quint16 pcuPort_;
+    quint16 localPort_;
+    QTimer heartbeat_;
+    QTimer watchdog_;
+    QElapsedTimer clock_;
+    qint64 lastTelemetry_ = -1;
+    quint32 txSeq_ = 1;
+    bool up_ = false;
+    QHash<quint32, Pending> pending_;
+};

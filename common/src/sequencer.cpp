@@ -1,0 +1,597 @@
+#include "helios/sequencer.h"
+
+#include <cmath>
+
+#include "helios/io.h"
+
+namespace helios {
+namespace {
+
+constexpr uint8_t u8(State s) { return static_cast<uint8_t>(s); }
+
+bool inRange(State s, State from, State to) { return u8(s) >= u8(from) && u8(s) <= u8(to); }
+
+bool has(uint16_t inputs, uint8_t i) { return (inputs & bit(i)) != 0; }
+
+float clamp01(float x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+
+}  // namespace
+
+Sequencer::Sequencer(const SequencerConfig& cfg) : cfg_(cfg) {}
+
+// ---------------------------------------------------------------- step ----
+
+void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
+    now_ = nowMs;
+
+    if (heartbeatOk != heartbeatOk_) {
+        push(heartbeatOk ? EventCode::HeartbeatBack : EventCode::HeartbeatLost, kNoChannel, 0, 0);
+        heartbeatOk_ = heartbeatOk;
+    }
+
+    watchSensors(s);
+
+    // Safety layer L3: no heartbeat for 250 ms.
+    if (!heartbeatOk_ && state_ != State::Safe && state_ != State::Safing &&
+        state_ != State::Shutdown && state_ != State::Purge) {
+        abort(AbortReason::HeartbeatLost, kNoChannel, nowMs);
+    }
+
+    watchSwitches(s, nowMs);
+    watchRedlines(s, nowMs);  // safety layer L1
+    runPrecharge(s, nowMs);
+    const State before = state_;
+    runState(s, nowMs);
+    // A transition inside runState: compute the new state's outputs now,
+    // so no output of the old state is held for an extra millisecond.
+    if (state_ != before) runState(s, nowMs);
+    checks_ = computeChecks(s, heartbeatOk_);
+
+    if (countdown_) tMs_ = static_cast<int32_t>(nowMs) - t0_;
+}
+
+// ------------------------------------------------------------ commands ----
+
+AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s) {
+    now_ = nowMs;
+    AckResult r = AckResult::Ok;
+    const uint16_t in = s.inputs;
+
+    switch (c.cmd) {
+        case Cmd::Arm:
+            if (state_ != State::Safe) { r = AckResult::WrongState; break; }
+            if (!has(in, in::SAFE_CHAIN) || !has(in, in::ARM_KEY) || !heartbeatOk_) {
+                r = AckResult::Interlock;
+                break;
+            }
+            abortReason_ = AbortReason::None;
+            abortChannel_ = kNoChannel;
+            enter(State::Armed, nowMs);
+            break;
+
+        case Cmd::Pressurize:
+            if (state_ != State::Armed) { r = AckResult::WrongState; break; }
+            if (!prechargeDone() || !has(in, in::VALVES_SW)) { r = AckResult::Interlock; break; }
+            enter(State::Pressurize, nowMs);
+            break;
+
+        case Cmd::Fire: {
+            if (state_ != State::Ready) { r = AckResult::WrongState; break; }
+            const uint16_t c2 = computeChecks(s, heartbeatOk_);
+            if ((c2 & check::kAllForFire) != check::kAllForFire) { r = AckResult::Interlock; break; }
+            enter(State::Terminal, nowMs);
+            break;
+        }
+
+        case Cmd::Hold:
+            if (state_ != State::Terminal || tMs_ >= cfg_.ignitionAtMs) { r = AckResult::WrongState; break; }
+            enter(State::Ready, nowMs);
+            break;
+
+        case Cmd::Abort:
+            // Always accepted. In SAFE there is nothing to stop.
+            abort(AbortReason::Operator, kNoChannel, nowMs);
+            break;
+
+        case Cmd::Safe:
+            if (state_ == State::Armed) {
+                enter(State::Safe, nowMs);
+            } else if (state_ == State::Safing) {
+                if (contactorsOn_) { r = AckResult::Interlock; break; }  // pumps still turning
+                enter(State::Safe, nowMs);
+            } else {
+                r = AckResult::WrongState;
+            }
+            break;
+
+        case Cmd::SetStage:
+            if (state_ != State::Safe) { r = AckResult::WrongState; break; }
+            if (c.arg != 1 && c.arg != 3 && c.arg != 5 && c.arg != 10) { r = AckResult::BadArgument; break; }
+            stageSeconds_ = static_cast<uint8_t>(c.arg);
+            push(EventCode::StageSet, kNoChannel, stageSeconds_, 0);
+            break;
+
+        case Cmd::SetOutput: {
+            if (state_ != State::Safe) { r = AckResult::WrongState; break; }
+            const uint32_t idx = c.arg >> 1;
+            const bool on = c.arg & 1u;
+            if (idx >= out::COUNT || !kOutputs[idx].manualAllowed) { r = AckResult::BadArgument; break; }
+            if (on && kOutputs[idx].group == SupplyGroup::Valve &&
+                (!has(in, in::SAFE_CHAIN) || !has(in, in::VALVES_SW))) {
+                r = AckResult::Interlock;
+                break;
+            }
+            if (on) manual_ |= bit(static_cast<uint8_t>(idx));
+            else manual_ &= static_cast<uint16_t>(~bit(static_cast<uint8_t>(idx)));
+            push(EventCode::OutputSet, kNoChannel, static_cast<uint16_t>(idx), on ? 1.0f : 0.0f);
+            break;
+        }
+
+        default:
+            r = AckResult::Unknown;
+            break;
+    }
+
+    if (r != AckResult::Ok) {
+        push(EventCode::CommandRejected, kNoChannel, static_cast<uint16_t>(c.cmd), static_cast<float>(r));
+    }
+    return r;
+}
+
+// ------------------------------------------------------- state changes ----
+
+void Sequencer::enter(State s, uint32_t now) {
+    const State prev = state_;
+    state_ = s;
+    enteredAt_ = now;
+    push(EventCode::StateChanged, kNoChannel, u8(s), static_cast<float>(u8(prev)));
+
+    switch (s) {
+        case State::Safe:
+            manual_ = 0;
+            pump_[0] = pump_[1] = 0;
+            countdown_ = false;
+            tMs_ = 0;
+            for (auto& p : precharge_) p = Precharge{};
+            contactorsOn_ = false;
+            break;
+        case State::Armed:
+            manual_ = 0;
+            for (auto& p : precharge_) {
+                p = Precharge{};
+                p.phase = 1;
+                p.since = now;
+            }
+            break;
+        case State::Pressurize:
+        case State::Chilldown:
+            inBand_ = false;  // hold timers start fresh in each state
+            break;
+        case State::Ready:
+            countdown_ = false;
+            tMs_ = 0;
+            break;
+        case State::Terminal:
+            t0_ = static_cast<int32_t>(now) + cfg_.countdownMs;
+            tMs_ = -cfg_.countdownMs;
+            countdown_ = true;
+            igniterConfirmed_ = false;
+            pc1Checked_ = false;
+            break;
+        case State::Shutdown:
+            pumpAtShutdown_[0] = pump_[0];
+            pumpAtShutdown_[1] = pump_[1];
+            break;
+        case State::Safing:
+            pump_[0] = pump_[1] = 0;
+            break;
+        default:
+            break;
+    }
+}
+
+void Sequencer::abort(AbortReason r, uint8_t channel, uint32_t now) {
+    if (state_ == State::Safe || state_ == State::Safing || state_ == State::Shutdown ||
+        state_ == State::Purge) {
+        return;  // already safe or already shutting down
+    }
+    abortReason_ = r;
+    abortChannel_ = channel;
+    push(EventCode::Aborted, channel, static_cast<uint16_t>(r), static_cast<float>(u8(state_)));
+    // HOT ABORT: propellant is flowing, so run the controlled shutdown
+    // (LOX main first). Otherwise go straight to SAFING.
+    enter(isHot(state_) ? State::Shutdown : State::Safing, now);
+}
+
+// ------------------------------------------------------------ watchers ----
+
+void Sequencer::watchSensors(const Snapshot& s) {
+    for (uint8_t i = 0; i < kChannelCount; ++i) {
+        if (s.status[i] == lastStatus_[i]) continue;
+        if (s.status[i] == static_cast<uint8_t>(ChannelStatus::Ok)) {
+            push(EventCode::SensorRecovered, i, 0, s.value[i]);
+        } else {
+            push(EventCode::SensorFault, i, s.status[i], s.value[i]);
+        }
+        lastStatus_[i] = s.status[i];
+    }
+}
+
+void Sequencer::watchSwitches(const Snapshot& s, uint32_t now) {
+    if (state_ == State::Safe || state_ == State::Safing || state_ == State::Shutdown ||
+        state_ == State::Purge) {
+        return;
+    }
+    const uint16_t in = s.inputs;
+    if (!has(in, in::SAFE_CHAIN)) {
+        abort(AbortReason::SafetyChainOpen, kNoChannel, now);
+    } else if (!has(in, in::ARM_KEY)) {
+        abort(AbortReason::ArmKeyOff, kNoChannel, now);
+    } else if (inRange(state_, State::Pressurize, State::Mainstage) && !has(in, in::VALVES_SW)) {
+        abort(AbortReason::ValvesSwitchOff, kNoChannel, now);
+    } else if ((state_ == State::Terminal || state_ == State::Ignition) && !has(in, in::IGNITER_SW)) {
+        abort(AbortReason::IgniterSwitchOff, kNoChannel, now);
+    }
+}
+
+void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
+    // Warning only: a redundant pair that disagrees.
+    bool disagree = false;
+    uint8_t firstBad = kNoChannel;
+    const uint8_t pairs[3][2] = {{ch::PT04_1, ch::PT04_2}, {ch::PT07_1, ch::PT07_2}, {ch::PT28, ch::PT29}};
+    for (const auto& p : pairs) {
+        if (readPair(s.value, s.status, p[0], p[1], true).disagree) {
+            disagree = true;
+            if (firstBad == kNoChannel) firstBad = p[0];
+        }
+    }
+    // Raise the warning only if the pair stays apart for 200 ms: during a
+    // fast transient (start, shutdown) two sensors with different response
+    // times disagree for a few milliseconds, and that is not a fault.
+    if (!disagree) {
+        pairDisagreeMs_ = 0;
+        pairWarning_ = false;
+    } else if (pairDisagreeMs_ < kPairWarnMs) {
+        if (++pairDisagreeMs_ == kPairWarnMs) {
+            pairWarning_ = true;
+            push(EventCode::PairDisagree, firstBad, 0, 0);
+        }
+    }
+
+    for (size_t i = 0; i < kRedlineCount; ++i) {
+        const Redline& r = kRedlines[i];
+        if (!(r.states & stateBit(state_))) {
+            persist_[i] = 0;
+            continue;
+        }
+        bool tripped = false;
+        AbortReason why = AbortReason::Redline;
+        if (r.low > -kNoLimit) {
+            const Reading rd = readPair(s.value, s.status, r.channel, r.pair, false);
+            if (!rd.valid) { tripped = true; why = AbortReason::NoHealthySensor; }
+            else if (rd.value < r.low) tripped = true;
+        }
+        if (!tripped && r.high < kNoLimit) {
+            const Reading rd = readPair(s.value, s.status, r.channel, r.pair, true);
+            if (!rd.valid) { tripped = true; why = AbortReason::NoHealthySensor; }
+            else if (rd.value > r.high) tripped = true;
+        }
+        if (!tripped) {
+            persist_[i] = 0;
+            continue;
+        }
+        if (persist_[i] < 0xFFFF) ++persist_[i];
+        if (persist_[i] >= r.persistMs) {
+            persist_[i] = 0;
+            abort(why, r.channel, now);
+            return;
+        }
+    }
+}
+
+// ---------------------------------------------------------- pre-charge ----
+
+void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
+    for (uint8_t i = 0; i < 2; ++i) {
+        Precharge& p = precharge_[i];
+        const uint8_t busCh = static_cast<uint8_t>(ch::BUS1 + i);
+        const Reading bus = readChannel(s.value, s.status, busCh);
+        const Reading pack = readChannel(s.value, s.status, static_cast<uint8_t>(ch::ET36_1 + i));
+        const bool packOk = pack.valid && pack.value >= cfg_.minPackVoltage;
+
+        switch (p.phase) {
+            case 1: {  // KP on, wait for the bus to charge
+                const bool good = packOk && bus.valid && bus.value >= cfg_.prechargeGoodFraction * pack.value;
+                const bool timedOut = now - p.since >= cfg_.prechargeMaxMs;
+                const bool acceptable = packOk && bus.valid && bus.value >= cfg_.prechargeFailFraction * pack.value;
+                if (good || (timedOut && acceptable)) {
+                    p.phase = 2;
+                    p.since = now;
+                    p.kOnAt = now;
+                } else if (timedOut) {
+                    p.phase = 4;
+                    abort(AbortReason::PrechargeFailed, busCh, now);
+                }
+                break;
+            }
+            case 2:  // K and KP both on for a short overlap
+                if (now - p.since >= cfg_.prechargeOverlapMs) {
+                    p.phase = 3;
+                    p.since = now;
+                }
+                break;
+            case 3:  // K on, wait for the aux contact
+                if (!p.done) {
+                    if (has(s.inputs, static_cast<uint8_t>(in::K1_AUX + i))) {
+                        p.done = true;
+                        push(EventCode::PrechargeDone, kNoChannel, static_cast<uint16_t>(i + 1), bus.value);
+                    } else if (now - p.kOnAt >= cfg_.contactorConfirmMs) {
+                        p.phase = 4;
+                        abort(AbortReason::ContactorFailed, kNoChannel, now);
+                    }
+                }
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+// --------------------------------------------------------------- states ----
+
+void Sequencer::runState(const Snapshot& s, uint32_t now) {
+    using namespace out;
+    const uint32_t el = now - enteredAt_;
+    const int32_t t = countdown_ ? static_cast<int32_t>(now) - t0_ : 0;
+    uint16_t o = 0;
+
+    const uint16_t pressurized = bit(V1_HE_ISOLATION) | bit(V4_LOX_VENT) | bit(V6_FUEL_VENT);
+    const uint16_t chilling = pressurized | bit(V8_LOX_TANK_OUTLET) | bit(V11_LOX_CHILL);
+    const uint16_t feeding = pressurized | bit(V8_LOX_TANK_OUTLET) | bit(V13_FUEL_TANK_OUTLET);
+
+    switch (state_) {
+        case State::Safe: {
+            uint16_t allowed = 0;
+            for (uint8_t i = 0; i < out::COUNT; ++i) {
+                if (kOutputs[i].manualAllowed) allowed |= bit(i);
+            }
+            o = manual_ & allowed;
+            pump_[0] = pump_[1] = 0;
+            break;
+        }
+
+        case State::Armed:
+            break;
+
+        case State::Pressurize:
+            o = pressurized;
+            if (tanksInBand(s)) {
+                if (!inBand_) {
+                    inBand_ = true;
+                    bandSince_ = now;
+                } else if (now - bandSince_ >= cfg_.tankBandHoldMs) {
+                    enter(State::Chilldown, now);
+                    o = chilling;
+                    break;
+                }
+            } else {
+                inBand_ = false;
+            }
+            if (el >= cfg_.pressurizeTimeoutMs) abort(AbortReason::PressurizeTimeout, ch::PT04_1, now);
+            break;
+
+        case State::Chilldown:
+            o = chilling;
+            if (loxChilled(s)) {
+                if (!inBand_) {
+                    inBand_ = true;
+                    bandSince_ = now;
+                } else if (now - bandSince_ >= cfg_.chillHoldMs) {
+                    enter(State::Ready, now);
+                    break;
+                }
+            } else {
+                inBand_ = false;
+            }
+            if (el >= cfg_.chilldownTimeoutMs) abort(AbortReason::ChilldownTimeout, ch::TT10, now);
+            break;
+
+        case State::Ready:
+            o = chilling;
+            break;
+
+        case State::Terminal: {
+            o = chilling | bit(V13_FUEL_TANK_OUTLET) | bit(HA1_SIREN);
+            const uint16_t c = computeChecks(s, heartbeatOk_);
+            if ((c & check::kAllForFire) != check::kAllForFire) {
+                abort(AbortReason::FireCheckFailed, kNoChannel, now);
+            } else if (t >= cfg_.ignitionAtMs) {
+                enter(State::Ignition, now);
+            }
+            break;
+        }
+
+        case State::Ignition: {
+            o = feeding | bit(E1_IGNITER) | bit(HA1_SIREN);  // chill valve closes
+            const Reading ign = readChannel(s.value, s.status, ch::IT35);
+            if (ign.valid && ign.value >= cfg_.igniterConfirmA) igniterConfirmed_ = true;
+            if (t >= cfg_.igniterConfirmByMs && !igniterConfirmed_) {
+                abort(AbortReason::IgniterNoConfirm, ch::IT35, now);
+            } else if (t >= 0) {
+                enter(State::Start, now);
+            }
+            break;
+        }
+
+        case State::Start: {
+            o = feeding | bit(V15_FUEL_MAIN) | bit(HA1_SIREN);  // T0: fuel lead
+            if (t >= cfg_.loxMainOpenMs) o |= bit(V10_LOX_MAIN);
+            if (t < cfg_.sparkOffMs) o |= bit(E1_IGNITER);
+            const float ramp = clamp01(static_cast<float>(t - cfg_.rampStartMs) /
+                                       static_cast<float>(cfg_.rampEndMs - cfg_.rampStartMs));
+            pump_[0] = pump_[1] = ramp * cfg_.pumpSetpointKrpm;
+
+            const float pc = chamberPressure(s);
+            if (t >= cfg_.pcCheck1Ms && !pc1Checked_) {
+                pc1Checked_ = true;
+                if (!(pc > cfg_.pcCheck1Bar)) abort(AbortReason::StartPcLow, ch::PT28, now);
+            }
+            if (state_ == State::Start && t >= cfg_.pcCheck2Ms) {
+                if (pc >= cfg_.pcCheck2Bar) enter(State::Mainstage, now);
+                else abort(AbortReason::StartPcLow, ch::PT28, now);
+            }
+            break;
+        }
+
+        case State::Mainstage:
+            o = feeding | bit(V15_FUEL_MAIN) | bit(V10_LOX_MAIN) | bit(HA1_SIREN);
+            pump_[0] = pump_[1] = cfg_.pumpSetpointKrpm;
+            if (t >= static_cast<int32_t>(stageSeconds_) * 1000) enter(State::Shutdown, now);
+            break;
+
+        case State::Shutdown: {
+            // LOX main closes at once, fuel main and tank outlets 0.2 s later.
+            o = pressurized;
+            if (el < cfg_.fuelMainLagMs) {
+                o = static_cast<uint16_t>(o | bit(V15_FUEL_MAIN) | bit(V8_LOX_TANK_OUTLET) | bit(V13_FUEL_TANK_OUTLET));
+            }
+            const float k = 1.0f - clamp01(static_cast<float>(el) / static_cast<float>(cfg_.pumpRampDownMs));
+            pump_[0] = pumpAtShutdown_[0] * k;
+            pump_[1] = pumpAtShutdown_[1] * k;
+            if ((el >= cfg_.pumpRampDownMs && pumpsStopped(s)) || el >= cfg_.shutdownTimeoutMs) {
+                pump_[0] = pump_[1] = 0;
+                enter(State::Purge, now);
+            }
+            break;
+        }
+
+        case State::Purge:
+            // No purge valve on the ELEC-002 output list yet (S3 owes the
+            // valve list). The state keeps the timing so the sequence is
+            // complete; OUT15 is the spare for it.
+            o = bit(V4_LOX_VENT) | bit(V6_FUEL_VENT);
+            pump_[0] = pump_[1] = 0;
+            if (el >= cfg_.purgeMs) enter(State::Safing, now);
+            break;
+
+        case State::Safing:
+            // Every valve off: mains close, vents open, He closes.
+            pump_[0] = pump_[1] = 0;
+            break;
+
+        case State::COUNT:
+            break;
+    }
+
+    // Contactors: open in SAFING once the pumps have stopped (or after 5 s
+    // if a speed sensor has failed: the pump command is already zero).
+    if (state_ == State::Safing && (pumpsStopped(s) || now - enteredAt_ >= 5000)) {
+        for (auto& p : precharge_) p = Precharge{};
+    }
+    contactorsOn_ = false;
+    for (uint8_t i = 0; i < 2; ++i) {
+        const uint8_t ph = precharge_[i].phase;
+        const uint8_t k = static_cast<uint8_t>(K1_CONTACTOR + i);
+        const uint8_t kp = static_cast<uint8_t>(KP1_PRECHARGE + i);
+        if (ph == 1) o |= bit(kp);
+        if (ph == 2) o = static_cast<uint16_t>(o | bit(k) | bit(kp));
+        if (ph == 3) o |= bit(k);
+        if (ph >= 1 && ph <= 3) contactorsOn_ = true;
+    }
+
+    if (state_ != State::Safe) o |= bit(HL1_BEACON);
+    outputs_ = o;
+}
+
+// -------------------------------------------------------------- checks ----
+
+uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
+    uint16_t c = 0;
+    if (has(s.inputs, in::SAFE_CHAIN)) c |= check::SafeChain;
+    if (has(s.inputs, in::ARM_KEY)) c |= check::ArmKey;
+    if (has(s.inputs, in::VALVES_SW)) c |= check::ValvesSw;
+    if (has(s.inputs, in::IGNITER_SW)) c |= check::IgniterSw;
+    if (prechargeDone()) c |= check::Precharge;
+    if (tanksInBand(s)) c |= check::TanksInBand;
+    if (loxChilled(s)) c |= check::LoxChilled;
+    if (heartbeatOk) c |= check::Link;
+    if (pumpsStopped(s)) c |= check::PumpsStopped;
+
+    bool sensorsOk = true;
+    for (uint8_t i = 0; i < kChannelCount; ++i) {
+        const Role r = kChannels[i].role;
+        if ((r == Role::Abort || r == Role::ControlAbort) &&
+            s.status[i] != static_cast<uint8_t>(ChannelStatus::Ok)) {
+            sensorsOk = false;
+            break;
+        }
+    }
+    if (sensorsOk) c |= check::SensorsOk;
+    return c;
+}
+
+bool Sequencer::tanksInBand(const Snapshot& s) const {
+    const Reading lox = readPair(s.value, s.status, ch::PT04_1, ch::PT04_2, true);
+    const Reading fuel = readPair(s.value, s.status, ch::PT07_1, ch::PT07_2, true);
+    auto ok = [&](const Reading& r) {
+        return r.valid && r.value >= cfg_.tankBandLowBar && r.value <= cfg_.tankBandHighBar;
+    };
+    return ok(lox) && ok(fuel);
+}
+
+bool Sequencer::loxChilled(const Snapshot& s) const {
+    const Reading temp = readChannel(s.value, s.status, ch::TT10);
+    const Reading inlet = readChannel(s.value, s.status, ch::PT11);
+    return temp.valid && inlet.valid && temp.value <= cfg_.chillTempC && inlet.value >= cfg_.npshMinBarA;
+}
+
+bool Sequencer::pumpsStopped(const Snapshot& s) const {
+    const Reading a = readChannel(s.value, s.status, ch::ST12);
+    const Reading b = readChannel(s.value, s.status, ch::ST19);
+    return a.valid && b.valid && a.value < cfg_.pumpsStoppedKrpm && b.value < cfg_.pumpsStoppedKrpm;
+}
+
+float Sequencer::chamberPressure(const Snapshot& s) const {
+    const Reading pc = readPair(s.value, s.status, ch::PT28, ch::PT29, false);
+    return pc.valid ? pc.value : 0.0f;
+}
+
+// ------------------------------------------------------------ telemetry ----
+
+void Sequencer::fillTelemetry(Telemetry& t) const {
+    t.state = state_;
+    t.abortReason = abortReason_;
+    t.abortChannel = abortChannel_;
+    t.stageSeconds = stageSeconds_;
+    t.tMs = tMs_;
+    t.outputs = outputs_;
+    t.checks = checks_;
+    t.pumpCmdKrpm[0] = pump_[0];
+    t.pumpCmdKrpm[1] = pump_[1];
+    uint16_t f = 0;
+    if (heartbeatOk_) f |= flag::LinkAlive;
+    if (state_ != State::Safe) f |= flag::ConfigLocked;
+    if (pairWarning_) f |= flag::PairWarning;
+    if (countdown_) f |= flag::CountdownActive;
+    t.flags = static_cast<uint16_t>((t.flags & flag::SimMode) | f);
+}
+
+void Sequencer::push(EventCode code, uint8_t channel, uint16_t arg, float value) {
+    const uint8_t idx = static_cast<uint8_t>((evHead_ + evCount_) % kEventSlots);
+    events_[idx] = Event{code, channel, arg, value};
+    if (evCount_ < kEventSlots) {
+        ++evCount_;
+    } else {
+        evHead_ = static_cast<uint8_t>((evHead_ + 1) % kEventSlots);  // drop the oldest
+    }
+}
+
+bool Sequencer::popEvent(Event& e) {
+    if (evCount_ == 0) return false;
+    e = events_[evHead_];
+    evHead_ = static_cast<uint8_t>((evHead_ + 1) % kEventSlots);
+    --evCount_;
+    return true;
+}
+
+}  // namespace helios
