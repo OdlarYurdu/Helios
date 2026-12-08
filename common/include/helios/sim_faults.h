@@ -17,6 +17,8 @@ enum class SimFault : uint8_t {
     TvcServoStuck,          // TVC servo 1 does not move: FIRE stays blocked
     PumpRiseLow,            // pumps keep a 55 krpm impeller at 46 krpm: head rise
                             // x (46/55)^2 = 0.70 (affinity law), so less flow and Pc
+    SdCardMissing,          // no SD card: no log, no limits file -> ARM refused
+                            // (takes effect in SAFE: limits are locked once ARMED)
     COUNT
 };
 
@@ -30,6 +32,7 @@ inline const char* simFaultName(SimFault f) {
         case SimFault::SlowPrecharge: return "Slow pre-charge, channel 1";
         case SimFault::TvcServoStuck: return "TVC servo 1 stuck";
         case SimFault::PumpRiseLow: return "Pumps: 30 % less rise (55k impeller)";
+        case SimFault::SdCardMissing: return "SD card missing (ARM refused)";
         case SimFault::COUNT: break;
     }
     return "?";

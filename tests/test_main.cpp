@@ -132,6 +132,11 @@ TEST(telemetry_round_trip) {
     t.pumpCmdKrpm[1] = 45.5f;
     t.tvcCmdDeg[0] = 5.0f;
     t.tvcCmdDeg[1] = -2.5f;
+    t.limitsSource = 1;
+    t.limitsError = 7;
+    t.limitsVersion = 4321;
+    t.limitsLine = 12;
+    t.limitsCrc = 0xDEADBEEFu;
     for (int i = 0; i < kChannelCount; ++i) {
         t.value[i] = static_cast<float>(i) * 1.5f - 3.0f;
         t.status[i] = static_cast<uint8_t>(i % 5);
@@ -153,6 +158,8 @@ TEST(telemetry_round_trip) {
     CHECK(r.state == State::Mainstage && r.abortChannel == ch::PT28 && r.tMs == -1234);
     CHECK(r.outputs == 0xBEEF && r.flags == t.flags && r.checks == t.checks);
     CHECK(r.tvcCmdDeg[0] == 5.0f && r.tvcCmdDeg[1] == -2.5f);
+    CHECK(r.limitsSource == 1 && r.limitsError == 7 && r.limitsVersion == 4321 && r.limitsLine == 12 &&
+          r.limitsCrc == 0xDEADBEEFu);
     CHECK(std::memcmp(r.value, t.value, sizeof t.value) == 0);
     CHECK(std::memcmp(r.status, t.status, sizeof t.status) == 0);
 

@@ -66,6 +66,7 @@ const char* ackResultText(AckResult r) {
         case AckResult::Interlock: return "blocked: a switch or check is not green";
         case AckResult::BadArgument: return "bad argument";
         case AckResult::Unknown: return "unknown command";
+        case AckResult::NoLimits: return "blocked: no valid limits file on the SD card";
     }
     return "?";
 }

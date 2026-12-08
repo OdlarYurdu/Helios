@@ -59,6 +59,10 @@ void linkTick(uint32_t nowMs, uint32_t nowUs, const Snapshot& snap) {
     if (g_rt != nullptr) g_rt->tick(nowMs, nowUs, snap);
 }
 
+void linkSetSdOk(bool ok) {
+    if (g_rt != nullptr) g_rt->setSdOk(ok);
+}
+
 bool linkCableUp() { return qn::Ethernet.linkState(); }
 
 const PcuRuntime& linkRuntime() { return *g_rt; }

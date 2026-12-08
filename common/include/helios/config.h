@@ -1,9 +1,10 @@
 // HELIOS 1 — sequencer timings and set points.
 //
 // Values marked PLACEHOLDER are owed by another team (HEL1-ELEC-002 §6.7
-// and §9). Change them here; the GUI shows which ones are still open.
-// Later the PCU will read this from a versioned file on the SD card and
-// lock it once ARMED (HEL1-ELEC-001 §6).
+// and §9). These are the BUILT-IN values: the PCU reads the values it uses
+// from helios1-limits.txt on its SD card at power-on (helios/limits.h,
+// docs/LIMITS.md). After changing a value here, regenerate the example:
+//   helios1-sim --write-limits config/helios1-limits.txt
 #pragma once
 
 #include <cstdint>

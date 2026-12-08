@@ -13,6 +13,7 @@
 
 #include "helios/channels.h"
 #include "helios/config.h"
+#include "helios/limits.h"
 #include "helios/protocol.h"
 #include "helios/redlines.h"
 #include "helios/types.h"
@@ -28,7 +29,18 @@ struct Snapshot {
 
 class Sequencer {
 public:
+    // Built-in redlines with these timings (simulator, tests). ARM allowed.
     explicit Sequencer(const SequencerConfig& cfg = SequencerConfig{});
+    // Limits from the SD card file (or the built-in ones marked unusable).
+    explicit Sequencer(const Limits& limits);
+
+    // Replaces timings, set points and redlines. Only in SAFE: returns false
+    // (and changes nothing) in any other state. If limits.info is not ok(),
+    // ARM is refused with AckResult::NoLimits until good limits are set.
+    bool setLimits(const Limits& limits);
+    const LimitsInfo& limitsInfo() const { return limitsInfo_; }
+    const Redline* redlines() const { return redlines_; }
+    uint8_t redlineCount() const { return redlineCount_; }
 
     // Call once per millisecond. heartbeatOk = a ground-station heartbeat
     // arrived within cfg.heartbeatTimeoutMs.
@@ -82,6 +94,9 @@ private:
     void push(EventCode code, uint8_t channel, uint16_t arg, float value);
 
     SequencerConfig cfg_;
+    Redline redlines_[kMaxRedlines] = {};
+    uint8_t redlineCount_ = 0;
+    LimitsInfo limitsInfo_;
     State state_ = State::Safe;
     uint32_t enteredAt_ = 0;
     uint32_t now_ = 0;
@@ -105,7 +120,7 @@ private:
     AbortReason abortReason_ = AbortReason::None;
     uint8_t abortChannel_ = kNoChannel;
 
-    uint16_t persist_[32] = {};
+    uint16_t persist_[kMaxRedlines] = {};
     uint8_t lastStatus_[kChannelCount] = {};
     bool heartbeatOk_ = false;
     bool pairWarning_ = false;

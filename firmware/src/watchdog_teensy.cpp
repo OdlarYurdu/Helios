@@ -25,5 +25,7 @@ void watchdogBegin() {
 }
 
 void watchdogKick(uint32_t nowMs) { g_wdt.tick(nowMs); }
+uint32_t watchdogEdges() { return g_wdt.edges(); }
+uint32_t watchdogLateTicks() { return g_wdt.lateTicks(); }
 
 }  // namespace helios::fw

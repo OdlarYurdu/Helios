@@ -9,6 +9,9 @@
 
 #include <cstdint>
 
+#include <cstddef>
+
+#include "helios/limits.h"
 #include "helios/sdlog.h"
 #include "helios/types.h"
 
@@ -18,6 +21,10 @@ namespace helios::fw {
 // is no card or it cannot be written; the PCU still runs without a log (the
 // reason is printed on the USB serial port).
 bool sdLogBegin();
+
+// Only mounts the card (no log file). For the bench firmware.
+bool sdMount();
+bool sdMounted();
 
 // nullptr if there is no card. Give this to PcuRuntime and the drivers.
 LogWriter* sdLogWriter();
@@ -31,6 +38,12 @@ void sdLogService(State state);
 // power cut: everything up to the last sync is readable, and the rest is on
 // the card and can be found by running the decoder on a raw card image).
 void sdLogClose();
+
+// Reads helios1-limits.txt (helios/limits.h) from the card mounted by
+// sdLogBegin(). Call once in setup(), before the 1 kHz loop starts: it waits
+// for the card. Returns None and the length in len, or NoCard / NoFile /
+// TooLong (len = 0). The PCU refuses ARM for anything but None.
+LimitsError sdReadLimitsFile(char* buf, size_t cap, size_t& len);
 
 bool sdLogOk();
 uint32_t sdLogBytesWritten();

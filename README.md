@@ -16,14 +16,15 @@ against fake chips. **The firmware has not run on a real Teensy yet.**
 
 | Part | Folder | What it does |
 |---|---|---|
-| **Shared core** | `common/` | Channel list (53 channels), outputs and inputs, link protocol, abort limits, the test sequencer, SD log format and `PcuRuntime` (link + logging around the sequencer). Plain C++17, no Qt, no heap: the Teensy and the PC compile the same files. |
-| **PCU firmware** | `firmware/` | Teensy 4.1 (PlatformIO). Drivers for 4 × ADS131M08, 6 × MAX31865, 6 × MAX31856, VESC over CAN, TVC servos, the valve/input shift chain, the external watchdog kick, SD logging and Ethernet UDP. See [sensors](firmware/SENSORS.md) and [actuators](firmware/ACTUATORS.md). |
+| **Shared core** | `common/` | Channel list (53 channels), outputs and inputs, link protocol, abort limits, the limits file reader, the test sequencer, SD log format and `PcuRuntime` (link + logging around the sequencer). Plain C++17, no Qt, no heap: the Teensy and the PC compile the same files. |
+| **PCU firmware** | `firmware/` | Teensy 4.1 (PlatformIO). Drivers for 4 × ADS131M08, 6 × MAX31865, 6 × MAX31856, VESC over CAN, TVC servos, the valve/input shift chain, the external watchdog kick, SD logging, the limits file and Ethernet UDP. A separate **bench firmware** checks each chip and output from a terminal for the first power-on. See [sensors](firmware/SENSORS.md), [actuators](firmware/ACTUATORS.md) and [bench](firmware/BENCH.md). |
 | **Simulator** | `sim/` | `helios1-sim` pretends to be the PCU: the real sequencer and `PcuRuntime` at 1 kHz against a simple model of the stand, over real UDP. |
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). |
-| **Tests** | `tests/`, `firmware/test/` | 98 tests in 6 programs: protocol, sensor voting, 3 s and 10 s burns, every abort path, tank size and pump rise, SD log, link, the watchdog kick, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
+| **Limits file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt) goes on the PCU's SD card: abort limits, timings, pump speeds. No good file → no ARM. See [limits](docs/LIMITS.md). |
+| **Tests** | `tests/`, `firmware/test/` | 118 tests in 8 programs: protocol, sensor voting, 3 s and 10 s burns, every abort path, tank size and pump rise, the limits file, SD log, link, the watchdog kick, the bench shell, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
 | **Windows build** | `packaging/windows/` | Ready-to-run zip (no Qt install needed), built by GitHub Actions. See [Windows](#windows-no-build-needed). |
-| **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md). |
+| **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md), [limits file](docs/LIMITS.md). |
 
 ## Windows: no build needed
 
@@ -69,7 +70,11 @@ pip install platformio
 cd firmware
 pio run -e teensy41                 # build
 pio run -e teensy41 -t upload       # build and flash (Teensy on USB)
+pio run -e bench -t upload          # bench test firmware instead (see firmware/BENCH.md)
 ```
+
+Copy [`config/helios1-limits.txt`](config/helios1-limits.txt) to the SD card as
+`helios1-limits.txt`. Without it (or with any error in it) the PCU refuses ARM.
 
 The pin map in [`firmware/src/pins.h`](firmware/src/pins.h) is a **draft**: check it
 against the PCU schematic before the first power-on.
@@ -82,6 +87,9 @@ Terminal 1 — the pretend PCU:
 ./build/helios1-sim                   # add --log run.H1L to also write the PCU SD log format
 ```
 
+`--limits config/helios1-limits.txt` reads the limits file like the PCU does (any error → ARM refused);
+without it the simulator uses the built-in limits.
+
 The simulator uses the real 6.6 L tanks, so a 10 s burn stops early on the LOX level limit
 (see open items). `--tank-litres 9` tries bigger tanks.
 
@@ -93,7 +101,9 @@ Terminal 2 — the console:
 ./build/helios1-ground
 ```
 
-A purple **SIMULATOR** badge shows that the data is not from the stand.
+A purple **SIMULATOR** badge shows that the data is not from the stand. Next to it the header shows
+which limits the PCU uses (`Limits: file v1 · CRC …`, or in red why ARM is refused) and whether the
+SD card is writing.
 
 ### A full test, step by step
 
@@ -115,7 +125,7 @@ ignition.
 The **Simulator** box (only visible with the simulator) can flip the operator-box
 switches and inject faults: igniter failure, low chamber pressure, LOX tank
 overpressure, pump overspeed, a broken sensor wire, slow pre-charge, a stuck TVC servo,
-30 % less pump rise.
+30 % less pump rise, a missing SD card.
 Use it to see every abort path before the real stand exists.
 
 ![Abort: chamber pressure below the floor 20 ms into mainstage, controlled shutdown, purge](docs/screenshot-abort.png)
@@ -157,14 +167,16 @@ way to stop the stand.
 | # | Item | Owner |
 |---|---|---|
 | 1 | Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, tank level, vibration, wall temperatures …). See the **Abort limits** tab, [`common/src/redlines.cpp`](common/src/redlines.cpp) and [docs/SEQUENCE.md](docs/SEQUENCE.md). | P1–P4, S3 |
-| 2 | Pump speeds: LOX pump 46 krpm is fixed; the fuel pump is being redesigned and also runs at 46 krpm until its team answers (each pump has its own set point in `config.h`). Speed limits: underspeed 38 krpm, overspeed still 62 krpm (+35 %). | Pump team, fuel pump team |
+| 2 | Pump speeds: LOX pump 46 krpm is fixed; the fuel pump is being redesigned and also runs at 46 krpm until its team answers (each pump has its own set point in the limits file: `pump.lox_krpm`, `pump.fuel_krpm`). Speed limits: underspeed 38 krpm, overspeed still 62 krpm (+35 %). | Pump team, fuel pump team |
 | 3 | **A 10 s burn does not fit in the 6.6 L tanks.** In the simulator the new LOX level limit (5 %) stops it after about 7.5 s of mainstage. Needs a bigger tank, less LOX for chill-down, or a shorter burn. | S3 |
 | 4 | **Pump curve at 46 krpm**: with a 55 krpm impeller the rise drops by 30 % and the simulator shows Pc near 16 bar(a), **under the 18.2 bar floor: every burn would abort**. Needs the real curve (or an impeller sized for 46 krpm). | Pump team |
 | 5 | **Pin map**: [`firmware/src/pins.h`](firmware/src/pins.h) does not match the pin map in ELEC-002 §6.3 (different SPI split, CAN, I/O boards, and pins 5/6 are DRDY lines instead of WDT_KICK/DO_EN). The watchdog kick is written and tested but sits on placeholder pin 54 until the schematic decides. | EL |
 | 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor) and the TVC hold angle are placeholders. | EL, TVC |
 | 7 | **ADS131M08** is out of stock at DigiKey until June 2027: order early or choose an alternative. | EL |
 
-Timings and set points are in [`common/include/helios/config.h`](common/include/helios/config.h).
+The PCU reads limits, timings and pump speeds from the SD card file ([docs/LIMITS.md](docs/LIMITS.md));
+the built-in values are in [`common/include/helios/config.h`](common/include/helios/config.h) and
+[`common/src/redlines.cpp`](common/src/redlines.cpp).
 
 ## PCU buses (proposed, Dec 2026)
 
@@ -191,11 +203,10 @@ vibration channels. The console's channel table shows the chip and bus of every 
 
 ## Next steps
 
-1. First power-on of the PCU on the bench: check the pin map, then each bus one by one
-   (SPI ADCs, SPI1 temperature chips, CAN to one VESC, Ethernet, SD).
+1. First power-on of the PCU on the bench with the bench firmware ([firmware/BENCH.md](firmware/BENCH.md)):
+   check the pin map first, then each bus one by one.
 2. Close the open items above.
-3. Limits and timings from a versioned file on the SD card, locked once ARMED.
-4. Add the 15 Nov "group B" duplicate sensors to the channel map once their DAQ
+3. Add the 15 Nov "group B" duplicate sensors to the channel map once their DAQ
    slots are fixed.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed and when.

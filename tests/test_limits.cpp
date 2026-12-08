@@ -1,0 +1,345 @@
+// Tests for the limits file (common/include/helios/limits.h): parsing, every
+// error kind, the committed example file, and the sequencer using the file
+// (ARM refused without good limits, new limits take effect, locked once ARMED).
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <functional>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "../sim/plant.h"
+#include "helios/io.h"
+#include "helios/limits.h"
+#include "helios/sequencer.h"
+
+using namespace helios;
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        ++g_checks;                                                              \
+        if (!(cond)) {                                                           \
+            ++g_failures;                                                        \
+            std::printf("    FAILED %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
+        }                                                                        \
+    } while (0)
+
+struct TestCase {
+    const char* name;
+    std::function<void()> fn;
+};
+
+std::vector<TestCase>& registry() {
+    static std::vector<TestCase> r;
+    return r;
+}
+
+struct Register {
+    Register(const char* n, std::function<void()> f) { registry().push_back({n, std::move(f)}); }
+};
+
+#define TEST(name)                                       \
+    static void name();                                  \
+    static Register reg_##name(#name, name);             \
+    static void name()
+
+std::string builtInText(uint16_t version = 1) {
+    static char buf[kMaxLimitsFileBytes];
+    const size_t n = writeLimits(builtInLimits(), version, buf, sizeof buf);
+    return std::string(buf, n);
+}
+
+LimitsResult parse(const std::string& text, Limits& out) { return parseLimits(text.data(), text.size(), out); }
+
+const char* kMinimal = "format = 1\nversion = 3\n";
+
+// Parses kMinimal + extra; returns the result.
+LimitsResult parseWith(const std::string& extra, Limits& out) { return parse(std::string(kMinimal) + extra, out); }
+
+bool sameRedlines(const Limits& a, const Limits& b) {
+    if (a.redlineCount != b.redlineCount) return false;
+    for (uint8_t i = 0; i < a.redlineCount; ++i) {
+        const Redline& x = a.redlines[i];
+        const Redline& y = b.redlines[i];
+        if (x.channel != y.channel || x.pair != y.pair || x.low != y.low || x.high != y.high ||
+            x.states != y.states || x.persistMs != y.persistMs)
+            return false;
+    }
+    return true;
+}
+
+// The PCU loop with the plant model, 1 ms per step.
+struct Stand {
+    sim::Plant plant{42};
+    Sequencer seq;
+    Snapshot snap;
+    uint32_t ms = 0;
+    uint32_t mainstageMs = 0;
+
+    explicit Stand(const Limits& l) : seq(l) {}
+    void step() {
+        ++ms;
+        plant.read(snap);
+        seq.step(ms, snap, true);
+        const float pumps[2] = {seq.pumpCommandKrpm(0), seq.pumpCommandKrpm(1)};
+        const float tvc[2] = {seq.tvcCommandDeg(0), seq.tvcCommandDeg(1)};
+        plant.step(1, seq.outputs(), pumps, tvc);
+        if (seq.state() == State::Mainstage) ++mainstageMs;
+        Event e;
+        while (seq.popEvent(e)) {
+        }
+    }
+    void run(uint32_t n) {
+        for (uint32_t i = 0; i < n; ++i) step();
+    }
+    bool runUntil(State s, uint32_t maxMs) {
+        for (uint32_t i = 0; i < maxMs; ++i) {
+            if (seq.state() == s) return true;
+            step();
+        }
+        return seq.state() == s;
+    }
+    AckResult cmd(Cmd c, uint32_t arg = 0) {
+        plant.read(snap);
+        return seq.command(Command{c, arg}, ms, snap);
+    }
+    bool toReady() {
+        run(10);
+        if (cmd(Cmd::Arm) != AckResult::Ok) return false;
+        run(1000);
+        if (cmd(Cmd::Pressurize) != AckResult::Ok) return false;
+        return runUntil(State::Ready, 120000);
+    }
+};
+
+}  // namespace
+
+// ------------------------------------------------------------- parsing ----
+
+TEST(built_in_file_round_trip) {
+    const std::string text = builtInText(1);
+    CHECK(!text.empty());
+    Limits l;
+    const LimitsResult r = parse(text, l);
+    CHECK(r.ok());
+    if (!r.ok()) std::printf("    line %u: %s (%s)\n", r.line, limitsErrorText(r.error), r.key);
+    const Limits b = builtInLimits();
+    CHECK(std::memcmp(&l.cfg, &b.cfg, sizeof b.cfg) == 0);
+    CHECK(sameRedlines(l, b));
+    CHECK(l.info.ok() && l.info.source == LimitsSource::File && l.info.version == 1 && l.info.crc != 0);
+}
+
+TEST(committed_example_file_matches_built_in) {
+    // config/helios1-limits.txt is what goes on the SD card. It must parse and
+    // hold exactly the compiled-in values: regenerate it with
+    // `helios1-sim --write-limits config/helios1-limits.txt` after changing them.
+    std::ifstream f(HELIOS_SOURCE_DIR "/config/helios1-limits.txt", std::ios::binary);
+    CHECK(f.good());
+    std::stringstream ss;
+    ss << f.rdbuf();
+    std::string committed = ss.str();
+    std::string noCr;
+    for (char c : committed)
+        if (c != '\r') noCr += c;
+    CHECK(noCr == builtInText(1));
+    Limits l;
+    CHECK(parse(committed, l).ok());
+}
+
+TEST(every_redline_has_a_unique_key) {
+    const Limits b = builtInLimits();
+    CHECK(b.redlineCount == kRedlineCount);
+    for (uint8_t i = 0; i < b.redlineCount; ++i) {
+        const Redline& r = b.redlines[i];
+        const bool low = r.low > -kNoLimit;
+        const bool high = r.high < kNoLimit;
+        CHECK(low != high);  // one-sided, so TAG.low / TAG.high names it
+        for (uint8_t j = static_cast<uint8_t>(i + 1); j < b.redlineCount; ++j) {
+            const Redline& o = b.redlines[j];
+            const bool sameSide = (o.high < kNoLimit) == high;
+            CHECK(!(o.channel == r.channel && sameSide));
+        }
+    }
+}
+
+TEST(values_from_the_file_are_used) {
+    Limits l;
+    const LimitsResult r = parseWith(
+        "  pump.fuel_krpm = 44   # new fuel pump\r\n"
+        "count.countdown_ms=15000\n"
+        "\n"
+        "# whole-line comment\n"
+        "redline.PT-28.low = 17.5\n"
+        "redline.PT-28.low.ms = 30\n"
+        "tvc.hold2_deg = -3.5\n",
+        l);
+    CHECK(r.ok());
+    CHECK(l.cfg.pumpSetpointKrpm[0] == 46.0f && l.cfg.pumpSetpointKrpm[1] == 44.0f);
+    CHECK(l.cfg.countdownMs == 15000);
+    CHECK(l.cfg.tvcHoldDeg[1] == -3.5f);
+    bool found = false;
+    for (uint8_t i = 0; i < l.redlineCount; ++i) {
+        const Redline& rl = l.redlines[i];
+        if (rl.channel == ch::PT28 && rl.low > -kNoLimit) {
+            CHECK(rl.low == 17.5f && rl.persistMs == 30);
+            found = true;
+        }
+        if (rl.channel == ch::PT28 && rl.high < kNoLimit) CHECK(rl.high == 26.0f);  // the other side untouched
+    }
+    CHECK(found);
+    CHECK(l.info.version == 3);
+}
+
+TEST(each_error_is_reported_with_its_line) {
+    struct Case {
+        const char* text;
+        LimitsError error;
+        uint16_t line;
+    };
+    const Case cases[] = {
+        {"version = 3\n", LimitsError::MissingFormat, 0},
+        {"format = 1\n", LimitsError::MissingVersion, 0},
+        {"format = 2\nversion = 3\n", LimitsError::OutOfRange, 1},
+        {"format = 1\nversion = 0\n", LimitsError::OutOfRange, 2},
+        {"format = 1\nversion = 3\npump.lox_rpm = 46\n", LimitsError::UnknownKey, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm = 46,5\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm = fast\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\ncount.countdown_ms = 10000.5\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm = 70\n", LimitsError::OutOfRange, 3},
+        {"format = 1\nversion = 3\nredline.PT-28.low = 50\n", LimitsError::OutOfRange, 3},  // sensor max 30
+        {"format = 1\nversion = 3\nredline.PT-28.low.ms = 0\n", LimitsError::OutOfRange, 3},
+        {"format = 1\nversion = 3\nredline.PT-28.middle = 5\n", LimitsError::UnknownKey, 3},
+        {"format = 1\nversion = 3\nredline.PT-01.high = 5\n", LimitsError::UnknownKey, 3},  // no redline on PT-01
+        {"format = 1\nversion = 3\nredline.PT-29.low = 18\n", LimitsError::UnknownKey, 3},  // pair partner: use PT-28
+        {"format = 1\nversion = 3\npump.lox_krpm = 46\npump.lox_krpm = 46\n", LimitsError::Duplicate, 4},
+        {"format = 1\nversion = 3\nversion = 4\n", LimitsError::Duplicate, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm 46\n", LimitsError::BadLine, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm =\n", LimitsError::BadLine, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm = 37\n", LimitsError::CrossCheck, 0},  // below underspeed 38
+        {"format = 1\nversion = 3\ntank.band_high_bar = 5.5\n", LimitsError::CrossCheck, 0},  // above MEOP 5
+        {"format = 1\nversion = 3\nignition.spark_at_ms = -400\n", LimitsError::CrossCheck, 0},
+    };
+    for (const Case& c : cases) {
+        Limits l;
+        const LimitsResult r = parse(c.text, l);
+        const bool good = r.error == c.error && r.line == c.line;
+        CHECK(good);
+        if (!good) std::printf("    case %s-> got %s, line %u\n", c.text, limitsErrorText(r.error), r.line);
+        // A bad file never gives a half-read mix: built-in values, ARM refused.
+        CHECK(!l.info.ok() && l.info.error == c.error && l.info.source == LimitsSource::File);
+        const Limits b = builtInLimits();
+        CHECK(std::memcmp(&l.cfg, &b.cfg, sizeof b.cfg) == 0);
+        CHECK(sameRedlines(l, b));
+    }
+}
+
+TEST(too_long_file_or_line) {
+    Limits l;
+    std::string longLine = std::string(kMinimal) + "# " + std::string(200, 'x') + "\n";
+    LimitsResult r = parse(longLine, l);
+    CHECK(r.error == LimitsError::TooLong && r.line == 3);
+    std::string huge(kMaxLimitsFileBytes + 1, '\n');
+    r = parse(huge, l);
+    CHECK(r.error == LimitsError::TooLong && r.line == 0);
+}
+
+TEST(crc_changes_with_any_edit) {
+    Limits a, b;
+    CHECK(parse(builtInText(1), a).ok());
+    std::string edited = builtInText(1);
+    edited += "\n# reviewed by EL\n";
+    CHECK(parse(edited, b).ok());
+    CHECK(a.info.crc != b.info.crc);
+}
+
+// ----------------------------------------------------------- sequencer ----
+
+TEST(arm_refused_without_good_limits) {
+    const LimitsError whys[] = {LimitsError::NoCard, LimitsError::NoFile, LimitsError::UnknownKey};
+    for (LimitsError why : whys) {
+        Stand s(unusableLimits(why, 7));
+        s.run(10);
+        CHECK(s.cmd(Cmd::Arm) == AckResult::NoLimits);
+        CHECK(s.seq.state() == State::Safe);
+        Telemetry t;
+        s.seq.fillTelemetry(t);
+        CHECK(!(t.flags & flag::LimitsOk));
+        CHECK(t.limitsError == static_cast<uint8_t>(why) && t.limitsLine == 7);
+    }
+    // Good limits from a file: ARM works and telemetry names the file.
+    Limits good;
+    CHECK(parseWith("", good).ok());
+    Stand s(good);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    Telemetry t;
+    s.seq.fillTelemetry(t);
+    CHECK(t.flags & flag::LimitsOk);
+    CHECK(t.limitsSource == static_cast<uint8_t>(LimitsSource::File) && t.limitsVersion == 3 &&
+          t.limitsCrc == good.info.crc);
+}
+
+TEST(limits_locked_once_armed) {
+    Stand s(builtInLimits());
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(5);
+    Limits other;
+    CHECK(parseWith("pump.lox_krpm = 44\n", other).ok());
+    CHECK(!s.seq.setLimits(other));
+    CHECK(s.seq.config().pumpSetpointKrpm[0] == 46.0f);
+    CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
+    CHECK(s.seq.setLimits(other));
+    CHECK(s.seq.config().pumpSetpointKrpm[0] == 44.0f);
+}
+
+TEST(file_pump_speed_reaches_the_pumps) {
+    Limits l;
+    CHECK(parseWith("pump.fuel_krpm = 44\n", l).ok());
+    Stand s(l);
+    s.plant.setTankLitres(9.0f);
+    CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(500);
+    CHECK(s.seq.pumpCommandKrpm(0) == 46.0f && s.seq.pumpCommandKrpm(1) == 44.0f);
+}
+
+TEST(file_redline_takes_effect) {
+    // A tighter LOX tank MEOP than the regulated band would reach: the file
+    // value (not the built-in 5 bar) must abort the test during pressurize.
+    Limits l;
+    const LimitsResult r = parseWith(
+        "tank.band_low_bar = 2.0\n"
+        "tank.band_high_bar = 2.5\n"
+        "redline.PT-04-1.high = 3.0\n",
+        l);
+    CHECK(r.ok());
+    if (!r.ok()) std::printf("    %s (%s)\n", limitsErrorText(r.error), r.key);
+    Stand s(l);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 60000));
+    CHECK(s.seq.abortReason() == AbortReason::Redline && s.seq.abortChannel() == ch::PT04_1);
+}
+
+int main() {
+    for (const auto& t : registry()) {
+        const int before = g_failures;
+        t.fn();
+        std::printf("%s %s\n", g_failures == before ? "ok  " : "FAIL", t.name);
+    }
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

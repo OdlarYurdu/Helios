@@ -21,6 +21,7 @@ add_library(helios_core STATIC
   common/src/types.cpp
   common/src/protocol.cpp
   common/src/redlines.cpp
+  common/src/limits.cpp
   common/src/sequencer.cpp
   common/src/sdlog.cpp
   common/src/pcu_runtime.cpp
@@ -45,6 +46,12 @@ add_executable(helios_link_log_tests tests/test_link_log.cpp)
 target_link_libraries(helios_link_log_tests PRIVATE helios_plant)
 target_compile_options(helios_link_log_tests PRIVATE ${HELIOS_WARNINGS})
 add_test(NAME helios_link_log_tests COMMAND helios_link_log_tests)
+
+add_executable(helios_limits_tests tests/test_limits.cpp)
+target_link_libraries(helios_limits_tests PRIVATE helios_plant)
+target_compile_options(helios_limits_tests PRIVATE ${HELIOS_WARNINGS})
+target_compile_definitions(helios_limits_tests PRIVATE HELIOS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+add_test(NAME helios_limits_tests COMMAND helios_limits_tests)
 
 # --- SD log decoder (host tool, no Qt) ---------------------------------------
 add_executable(helios1-logdecode tools/helios1-logdecode.cpp)

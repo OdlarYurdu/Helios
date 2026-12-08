@@ -1,0 +1,217 @@
+# HELIOS 1 - PCU limits file. Copy to the SD card as helios1-limits.txt.
+# The PCU reads it once at power-on and keeps it until the next restart.
+# Any error in this file (or no file) -> the PCU refuses ARM.
+# Change a value, raise 'version', restart the PCU. Format: docs/LIMITS.md.
+# A key you leave out keeps the built-in value.
+
+format = 1
+version = 1
+
+# --- Pumps (VESC set points) ---
+# LOX pump (PU1) mainstage speed [krpm]. 46 fixed by the pump team. Allowed 5 .. 55.
+pump.lox_krpm = 46
+# Fuel pump (PU2) mainstage speed [krpm]. PLACEHOLDER: pump being redesigned. Allowed 5 .. 55.
+pump.fuel_krpm = 46
+# Below this a pump counts as stopped [krpm]. Allowed 0.1 .. 5.
+pump.stopped_krpm = 1
+
+# --- Link ---
+# No ground-station heartbeat this long -> abort [ms]. Allowed 50 .. 2000.
+link.heartbeat_timeout_ms = 250
+
+# --- Pre-charge (ELEC-002 4.3) ---
+# Bus / pack voltage that counts as charged. Allowed 0.5 .. 1.
+precharge.good_fraction = 0.95
+# Below this at the time-out -> abort. Allowed 0.5 .. 1.
+precharge.fail_fraction = 0.9
+# Pre-charge time-out [ms]. Allowed 100 .. 10000.
+precharge.max_ms = 2000
+# K on, then KP off this much later [ms]. Allowed 10 .. 1000.
+precharge.overlap_ms = 100
+# Contactor aux contact must follow within [ms]. Allowed 10 .. 2000.
+precharge.contactor_confirm_ms = 200
+# Below this the pack counts as not connected [V]. Allowed 10 .. 60.
+precharge.min_pack_v = 30
+
+# --- Pressurize (S2) ---
+# Tank pressure band, low [bar]. Allowed 0.5 .. 10.
+tank.band_low_bar = 3.5
+# Tank pressure band, high [bar]. Allowed 0.5 .. 10.
+tank.band_high_bar = 4
+# Must stay in the band this long [ms]. Allowed 0 .. 60000.
+tank.band_hold_ms = 5000
+# Time-out [ms]. Allowed 1000 .. 600000.
+tank.pressurize_timeout_ms = 60000
+
+# --- LOX chill-down (S3), PLACEHOLDER: owed by P4 ---
+# LOX pump inlet colder than this = chilled [degC]. Allowed -200 .. -100.
+chill.temp_c = -170
+# LOX pump inlet pressure needed for READY [bar(a)]. Allowed 0.5 .. 10.
+chill.npsh_min_bar_a = 3
+# Must stay cold this long [ms]. Allowed 0 .. 60000.
+chill.hold_ms = 3000
+# Time-out [ms]. Allowed 1000 .. 1.8e+06.
+chill.timeout_ms = 300000
+
+# --- Terminal count and ignition (S5, S6), times from T0 ---
+# Length of the automatic count [ms]. Allowed 3000 .. 60000.
+count.countdown_ms = 10000
+# Spark on [ms]. Allowed -10000 .. -100.
+ignition.spark_at_ms = -1500
+# Igniter current must be seen by [ms]. Allowed -10000 .. 0.
+ignition.confirm_by_ms = -500
+# Igniter current that counts as firing [A]. PLACEHOLDER. Allowed 0.05 .. 20.
+ignition.confirm_a = 1
+
+# --- Start (S7), times from T0 ---
+# LOX main opens [ms]. Allowed 0 .. 2000.
+start.lox_main_open_ms = 100
+# Pumps start to ramp [ms]. Allowed 0 .. 2000.
+start.ramp_start_ms = 100
+# Pumps at full set point [ms]. Allowed 50 .. 5000.
+start.ramp_end_ms = 800
+# Spark off [ms]. Allowed 0 .. 3000.
+start.spark_off_ms = 500
+# First chamber pressure check [ms]. Allowed 50 .. 3000.
+start.pc_check1_ms = 300
+# ... must be above [bar(a)]. Allowed 0.5 .. 30.
+start.pc_check1_bar = 2
+# Second chamber pressure check [ms]. Allowed 100 .. 5000.
+start.pc_check2_ms = 1000
+# ... must be above [bar(a)]. Allowed 1 .. 30.
+start.pc_check2_bar = 16
+
+# --- TVC servos (hold angle from ARMED until SAFE) ---
+# Servo 1 angle [deg]. Allowed -20 .. 20.
+tvc.hold1_deg = 5
+# Servo 2 angle [deg]. Allowed -20 .. 20.
+tvc.hold2_deg = 5
+# FIRE needs both servos this close [deg]. Allowed 0.05 .. 5.
+tvc.tolerance_deg = 0.5
+
+# --- Shutdown and purge (S9, S10) ---
+# Pump ramp-down time [ms]. Allowed 0 .. 5000.
+stop.pump_ramp_down_ms = 400
+# Fuel main closes this long after LOX main [ms]. Allowed 0 .. 2000.
+stop.fuel_main_lag_ms = 200
+# Shutdown time-out [ms]. Allowed 500 .. 20000.
+stop.timeout_ms = 3000
+# Purge time [ms]. Allowed 0 .. 60000.
+stop.purge_ms = 5000
+
+# --- Abort limits (redlines), checked 1000 times a second ---
+# redline.TAG.low / .high = the limit, inside the sensor range.
+# redline.TAG.low.ms / .high.ms = must be out of limits this long [ms], 1 .. 5000.
+# The states a limit is active in are fixed in the firmware (docs/SEQUENCE.md).
+
+# PT-04-1 / PT-04-2: S3 (LOX tank MEOP), PLACEHOLDER. Sensor range 0 .. 10 bar.
+redline.PT-04-1.high = 5
+redline.PT-04-1.high.ms = 50
+
+# PT-07-1 / PT-07-2: S3 (fuel tank MEOP), PLACEHOLDER. Sensor range 0 .. 10 bar.
+redline.PT-07-1.high = 5
+redline.PT-07-1.high.ms = 50
+
+# PT-11: P4 (LOX NPSH), PLACEHOLDER. Sensor range 0 .. 10 bar(a).
+redline.PT-11.low = 2.5
+redline.PT-11.low.ms = 50
+
+# PT-18: P3 (fuel NPSH), PLACEHOLDER. Sensor range 0 .. 10 bar(a).
+redline.PT-18.low = 2.5
+redline.PT-18.low.ms = 50
+
+# TT-10: P4 (LOX too warm), PLACEHOLDER. Sensor range -200 .. 30 °C.
+redline.TT-10.high = -165
+redline.TT-10.high.ms = 100
+
+# LT-06: S3 (LOX tank low level), PLACEHOLDER. Sensor range 0 .. 100 %.
+redline.LT-06.low = 5
+redline.LT-06.low.ms = 100
+
+# LT-09: S3 (fuel tank low level), PLACEHOLDER. Sensor range 0 .. 100 %.
+redline.LT-09.low = 5
+redline.LT-09.low.ms = 100
+
+# ST-12: EL (overspeed), set. Sensor range 0 .. 70 krpm.
+redline.ST-12.high = 62
+redline.ST-12.high.ms = 10
+
+# ST-19: EL (overspeed), set. Sensor range 0 .. 70 krpm.
+redline.ST-19.high = 62
+redline.ST-19.high.ms = 10
+
+# ST-12: P3/P4 (underspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+redline.ST-12.low = 38
+redline.ST-12.low.ms = 100
+
+# ST-19: P3/P4 (underspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+redline.ST-19.low = 38
+redline.ST-19.low.ms = 100
+
+# VT-12: P4 (pump vibration), PLACEHOLDER. Sensor range 0 .. 100 g rms.
+redline.VT-12.high = 40
+redline.VT-12.high.ms = 100
+
+# VT-19: P3 (pump vibration), PLACEHOLDER. Sensor range 0 .. 100 g rms.
+redline.VT-19.high = 40
+redline.VT-19.high.ms = 100
+
+# PT-28 / PT-29: P1/P2 (Pc floor), set. Sensor range 0 .. 30 bar(a).
+redline.PT-28.low = 18.2
+redline.PT-28.low.ms = 20
+
+# PT-28 / PT-29: P1/P2 (Pc maximum), PLACEHOLDER. Sensor range 0 .. 30 bar(a).
+redline.PT-28.high = 26
+redline.PT-28.high.ms = 10
+
+# TT-26: P1 (jacket outlet), PLACEHOLDER. Sensor range 0 .. 300 °C.
+redline.TT-26.high = 200
+redline.TT-26.high.ms = 50
+
+# TT-31: P1 (throat wall), PLACEHOLDER. Sensor range 0 .. 900 °C.
+redline.TT-31.high = 700
+redline.TT-31.high.ms = 50
+
+# VT-33: P2 (instability), PLACEHOLDER. Sensor range 0 .. 500 g rms.
+redline.VT-33.high = 150
+redline.VT-33.high.ms = 20
+
+# ET-36-1: EL (battery 1 low), set. Sensor range 0 .. 60 V.
+redline.ET-36-1.low = 39.6
+redline.ET-36-1.low.ms = 50
+
+# ET-36-2: EL (battery 2 low), set. Sensor range 0 .. 60 V.
+redline.ET-36-2.low = 39.6
+redline.ET-36-2.low.ms = 50
+
+# IT-36-1: EL (battery 1 current), set. Sensor range 0 .. 300 A.
+redline.IT-36-1.high = 150
+redline.IT-36-1.high.ms = 50
+
+# IT-36-2: EL (battery 2 current), set. Sensor range 0 .. 300 A.
+redline.IT-36-2.high = 150
+redline.IT-36-2.high.ms = 50
+
+# TT-37-1: EL (pack hot), set. Sensor range 0 .. 80 °C.
+redline.TT-37-1.high = 60
+redline.TT-37-1.high.ms = 500
+
+# TT-37-2: EL (pack hot), set. Sensor range 0 .. 80 °C.
+redline.TT-37-2.high = 60
+redline.TT-37-2.high.ms = 500
+
+# TT-37-3: EL (pack hot), set. Sensor range 0 .. 80 °C.
+redline.TT-37-3.high = 60
+redline.TT-37-3.high.ms = 500
+
+# TT-37-4: EL (pack hot), set. Sensor range 0 .. 80 °C.
+redline.TT-37-4.high = 60
+redline.TT-37-4.high.ms = 500
+
+# TT-38: EL (controller hot), set. Sensor range 0 .. 120 °C.
+redline.TT-38.high = 80
+redline.TT-38.high.ms = 500
+
+# TT-39: EL (controller hot), set. Sensor range 0 .. 120 °C.
+redline.TT-39.high = 80
+redline.TT-39.high.ms = 500

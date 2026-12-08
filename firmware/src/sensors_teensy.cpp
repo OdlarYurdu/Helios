@@ -166,4 +166,6 @@ void sensorsPoll() { g_frontend.poll(millis()); }
 
 void sensorsRead(Snapshot& snap, uint32_t nowMs) { g_frontend.fill(snap, nowMs); }
 
+const SensorFrontend& sensorsFrontend() { return g_frontend; }
+
 }  // namespace helios::fw

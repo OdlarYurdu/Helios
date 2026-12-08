@@ -17,7 +17,23 @@ float clamp01(float x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
 
 }  // namespace
 
-Sequencer::Sequencer(const SequencerConfig& cfg) : cfg_(cfg) {}
+Sequencer::Sequencer(const SequencerConfig& cfg) {
+    Limits l = builtInLimits();
+    l.cfg = cfg;
+    setLimits(l);
+}
+
+Sequencer::Sequencer(const Limits& limits) { setLimits(limits); }
+
+bool Sequencer::setLimits(const Limits& limits) {
+    if (state_ != State::Safe) return false;  // locked once ARMED
+    cfg_ = limits.cfg;
+    redlineCount_ = limits.redlineCount <= kMaxRedlines ? limits.redlineCount : static_cast<uint8_t>(kMaxRedlines);
+    for (uint8_t i = 0; i < redlineCount_; ++i) redlines_[i] = limits.redlines[i];
+    for (auto& p : persist_) p = 0;
+    limitsInfo_ = limits.info;
+    return true;
+}
 
 // ---------------------------------------------------------------- step ----
 
@@ -60,6 +76,7 @@ AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s
     switch (c.cmd) {
         case Cmd::Arm:
             if (state_ != State::Safe) { r = AckResult::WrongState; break; }
+            if (!limitsInfo_.ok()) { r = AckResult::NoLimits; break; }
             if (!has(in, in::SAFE_CHAIN) || !has(in, in::ARM_KEY) || !heartbeatOk_) {
                 r = AckResult::Interlock;
                 break;
@@ -258,8 +275,8 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
         }
     }
 
-    for (size_t i = 0; i < kRedlineCount; ++i) {
-        const Redline& r = kRedlines[i];
+    for (uint8_t i = 0; i < redlineCount_; ++i) {
+        const Redline& r = redlines_[i];
         if (!(r.states & stateBit(state_))) {
             persist_[i] = 0;
             continue;
@@ -588,7 +605,13 @@ void Sequencer::fillTelemetry(Telemetry& t) const {
     if (state_ != State::Safe) f |= flag::ConfigLocked;
     if (pairWarning_) f |= flag::PairWarning;
     if (countdown_) f |= flag::CountdownActive;
-    t.flags = static_cast<uint16_t>((t.flags & flag::SimMode) | f);
+    if (limitsInfo_.ok()) f |= flag::LimitsOk;
+    t.flags = static_cast<uint16_t>((t.flags & (flag::SimMode | flag::SdOk)) | f);
+    t.limitsSource = static_cast<uint8_t>(limitsInfo_.source);
+    t.limitsError = static_cast<uint8_t>(limitsInfo_.error);
+    t.limitsVersion = limitsInfo_.version;
+    t.limitsLine = limitsInfo_.line;
+    t.limitsCrc = limitsInfo_.crc;
 }
 
 void Sequencer::push(EventCode code, uint8_t channel, uint16_t arg, float value) {

@@ -26,6 +26,7 @@ private:
     QWidget* buildHeader();
     QWidget* buildPlots();
     QWidget* buildRedlineTable();
+    static QString limitsText(const helios::Telemetry& t);
     void onTelemetry(const helios::Telemetry& t, quint32 pcuMs);
     void onEvent(const helios::Event& e, quint32 pcuMs);
     void onAck(const helios::Ack& a);
@@ -56,4 +57,5 @@ private:
     QLabel* sim_ = nullptr;
     QLabel* rec_ = nullptr;
     QLabel* warn_ = nullptr;
+    QLabel* limits_ = nullptr;  // limits file and SD card state
 };

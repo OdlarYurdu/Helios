@@ -107,6 +107,11 @@ size_t encodeTelemetry(const Header& hdr, const Telemetry& t, uint8_t* buf, size
     w.f32(t.pumpCmdKrpm[1]);
     w.f32(t.tvcCmdDeg[0]);
     w.f32(t.tvcCmdDeg[1]);
+    w.u8(t.limitsSource);
+    w.u8(t.limitsError);
+    w.u16(t.limitsVersion);
+    w.u16(t.limitsLine);
+    w.u32(t.limitsCrc);
     w.u8(kChannelCount);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.f32(t.value[i]);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.u8(t.status[i]);
@@ -190,6 +195,11 @@ bool decodeTelemetry(const uint8_t* p, size_t n, Telemetry& t) {
     t.pumpCmdKrpm[1] = r.f32();
     t.tvcCmdDeg[0] = r.f32();
     t.tvcCmdDeg[1] = r.f32();
+    t.limitsSource = r.u8();
+    t.limitsError = r.u8();
+    t.limitsVersion = r.u16();
+    t.limitsLine = r.u16();
+    t.limitsCrc = r.u32();
     if (r.u8() != kChannelCount) return false;  // channel table out of step
     for (uint8_t i = 0; i < kChannelCount; ++i) t.value[i] = r.f32();
     for (uint8_t i = 0; i < kChannelCount; ++i) t.status[i] = r.u8();
