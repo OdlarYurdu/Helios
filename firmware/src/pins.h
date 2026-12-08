@@ -27,20 +27,31 @@ constexpr uint8_t kCan1Tx = 22, kCan1Rx = 23;  // VESC 1, LOX pump
 constexpr uint8_t kCan2Tx = 1, kCan2Rx = 0;    // VESC 2, fuel pump
 
 // ---- [servo] TVC servos ------------------------------------------------------
-// PWM channel 0/1 = TVC servo 1/2 (50 Hz, 1000–2000 µs). Channels 2+ are for
-// a valve driven by a servo (ActuatorConfig::valve), none fitted yet.
-// Position feedback ZT-40-1/2 is read on A4/A5 (pins 18/19) by [sensors].
-constexpr uint8_t kServoPwm[] = {24, 25};
+// PWM channel 0/1 = TVC servo 1/2 (50 Hz, 1000–2000 µs, Servo library: any
+// digital pin). Channels 2+ are for a valve driven by a servo
+// (ActuatorConfig::valve), none fitted yet.
+// Pins 48–54 are the bottom pads meant for PSRAM/flash: the PCU Teensy has no
+// PSRAM fitted, so they are plain I/O (reach them with a pad breakout).
+constexpr uint8_t kServoPwm[] = {49, 50};
 constexpr uint8_t kServoCount = sizeof(kServoPwm);
 
+// ---- [io] local inputs: Teensy ADC, pulse inputs -----------------------------
+// A0–A5 as in the channel table: TT-37-1..4 pack temps, ZT-40-1/2 TVC position.
+constexpr uint8_t kAnalogIn[6] = {14, 15, 16, 17, 18, 19};  // A0..A5
+// HS0 ST-12 LOX pump speed, HS1 ST-19 fuel pump speed, HS2 FT-21 fuel flow.
+constexpr uint8_t kPulseIn[3] = {51, 52, 53};
+
 // ---- [io] valves, contactors, switches ---------------------------------------
-// Not enough free pins for 16 outputs, so the outputs go through 2 x
-// TPIC6B595 (power shift register, open drain) driving the low-side MOSFET
-// stages. PROPOSAL: confirm with the PCU schematic. /G has a pull-up, so
-// every output is off from power-on until the firmware runs.
-constexpr uint8_t kValveSer = 14;   // serial data
-constexpr uint8_t kValveSrck = 15;  // shift clock
-constexpr uint8_t kValveRck = 16;   // latch
-constexpr uint8_t kValveG = 17;     // output enable, active low
+// Too few free pins for 16 outputs + 10 inputs, so both go through one
+// shift chain with a shared clock (PROPOSAL, check the PCU schematic):
+//   2 x TPIC6B595 power shift register (open drain) -> low-side MOSFET stages
+//   2 x 74HC165 <- optocouplers on the 24 V switch and limit-switch inputs
+// /G has a pull-up, so every output is off from power-on until begin().
+constexpr uint8_t kIoClk = 20;  // shared shift clock (SRCK / CLK)
+constexpr uint8_t kIoSer = 21;  // TPIC6B595 serial in
+constexpr uint8_t kIoQ7 = 41;   // 74HC165 serial out
+constexpr uint8_t kIoRck = 24;  // TPIC6B595 latch
+constexpr uint8_t kIoPl = 25;   // 74HC165 parallel load, active low
+constexpr uint8_t kIoG = 48;    // TPIC6B595 output enable, active low
 
 }  // namespace helios::pins

@@ -1,0 +1,144 @@
+// Host tests for drivers/local_io: VESC, pulse, ADC channels and inputs into
+// the Snapshot, and ARM working once the inputs are filled.
+
+#include <cmath>
+
+#include "fw_test.h"
+#include "helios/channels.h"
+#include "helios/io.h"
+#include "helios/sequencer.h"
+#include "local_io.h"
+
+using namespace helios;
+using namespace helios::fw;
+
+namespace {
+
+constexpr uint8_t st(ChannelStatus s) { return static_cast<uint8_t>(s); }
+
+struct Io {
+    LocalInputs local;
+    Snapshot snap;
+    uint16_t adc[LocalIoConfig::kAdcCount] = {};
+    PulseSample hs[LocalIoConfig::kPulseCount];
+    VescStatus v1, v2;
+    uint16_t inputs = 0;
+    explicit Io(const LocalIoConfig& c = LocalIoConfig{}) : local(c) {}
+    void fill(uint32_t now) { local.fill(snap, now, inputs, adc, hs, v1, v2); }
+};
+
+uint16_t counts(float volts) { return static_cast<uint16_t>(std::lround(volts / 3.3f * 4095.0f)); }
+
+TEST(local_parse_daq) {
+    using S = LocalInputs::Source;
+    auto p = LocalInputs::parseDaq;
+    CHECK(p("CAN 1").source == S::Can && p("CAN 1").index == 0);
+    CHECK(p("CAN 2").source == S::Can && p("CAN 2").index == 1);
+    CHECK(p("HS2").source == S::Pulse && p("HS2").index == 2);
+    CHECK(p("A5").source == S::Adc && p("A5").index == 5);
+    CHECK(p("A6").source == S::None);
+    CHECK(p("HS3").source == S::None);
+    CHECK(p("S1.2").source == S::None);
+    CHECK(p("CAN 3").source == S::None);
+    CHECK(p(nullptr).source == S::None);
+    // Every local slot in the channel table is used once.
+    int can = 0, pulse = 0, adc = 0;
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        const auto s = p(kChannels[c].daq);
+        can += s.source == S::Can;
+        pulse += s.source == S::Pulse;
+        adc += s.source == S::Adc;
+    }
+    CHECK(can == 4 && pulse == 3 && adc == 6);
+}
+
+TEST(local_vesc_channels) {
+    Io io;
+    io.fill(0);
+    CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Stale));  // VESC not heard
+    CHECK(io.snap.status[ch::TT38] == st(ChannelStatus::Stale));
+    io.v1.online = true;
+    io.v1.inputVoltageV = 44.4f;
+    io.v1.tempFetC = 31.5f;
+    io.v2.online = true;
+    io.v2.inputVoltageV = 43.0f;
+    io.v2.tempFetC = 29.0f;
+    io.fill(1);
+    CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Ok));
+    CHECK_NEAR(io.snap.value[ch::BUS1], 44.4f, 1e-4f);
+    CHECK_NEAR(io.snap.value[ch::BUS2], 43.0f, 1e-4f);
+    CHECK_NEAR(io.snap.value[ch::TT38], 31.5f, 1e-4f);
+    CHECK_NEAR(io.snap.value[ch::TT39], 29.0f, 1e-4f);
+    io.v2.online = false;
+    io.fill(2);
+    CHECK(io.snap.status[ch::BUS2] == st(ChannelStatus::Stale));
+    CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Ok));
+}
+
+TEST(local_pulse_speed) {
+    Io io;
+    io.fill(0);
+    CHECK(io.snap.status[ch::ST12] == st(ChannelStatus::Ok));  // stopped pump reads 0
+    CHECK(io.snap.value[ch::ST12] == 0.0f);
+    // 46 krpm at 1 pulse/rev = 766.7 Hz -> 1304 µs period.
+    io.hs[0] = PulseSample{1304, 100, 500};
+    io.fill(150);
+    CHECK_NEAR(io.snap.value[ch::ST12], 46.0f, 0.05f);
+    // No edge for more than 200 ms: stopped.
+    io.fill(301);
+    CHECK(io.snap.value[ch::ST12] == 0.0f);
+    // One edge only: no period yet.
+    io.hs[1] = PulseSample{0, 300, 1};
+    io.fill(301);
+    CHECK(io.snap.value[ch::ST19] == 0.0f);
+    // Flow meter K factor unknown.
+    CHECK(io.snap.status[ch::FT21] == st(ChannelStatus::NotFitted));
+}
+
+TEST(local_adc_channels) {
+    Io io;
+    io.adc[4] = counts(1.65f);  // mid travel
+    io.adc[5] = counts(3.0f);
+    io.fill(0);
+    CHECK(io.snap.status[ch::ZT40_1] == st(ChannelStatus::Ok));
+    CHECK_NEAR(io.snap.value[ch::ZT40_1], 0.0f, 0.05f);
+    CHECK_NEAR(io.snap.value[ch::ZT40_2], 10.0f, 0.05f);
+    io.adc[4] = 0;              // wiper lost
+    io.adc[5] = 4095;           // shorted to 3.3 V
+    io.fill(1);
+    CHECK(io.snap.status[ch::ZT40_1] == st(ChannelStatus::WireBroken));
+    CHECK(io.snap.status[ch::ZT40_2] == st(ChannelStatus::Short));
+    // Pack temperature sensors not chosen.
+    CHECK(io.snap.status[ch::TT37_1] == st(ChannelStatus::NotFitted));
+}
+
+TEST(local_inputs_and_spi_channels_untouched) {
+    LocalIoConfig cfg;
+    cfg.inputInvert = bit(in::ARM_KEY);
+    Io io(cfg);
+    io.snap.value[ch::PT04_1] = 3.7f;                       // set by [sensors]
+    io.snap.status[ch::PT04_1] = st(ChannelStatus::Ok);
+    io.inputs = static_cast<uint16_t>(bit(in::SAFE_CHAIN) | 0xFC00);  // junk above bit 9
+    io.fill(0);
+    CHECK(io.snap.inputs == (bit(in::SAFE_CHAIN) | bit(in::ARM_KEY)));
+    CHECK(io.snap.value[ch::PT04_1] == 3.7f);
+    CHECK(io.snap.status[ch::PT04_1] == st(ChannelStatus::Ok));
+}
+
+TEST(local_inputs_let_arm_through) {
+    Io io;
+    Sequencer seq;
+    io.inputs = bit(in::SAFE_CHAIN) | bit(in::ARM_KEY);
+    io.fill(1);
+    seq.step(1, io.snap, true);
+    CHECK(seq.command(Command{Cmd::Arm, 0}, 1, io.snap) == AckResult::Ok);
+    // Without the inputs (nothing filled) ARM is refused.
+    Snapshot empty;
+    Sequencer seq2;
+    seq2.step(1, empty, true);
+    CHECK(seq2.command(Command{Cmd::Arm, 0}, 1, empty) == AckResult::Interlock);
+}
+
+}  // namespace
+
+TEST_MAIN()

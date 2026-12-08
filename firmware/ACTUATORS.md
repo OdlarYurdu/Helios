@@ -6,12 +6,29 @@ What drives what, once per millisecond after the sequencer step:
 |---|---|---|
 | `pumpCommandKrpm(0)` | `VescDriver` on CAN1 | VESC 75/300 #1, LOX pump |
 | `pumpCommandKrpm(1)` | `VescDriver` on CAN2 | VESC 75/300 #2, fuel pump |
-| `tvcCommandDeg(0/1)` | `ServoDriver`, PWM ch 0/1 (pins 24/25) | TVC servos, feedback ZT-40-1/2 |
-| `outputs()` | `OutputPort` (2 x TPIC6B595) | 24 V valves, contactors, igniter, beacon |
+| `tvcCommandDeg(0/1)` | `ServoDriver`, PWM ch 0/1 (pins 49/50) | TVC servos, feedback ZT-40-1/2 |
+| `outputs()` | `OutputPort` (2 x TPIC6B595 in the shift chain) | 24 V valves, contactors, igniter, beacon |
 
 Code: `drivers/vesc_can.*`, `drivers/servo.*`, `drivers/actuators.*` (no Arduino,
 tested on the PC by `test/test_actuators.cpp`), Teensy glue in
 `src/actuators_teensy.*`.
+
+## Local inputs (before the sequencer step)
+
+`actuatorsFill()` / `drivers/local_io.*` fill what is not on SPI:
+
+| Channels | Source | Status |
+|---|---|---|
+| TT-38/39, BUS-1/2 | VESC STATUS 4 / 5 (FET temp, input voltage) | Stale while the VESC is offline |
+| ST-12, ST-19 | pulse inputs HS0/HS1 (pins 51/52), 1 pulse/rev (placeholder) | 0 after 200 ms without an edge |
+| FT-21 | pulse input HS2 (pin 53) | NotFitted: K factor unknown |
+| ZT-40-1/2 | Teensy ADC A4/A5, 0.3 V = −10°, 3.0 V = +10° (placeholder) | WireBroken / Short outside the travel |
+| TT-37-1..4 | Teensy ADC A0–A3 | NotFitted: sensor not chosen |
+| inputs (10) | 2 x 74HC165 behind 24 V optocouplers, same shift chain | — |
+
+Pins (DRAFT, see `src/pins.h`): shift chain CLK 20, TPIC SER 21, 165 Q7 41,
+TPIC RCK 24, 165 PL 25, TPIC /G 48. Servos 49/50, pulse inputs 51–53. Pins
+48–54 are the PSRAM pads: the PCU Teensy must have no PSRAM fitted.
 
 ## VESC set-up (VESC Tool)
 
@@ -38,7 +55,8 @@ None of these aborts the test: a new abort limit needs team sign-off.
 
 ## Working assumptions (accepted 8 Dec 2026, change when real data comes)
 
-- Output port: 2 x TPIC6B595 on pins 14–17, /G pulled up (all off at power-on).
+- I/O: 2 x TPIC6B595 + 2 x 74HC165 shift chain (pins above), /G pulled up (all off at power-on).
+- Pump speed sensor 1 pulse/rev; TVC pot 0.3–3.0 V over ±10°.
 - Motor pole pairs (`VescConfig::polePairs`) = 1 until the pump team picks the motor.
 - TVC servo calibration (`ServoCal`) = 1500 µs at 0°, 10 µs/°: measure on the bench.
 - Main valve travel time (`valveTravelMs`) = 1 s.

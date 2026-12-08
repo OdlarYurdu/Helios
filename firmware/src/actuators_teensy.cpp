@@ -1,6 +1,7 @@
 // helios headers first: Arduino.h defines a bit() macro (see the header).
 #include "actuators.h"
 #include "actuators_teensy.h"
+#include "local_io.h"
 
 #include <Arduino.h>
 #include <FlexCAN_T4.h>
@@ -61,56 +62,112 @@ private:
     Servo servo_[pins::kServoCount];
 };
 
-// 2 x TPIC6B595 in a chain: bit 15 first, latched together. /G is pulled up
-// on the board, so all valves stay off until the first write.
-class ShiftRegisterPort : public OutputPort {
+// Discrete I/O through one bit-banged shift chain with a shared clock:
+//   outputs: 2 x TPIC6B595 (SER in, RCK latch, /G enable, pulled up on the
+//            board so every output is off from power-on until begin()),
+//   inputs:  2 x 74HC165 (PL load, Q7 out), behind 24 V optocouplers.
+// One exchange() loads the inputs, clocks 16 bits each way (bit 15 first)
+// and latches the outputs: about 5 µs.
+class ShiftChain : public OutputPort {
 public:
     void begin() {
-        pinMode(pins::kValveSer, OUTPUT);
-        pinMode(pins::kValveSrck, OUTPUT);
-        pinMode(pins::kValveRck, OUTPUT);
-        pinMode(pins::kValveG, OUTPUT);
-        digitalWriteFast(pins::kValveG, HIGH);  // outputs off
-        shift(0);
-        digitalWriteFast(pins::kValveG, LOW);   // enable, all still off
-        last_ = 0;
+        pinMode(pins::kIoClk, OUTPUT);
+        pinMode(pins::kIoSer, OUTPUT);
+        pinMode(pins::kIoRck, OUTPUT);
+        pinMode(pins::kIoPl, OUTPUT);
+        pinMode(pins::kIoG, OUTPUT);
+        pinMode(pins::kIoQ7, INPUT);
+        digitalWriteFast(pins::kIoG, HIGH);  // outputs off
+        digitalWriteFast(pins::kIoPl, HIGH);
+        exchange(0);
+        digitalWriteFast(pins::kIoG, LOW);   // enable, all still off
     }
     void write(uint16_t bits) override {
-        if (bits == last_) return;
-        shift(bits);
-        last_ = bits;
+        if (bits != out_) exchange(bits);
     }
+    // Re-latches the current outputs and returns the raw input bits.
+    uint16_t readInputs() { return exchange(out_); }
 
 private:
-    static void shift(uint16_t bits) {
+    uint16_t exchange(uint16_t outBits) {
+        digitalWriteFast(pins::kIoPl, LOW);  // load the inputs
+        delayNanoseconds(100);
+        digitalWriteFast(pins::kIoPl, HIGH);
+        uint16_t in = 0;
         for (int i = 15; i >= 0; --i) {
-            digitalWriteFast(pins::kValveSer, (bits >> i) & 1u);
+            in = static_cast<uint16_t>((in << 1) | (digitalReadFast(pins::kIoQ7) ? 1u : 0u));
+            digitalWriteFast(pins::kIoSer, (outBits >> i) & 1u);
             delayNanoseconds(50);
-            digitalWriteFast(pins::kValveSrck, HIGH);
+            digitalWriteFast(pins::kIoClk, HIGH);
             delayNanoseconds(50);
-            digitalWriteFast(pins::kValveSrck, LOW);
+            digitalWriteFast(pins::kIoClk, LOW);
         }
-        digitalWriteFast(pins::kValveRck, HIGH);
+        digitalWriteFast(pins::kIoRck, HIGH);
         delayNanoseconds(50);
-        digitalWriteFast(pins::kValveRck, LOW);
+        digitalWriteFast(pins::kIoRck, LOW);
+        out_ = outBits;
+        return in;
     }
-    uint16_t last_ = 0xFFFF;
+    uint16_t out_ = 0;
 };
+
+// Pulse inputs: one interrupt per rising edge.
+volatile PulseSample g_hsIsr[LocalIoConfig::kPulseCount];
+volatile uint32_t g_hsLastUs[LocalIoConfig::kPulseCount];
+
+template <int N>
+void onPulse() {
+    const uint32_t us = micros();
+    if (g_hsIsr[N].edges) g_hsIsr[N].lastPeriodUs = us - g_hsLastUs[N];
+    g_hsLastUs[N] = us;
+    g_hsIsr[N].lastEdgeMs = millis();
+    g_hsIsr[N].edges = g_hsIsr[N].edges + 1;
+}
 
 TeensyCan<CAN1> g_can1;
 TeensyCan<CAN2> g_can2;
 TeensyServos g_servos;
-ShiftRegisterPort g_valves;
+ShiftChain g_io;
 Actuators* g_act = nullptr;
+LocalInputs* g_local = nullptr;
+uint16_t g_adc[LocalIoConfig::kAdcCount] = {};
+uint8_t g_adcNext = 0;
 
 }  // namespace
 
 void actuatorsBegin() {
-    g_valves.begin();
+    g_io.begin();
     g_can1.begin();
     g_can2.begin();
-    static Actuators act(g_can1, g_can2, g_servos, g_valves);
+    static Actuators act(g_can1, g_can2, g_servos, g_io);
     g_act = &act;
+    static LocalInputs local;
+    g_local = &local;
+
+    analogReadResolution(12);
+    analogReadAveraging(4);
+    for (uint8_t i = 0; i < LocalIoConfig::kPulseCount; ++i) pinMode(pins::kPulseIn[i], INPUT);
+    attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[0]), onPulse<0>, RISING);
+    attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[1]), onPulse<1>, RISING);
+    attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[2]), onPulse<2>, RISING);
+}
+
+void actuatorsFill(Snapshot& snap, uint32_t nowMs) {
+    // One ADC channel per millisecond (each one every 6 ms): analogRead blocks.
+    g_adc[g_adcNext] = static_cast<uint16_t>(analogRead(pins::kAnalogIn[g_adcNext]));
+    g_adcNext = static_cast<uint8_t>((g_adcNext + 1) % LocalIoConfig::kAdcCount);
+
+    PulseSample hs[LocalIoConfig::kPulseCount];
+    noInterrupts();
+    for (uint8_t i = 0; i < LocalIoConfig::kPulseCount; ++i) {
+        hs[i].lastPeriodUs = g_hsIsr[i].lastPeriodUs;
+        hs[i].lastEdgeMs = g_hsIsr[i].lastEdgeMs;
+        hs[i].edges = g_hsIsr[i].edges;
+    }
+    interrupts();
+
+    const uint16_t inputs = g_io.readInputs();
+    if (g_act && g_local) g_local->fill(snap, nowMs, inputs, g_adc, hs, g_act->vesc(0), g_act->vesc(1));
 }
 
 void actuatorsApply(uint32_t nowMs, const Sequencer& seq, const Snapshot& snap) {

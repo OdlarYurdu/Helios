@@ -35,8 +35,7 @@ void loop() {
     g_lastTickMs = now;
 
     helios::fw::sensorsRead(g_snap, now);  // [sensors] fills S/F/R/T channels
-    // [can] fill CAN channels into g_snap
-    // [io] fill g_snap.inputs
+    helios::fw::actuatorsFill(g_snap, now);  // [can] [io] VESC channels, pulse, Teensy ADC, inputs
     // [link] [sd] sequencer step, telemetry, logging
     helios::fw::actuatorsApply(now, g_seq, g_snap);  // [can] [servo] [io] apply outputs
 }
