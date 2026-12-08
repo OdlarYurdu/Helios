@@ -27,6 +27,8 @@ const Redline kRedlines[] = {
     {ch::PT11,    kNoChannel,   2.5f,   N,      kMain,          50, true,  "P4 (LOX NPSH)"},
     {ch::PT18,    kNoChannel,   2.5f,   N,      kMain,          50, true,  "P3 (fuel NPSH)"},
     {ch::TT10,    kNoChannel,   -N,     -165.f, kMain,         100, true,  "P4 (LOX too warm)"},
+    {ch::LT06,    kNoChannel,   5.0f,   N,      kHotRun,       100, true,  "S3 (LOX tank low level)"},
+    {ch::LT09,    kNoChannel,   5.0f,   N,      kHotRun,       100, true,  "S3 (fuel tank low level)"},
     {ch::ST12,    kNoChannel,   -N,     62.0f,  kAll,           10, false, "EL (overspeed)"},
     {ch::ST19,    kNoChannel,   -N,     62.0f,  kAll,           10, false, "EL (overspeed)"},
     {ch::ST12,    kNoChannel,   38.0f,  N,      kMain,         100, true,  "P3/P4 (underspeed)"},

@@ -2,6 +2,26 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## 8 Dec (later) — simulator realism, watchdog, Windows build
+
+- **Pump head rise** in the simulator: new fault "Pumps: 30 % less rise" models a 55 krpm
+  impeller at 46 krpm (affinity law, (46/55)² = 0.70) through the injector equation.
+  Result: Pc near 16 bar(a), under the 18.2 bar floor, so every burn aborts. Test
+  `pumps_with_30_percent_less_rise_cannot_reach_pc`. Without the fault nothing changes.
+- **Empty tanks**: the simulator no longer burns on with an empty tank (no flow, Pc
+  collapses). New abort limit LT-06/LT-09 below 5 % in START and MAINSTAGE (PLACEHOLDER, S3);
+  LT-06/LT-09 are now abort channels. With the real 6.6 L tanks a 10 s burn stops after
+  about 7.5 s of mainstage (test `ten_second_burn_with_6_6_litre_tanks_stops_on_lox_level`).
+  The 10 s nominal tests now use 9 L tanks. `helios1-sim --tank-litres N`.
+- **Watchdog kick (L4)**: `firmware/drivers/watchdog.*` toggles WDT_KICK once per 1 ms
+  tick, from the end of loop() only (never from an interrupt), with `stop()` for faults
+  the firmware cannot handle. 7 host tests with a model of U3 (trips after 10 ms without
+  an edge). Pin 54 is a placeholder: ELEC-002 §6.3 says pin 5, which the draft `pins.h`
+  uses for a DRDY line.
+- **One set point per pump** (`pumpSetpointKrpm[2]`), both 46 krpm for now.
+- **Windows zip** built by GitHub Actions (MSVC, Qt 6.8, `windeployqt`), with
+  `Start-HELIOS1-simulator.bat` and `README-Windows.txt`; attached to a Release on `v*` tags.
+
 ## 8 Dec — review and fixes
 
 - **Underspeed abort limit 45 → 38 krpm** (ST-12, ST-19, still PLACEHOLDER). It was set
@@ -20,7 +40,7 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 - Found, **not fixed** (needs the team, listed in the README):
   - the firmware does not kick an external watchdog (L4) and `pins.h` has no pin for it;
   - the simulator burns on with an empty tank (LOX runs dry near T+8 s in a 10 s burn);
-  - the overspeed limit is still 62 krpm (+35 % over 46 krpm).
+  - the overspeed limit is still 62 krpm (+35 % over 46 krpm);
   - from the 8 Dec team report: pump head rise at 46 krpm (~30 % lower) and ADS131M08 stock.
 
 ## 8 Dec — PCU firmware (PR #1 – #6)

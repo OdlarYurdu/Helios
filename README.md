@@ -17,12 +17,23 @@ against fake chips. **The firmware has not run on a real Teensy yet.**
 | Part | Folder | What it does |
 |---|---|---|
 | **Shared core** | `common/` | Channel list (53 channels), outputs and inputs, link protocol, abort limits, the test sequencer, SD log format and `PcuRuntime` (link + logging around the sequencer). Plain C++17, no Qt, no heap: the Teensy and the PC compile the same files. |
-| **PCU firmware** | `firmware/` | Teensy 4.1 (PlatformIO). Drivers for 4 × ADS131M08, 6 × MAX31865, 6 × MAX31856, VESC over CAN, TVC servos, the valve/input shift chain, SD logging and Ethernet UDP. See [sensors](firmware/SENSORS.md) and [actuators](firmware/ACTUATORS.md). |
+| **PCU firmware** | `firmware/` | Teensy 4.1 (PlatformIO). Drivers for 4 × ADS131M08, 6 × MAX31865, 6 × MAX31856, VESC over CAN, TVC servos, the valve/input shift chain, the external watchdog kick, SD logging and Ethernet UDP. See [sensors](firmware/SENSORS.md) and [actuators](firmware/ACTUATORS.md). |
 | **Simulator** | `sim/` | `helios1-sim` pretends to be the PCU: the real sequencer and `PcuRuntime` at 1 kHz against a simple model of the stand, over real UDP. |
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). |
-| **Tests** | `tests/`, `firmware/test/` | 88 tests in 5 programs: protocol, sensor voting, 3 s and 10 s burns, every abort path, SD log, link, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
+| **Tests** | `tests/`, `firmware/test/` | 98 tests in 6 programs: protocol, sensor voting, 3 s and 10 s burns, every abort path, tank size and pump rise, SD log, link, the watchdog kick, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
+| **Windows build** | `packaging/windows/` | Ready-to-run zip (no Qt install needed), built by GitHub Actions. See [Windows](#windows-no-build-needed). |
 | **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md). |
+
+## Windows: no build needed
+
+1. Open [Actions → windows](https://github.com/OdlarYurdu/Helios/actions/workflows/windows.yml), click the newest green run,
+   and download **HELIOS1-windows** at the bottom (needs a GitHub login). Tagged versions (`v0.2.0` …) also
+   attach `HELIOS1-windows.zip` to [Releases](https://github.com/OdlarYurdu/Helios/releases).
+2. Unzip it and double-click **`Start-HELIOS1-simulator.bat`**: the simulator and the console open together.
+3. SmartScreen may say "Windows protected your PC" (the programs are not signed): **More info → Run anyway**.
+
+`README-Windows.txt` in the zip has the rest.
 
 ## Get the code and build it
 
@@ -71,6 +82,9 @@ Terminal 1 — the pretend PCU:
 ./build/helios1-sim                   # add --log run.H1L to also write the PCU SD log format
 ```
 
+The simulator uses the real 6.6 L tanks, so a 10 s burn stops early on the LOX level limit
+(see open items). `--tank-litres 9` tries bigger tanks.
+
 `./build/helios1-logdecode run.H1L` turns that log into the same CSV you will get from the SD card.
 
 Terminal 2 — the console:
@@ -100,7 +114,8 @@ ignition.
 
 The **Simulator** box (only visible with the simulator) can flip the operator-box
 switches and inject faults: igniter failure, low chamber pressure, LOX tank
-overpressure, pump overspeed, a broken sensor wire, slow pre-charge, a stuck TVC servo.
+overpressure, pump overspeed, a broken sensor wire, slow pre-charge, a stuck TVC servo,
+30 % less pump rise.
 Use it to see every abort path before the real stand exists.
 
 ![Abort: chamber pressure below the floor 20 ms into mainstage, controlled shutdown, purge](docs/screenshot-abort.png)
@@ -141,12 +156,12 @@ way to stop the stand.
 
 | # | Item | Owner |
 |---|---|---|
-| 1 | Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, vibration, wall temperatures …). See the **Abort limits** tab, [`common/src/redlines.cpp`](common/src/redlines.cpp) and [docs/SEQUENCE.md](docs/SEQUENCE.md). | P1–P4, S3 |
-| 2 | Pump speeds: LOX pump 46 krpm is fixed; the fuel pump is being redesigned and also runs at 46 krpm until its team answers. Speed limits: underspeed is now 38 krpm (scaled from 45 at 55 krpm), overspeed is still 62 krpm (+35 %). | Pump team, fuel pump team |
-| 3 | **Propellant for a 10 s burn**: with the 6.6 L tanks in the simulator the LOX tank runs dry near T+8 s, and the simulator does not model a dry tank. Real tank volumes and a low-level limit (LT-06, LT-09) are needed. | S3 |
-| 4 | **Watchdog (L4)**: the firmware does not kick an external watchdog yet, and `pins.h` has no pin for it. | EL |
-| 5 | Pin map, sensor scaling (pulse inputs, ZT-40, FT-21 K factor) and the TVC hold angle are placeholders. | EL, TVC |
-| 6 | **Pump curve at 46 krpm**: with the same impeller the head rise drops by about 30 % (LOX 23.5 → ~16 bar), so Pc may not reach 20 bar. The simulator still assumes the 55 krpm rise. | Pump team |
+| 1 | Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, tank level, vibration, wall temperatures …). See the **Abort limits** tab, [`common/src/redlines.cpp`](common/src/redlines.cpp) and [docs/SEQUENCE.md](docs/SEQUENCE.md). | P1–P4, S3 |
+| 2 | Pump speeds: LOX pump 46 krpm is fixed; the fuel pump is being redesigned and also runs at 46 krpm until its team answers (each pump has its own set point in `config.h`). Speed limits: underspeed 38 krpm, overspeed still 62 krpm (+35 %). | Pump team, fuel pump team |
+| 3 | **A 10 s burn does not fit in the 6.6 L tanks.** In the simulator the new LOX level limit (5 %) stops it after about 7.5 s of mainstage. Needs a bigger tank, less LOX for chill-down, or a shorter burn. | S3 |
+| 4 | **Pump curve at 46 krpm**: with a 55 krpm impeller the rise drops by 30 % and the simulator shows Pc near 16 bar(a), **under the 18.2 bar floor: every burn would abort**. Needs the real curve (or an impeller sized for 46 krpm). | Pump team |
+| 5 | **Pin map**: [`firmware/src/pins.h`](firmware/src/pins.h) does not match the pin map in ELEC-002 §6.3 (different SPI split, CAN, I/O boards, and pins 5/6 are DRDY lines instead of WDT_KICK/DO_EN). The watchdog kick is written and tested but sits on placeholder pin 54 until the schematic decides. | EL |
+| 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor) and the TVC hold angle are placeholders. | EL, TVC |
 | 7 | **ADS131M08** is out of stock at DigiKey until June 2027: order early or choose an alternative. | EL |
 
 Timings and set points are in [`common/include/helios/config.h`](common/include/helios/config.h).

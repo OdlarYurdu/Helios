@@ -66,10 +66,11 @@ QString describe(const Event& e) {
 // model are different.
 class SimPcu : public QObject, PacketSink, PcuObserver {
 public:
-    SimPcu(quint16 listenPort, quint16 groundPort, const QString& logPath)
+    SimPcu(quint16 listenPort, quint16 groundPort, const QString& logPath, float tankLitres)
         : groundPort_(groundPort), ring_(256 * kLogSector, 0), log_(ring_.data(), ring_.size()),
           rt_(seq_, *this, logPath.isEmpty() ? nullptr : &log_, simConfig()) {
         rt_.setObserver(this);
+        plant_.setTankLitres(tankLitres);
         if (!sock_.bind(QHostAddress::Any, listenPort)) {
             console() << "Cannot listen on UDP port " << listenPort << ": " << sock_.errorString() << Qt::endl;
             QCoreApplication::exit(1);
@@ -84,6 +85,8 @@ public:
         tick_.start();
         console() << "HELIOS 1 simulator: listening on UDP " << listenPort
               << ", telemetry to the ground station on port " << groundPort << Qt::endl;
+        console() << "Propellant tanks: " << tankLitres << " L each"
+                  << (tankLitres < 7.0f ? " (a 10 s burn stops early on the LOX level limit)" : "") << Qt::endl;
     }
 
     ~SimPcu() override {
@@ -228,12 +231,21 @@ int main(int argc, char** argv) {
     QCommandLineOption logOpt("log", "Also write the PCU SD log format to this file (e.g. sim.H1L).", "file");
     parser.addOption(listen);
     parser.addOption(ground);
+    QCommandLineOption tankOpt("tank-litres", "Usable volume of each propellant tank in litres (default 6.6).",
+                               "litres", "6.6");
     parser.addOption(logOpt);
+    parser.addOption(tankOpt);
     parser.process(app);
+    bool tankOk = false;
+    const float tankLitres = parser.value(tankOpt).toFloat(&tankOk);
+    if (!tankOk || tankLitres < 1.0f || tankLitres > 100.0f) {
+        console() << "--tank-litres must be a number from 1 to 100" << Qt::endl;
+        return 1;
+    }
 
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
     SimPcu pcu(static_cast<quint16>(parser.value(listen).toUInt()),
-               static_cast<quint16>(parser.value(ground).toUInt()), parser.value(logOpt));
+               static_cast<quint16>(parser.value(ground).toUInt()), parser.value(logOpt), tankLitres);
     return app.exec();
 }

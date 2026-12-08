@@ -12,12 +12,12 @@ namespace helios {
 
 struct SequencerConfig {
     // Pumps
-    // Both pumps run at this speed. LOX pump: 46 krpm, fixed by the pump
-    // team (Dec 2026); ELEC-002 §2.2 said ≤ 55 krpm. Fuel pump: being
-    // redesigned, 46 krpm is a PLACEHOLDER until its team answers (if it
-    // differs, this becomes one value per pump). Head rise and rpm limits at
-    // 46 krpm are still owed by the pump team: see redlines.cpp.
-    float pumpSetpointKrpm = 46.0f;
+    // Mainstage speed of each pump, [0] = LOX (PU1), [1] = fuel (PU2).
+    // LOX: 46 krpm, fixed by the pump team (Dec 2026); ELEC-002 §2.2 said
+    // ≤ 55 krpm. Fuel: the pump is being redesigned, 46 krpm is a PLACEHOLDER
+    // until its team answers. Head rise and rpm limits at 46 krpm are still
+    // owed by the pump team: see redlines.cpp.
+    float pumpSetpointKrpm[2] = {46.0f, 46.0f};
     float pumpsStoppedKrpm = 1.0f;
 
     // Link
