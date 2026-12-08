@@ -2,6 +2,18 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## 8 Dec (night) — fix: limits file refused on Linux with a comma locale (after v0.3.0)
+
+- **Bug:** on a Linux PC set to Azerbaijani (`az_AZ`), Turkish, German, ... the
+  simulator read `0.95` in `helios1-limits.txt` as "not a number": the GUI header
+  went red ("LIMITS: not a number, line 24 — ARM refused"). Qt switches the C library
+  to the user's locale, and these locales write numbers with a comma.
+- The limits file now always reads and writes numbers with a `.`, in every locale
+  (`common/src/limits.cpp`). `0,95` stays an error everywhere.
+- New test `comma_decimal_locale_reads_the_same_file`; CI installs `az_AZ` and
+  `de_DE` so it really runs there.
+- Not affected: the Teensy firmware (no locales) and the Windows app.
+
 ## 8 Dec (evening) — limits file on the SD card, bench firmware (after v0.2.0)
 
 - **Limits file** `helios1-limits.txt` on the PCU's SD card: abort limit values and

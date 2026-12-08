@@ -1,5 +1,6 @@
 #include "helios/limits.h"
 
+#include <clocale>
 #include <cmath>
 #include <cstdarg>
 #include <cstddef>
@@ -163,13 +164,46 @@ char* trim(char* s) {
     return s;
 }
 
+// The decimal point of the C library's current locale. Qt programs (the GUI)
+// switch the C library to the user's locale, and az_AZ, tr_TR, de_DE, ... use a
+// comma. The file always uses a '.', so convert before strtof and after %g.
+char localeDecimalPoint() {
+    const std::lconv* lc = std::localeconv();
+    return (lc && lc->decimal_point && lc->decimal_point[0]) ? lc->decimal_point[0] : '.';
+}
+
 bool parseFloat(const char* s, float& out) {
+    // "0,95" is an error in every locale: the file format uses '.' only.
+    if (std::strchr(s, ',') != nullptr) return false;
+    char tmp[64];
+    const size_t n = std::strlen(s);
+    if (n == 0 || n >= sizeof tmp) return false;
+    std::memcpy(tmp, s, n + 1);
+    const char dp = localeDecimalPoint();
+    if (dp != '.') {
+        for (char* c = tmp; *c; ++c) {
+            if (*c == dp) return false;  // a locale point is not ours
+            if (*c == '.') *c = dp;
+        }
+    }
     char* end = nullptr;
-    const float v = std::strtof(s, &end);
-    if (end == s || *end != '\0' || !std::isfinite(v)) return false;
+    const float v = std::strtof(tmp, &end);
+    if (end == tmp || *end != '\0' || !std::isfinite(v)) return false;
     out = v;
     return true;
 }
+
+// %g of v, always with a '.' as the decimal point.
+struct Num {
+    char s[32];
+    explicit Num(double v) {
+        std::snprintf(s, sizeof s, "%g", v);
+        const char dp = localeDecimalPoint();
+        if (dp != '.')
+            for (char* c = s; *c; ++c)
+                if (*c == dp) *c = '.';
+    }
+};
 
 bool parseInt(const char* s, long& out) {
     char* end = nullptr;
@@ -434,9 +468,9 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
     for (size_t k = 0; k < kKeyCount; ++k) {
         const Key& d = kKeys[k];
         if (d.section) o.printf("\n# --- %s ---\n", d.section);
-        o.printf("# %s Allowed %g .. %g.\n", d.help, static_cast<double>(d.min), static_cast<double>(d.max));
+        o.printf("# %s Allowed %s .. %s.\n", d.help, Num(d.min).s, Num(d.max).s);
         const double v = readField(l.cfg, d);
-        if (d.kind == Kind::F32) o.printf("%s = %g\n", d.name, v);
+        if (d.kind == Kind::F32) o.printf("%s = %s\n", d.name, Num(v).s);
         else o.printf("%s = %ld\n", d.name, static_cast<long>(v));
     }
 
@@ -448,10 +482,10 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
         const Redline& r = l.redlines[i];
         const ChannelInfo& c = kChannels[r.channel];
         const bool high = hasHigh(r);
-        o.printf("\n# %s%s%s: %s, %s. Sensor range %g .. %g %s.\n", c.tag, r.pair != kNoChannel ? " / " : "",
+        o.printf("\n# %s%s%s: %s, %s. Sensor range %s .. %s %s.\n", c.tag, r.pair != kNoChannel ? " / " : "",
                  r.pair != kNoChannel ? kChannels[r.pair].tag : "", r.owner, r.placeholder ? "PLACEHOLDER" : "set",
-                 static_cast<double>(c.min), static_cast<double>(c.max), unitText(c.unit));
-        o.printf("redline.%s.%s = %g\n", c.tag, high ? "high" : "low", static_cast<double>(high ? r.high : r.low));
+                 Num(c.min).s, Num(c.max).s, unitText(c.unit));
+        o.printf("redline.%s.%s = %s\n", c.tag, high ? "high" : "low", Num(high ? r.high : r.low).s);
         o.printf("redline.%s.%s.ms = %u\n", c.tag, high ? "high" : "low", static_cast<unsigned>(r.persistMs));
     }
     return o.result();
