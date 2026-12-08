@@ -8,6 +8,7 @@
 #include <Arduino.h>
 
 #include "helios/sequencer.h"
+#include "actuators_teensy.h"
 #include "sensors_teensy.h"
 #include "eth_link.h"
 #include "sd_logger.h"
@@ -21,8 +22,7 @@ uint32_t g_lastTickMs = 0;
 void setup() {
     Serial.begin(115200);
     helios::fw::sensorsBegin();  // [sensors]
-    // [can]
-    // [servo]
+    helios::fw::actuatorsBegin();  // [can] [servo] [io] all outputs off
     helios::fw::sdLogBegin();                                  // [sd]
     helios::fw::linkBegin(g_seq, helios::fw::sdLogWriter());  // [link]
 }
@@ -41,5 +41,5 @@ void loop() {
     // [can] fill CAN channels into g_snap
     // [io] fill g_snap.inputs
     helios::fw::linkTick(now, micros(), g_snap);  // [link] [sd] sequencer step, telemetry, logging
-    // [can] [servo] [io] apply outputs
+    helios::fw::actuatorsApply(now, g_seq, g_snap);  // [can] [servo] [io] apply outputs
 }
