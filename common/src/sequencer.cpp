@@ -429,7 +429,8 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             if (t < cfg_.sparkOffMs) o |= bit(E1_IGNITER);
             const float ramp = clamp01(static_cast<float>(t - cfg_.rampStartMs) /
                                        static_cast<float>(cfg_.rampEndMs - cfg_.rampStartMs));
-            pump_[0] = pump_[1] = ramp * cfg_.pumpSetpointKrpm;
+            pump_[0] = ramp * cfg_.pumpSetpointKrpm[0];
+            pump_[1] = ramp * cfg_.pumpSetpointKrpm[1];
 
             const float pc = chamberPressure(s);
             if (t >= cfg_.pcCheck1Ms && !pc1Checked_) {
@@ -445,7 +446,8 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
 
         case State::Mainstage:
             o = feeding | bit(V15_FUEL_MAIN) | bit(V10_LOX_MAIN) | bit(HA1_SIREN);
-            pump_[0] = pump_[1] = cfg_.pumpSetpointKrpm;
+            pump_[0] = cfg_.pumpSetpointKrpm[0];
+            pump_[1] = cfg_.pumpSetpointKrpm[1];
             if (t >= static_cast<int32_t>(stageSeconds_) * 1000) enter(State::Shutdown, now);
             break;
 

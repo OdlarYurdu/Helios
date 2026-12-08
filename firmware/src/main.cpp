@@ -12,6 +12,7 @@
 #include "sensors_teensy.h"
 #include "eth_link.h"
 #include "sd_logger.h"
+#include "watchdog_teensy.h"
 
 namespace {
 helios::Snapshot g_snap;
@@ -25,6 +26,7 @@ void setup() {
     helios::fw::actuatorsBegin();  // [can] [servo] [io] all outputs off
     helios::fw::sdLogBegin();                                  // [sd]
     helios::fw::linkBegin(g_seq, helios::fw::sdLogWriter());  // [link]
+    helios::fw::watchdogBegin();  // [wdt] last: kicking starts with the first tick
 }
 
 void loop() {
@@ -41,4 +43,5 @@ void loop() {
     helios::fw::actuatorsFill(g_snap, now);  // [can] [io] VESC channels, pulse, Teensy ADC, inputs
     helios::fw::linkTick(now, micros(), g_snap);  // [link] [sd] sequencer step, telemetry, logging
     helios::fw::actuatorsApply(now, g_seq, g_snap);  // [can] [servo] [io] apply outputs
+    helios::fw::watchdogKick(now);  // [wdt] only here, at the end of a complete tick
 }

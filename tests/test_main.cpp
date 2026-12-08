@@ -252,9 +252,11 @@ TEST(plant_refill_restores_tanks) {
     CHECK(s.snap.value[ch::LT06] > 91.0f && s.snap.value[ch::LT09] > 91.0f);
 }
 
-// The HELIOS 1 target: a full 10 s burn at 46 krpm with no abort.
+// The HELIOS 1 target: a full 10 s burn at 46 krpm with no abort. With 9 L
+// tanks: the real 6.6 L tanks are too small, see the next test.
 TEST(nominal_hot_fire_10s) {
     Stand s;
+    s.plant.setTankLitres(9.0f);
     CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
     CHECK(s.toReady());
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
@@ -265,9 +267,46 @@ TEST(nominal_hot_fire_10s) {
     CHECK(s.mainstageMs >= 9000 && s.mainstageMs <= 10000);
     CHECK(s.maxPc > 18.2f && s.maxPc < 26.0f);
     CHECK(s.loxMainClosedAt > 0 && s.fuelMainClosedAt - s.loxMainClosedAt == 200);
-    // Not checked yet: propellant left at the end. With the 6.6 L tanks in
-    // the plant model the LOX tank runs dry near T+8 s (chill-down and the
-    // count use about a third of it). Real tank volumes are owed by S3.
+    s.plant.read(s.snap);
+    CHECK(s.snap.value[ch::LT06] > 5.0f && s.snap.value[ch::LT09] > 5.0f);
+}
+
+// With the 6.6 L tanks of ELEC-002 a 10 s burn does not fit: chill-down and
+// the count use about a third of the LOX, and the tank would run dry near
+// T+8 s. The low-level limit (5 %, PLACEHOLDER) stops it first, with a
+// controlled shutdown. Until the tank volume or the chill-down changes, the
+// longest burn that fits is shorter than 10 s.
+TEST(ten_second_burn_with_6_6_litre_tanks_stops_on_lox_level) {
+    Stand s;
+    CHECK(s.plant.tankLitres() == 6.6f);
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 40000));
+    CHECK(s.seq.abortReason() == AbortReason::Redline);
+    CHECK(s.seq.abortChannel() == ch::LT06);
+    CHECK(s.mainstageMs > 4000 && s.mainstageMs < 9000);
+    std::printf("    (6.6 L tanks: LOX level limit after %.1f s of mainstage)\n", s.mainstageMs / 1000.0);
+}
+
+// If the pumps keep an impeller sized for 55 krpm, the head rise at 46 krpm
+// drops by about 30 % (affinity law, (46/55)^2 = 0.70). Then the injectors
+// pass less flow and Pc settles near 16 bar(a): below the 18.2 bar floor,
+// so every burn aborts in START or at the start of MAINSTAGE.
+TEST(pumps_with_30_percent_less_rise_cannot_reach_pc) {
+    Stand s;
+    s.plant.setTankLitres(9.0f);
+    s.plant.setFault(SimFault::PumpRiseLow, true);
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 40000));
+    const AbortReason why = s.seq.abortReason();
+    CHECK(why == AbortReason::StartPcLow ||
+          (why == AbortReason::Redline && (s.seq.abortChannel() == ch::PT28 || s.seq.abortChannel() == ch::PT29)));
+    CHECK(s.mainstageMs < 500);
+    s.plant.read(s.snap);
+    std::printf("    (30 %% less rise: %s, max Pc in mainstage %.1f bar(a))\n", abortReasonText(why), s.maxPc);
 }
 
 TEST(tvc_servos_hold_angle_and_gate_fire) {
@@ -345,16 +384,32 @@ TEST(pump_overspeed_trips) {
     CHECK(s.seq.abortChannel() == ch::ST12);
 }
 
+// The LOX and fuel pumps can run at different speeds (the fuel pump is
+// being redesigned and may not stay at 46 krpm).
+TEST(each_pump_has_its_own_set_point) {
+    SequencerConfig cfg;
+    cfg.pumpSetpointKrpm[1] = 44.0f;
+    Stand s;
+    s.seq = Sequencer(cfg);
+    CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 30000));
+    CHECK(s.seq.pumpCommandKrpm(0) == 46.0f);
+    CHECK(s.seq.pumpCommandKrpm(1) == 44.0f);
+}
+
 // Pump speed limits must leave room around the set point. When the set point
 // moved from 55 to 46 krpm the 45 krpm underspeed limit was left behind,
 // 1 krpm under the command, where normal noise could abort a good burn.
 TEST(pump_speed_limits_clear_set_point) {
-    const float sp = SequencerConfig{}.pumpSetpointKrpm;
+    const SequencerConfig cfg;
     int found = 0;
     for (size_t i = 0; i < kRedlineCount; ++i) {
         const Redline& r = kRedlines[i];
         if (r.channel != ch::ST12 && r.channel != ch::ST19) continue;
         ++found;
+        const float sp = cfg.pumpSetpointKrpm[r.channel == ch::ST12 ? 0 : 1];
         if (r.low > -kNoLimit) CHECK(r.low <= 0.9f * sp);
         if (r.high < kNoLimit) CHECK(r.high >= 1.1f * sp);
     }

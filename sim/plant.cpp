@@ -12,13 +12,13 @@ constexpr float kAtm = 1.013f;
 constexpr float kRegulatorBar = 3.8f;
 constexpr float kNominalFlow = 0.52f;     // L/s per side
 constexpr float kTankHeadFlow = 0.08f;    // L/s with the pumps stopped
-constexpr float kTankLitres = 6.6f;
 // PLACEHOLDER until the pump team sends its curves: the model assumes the
 // pumps give the same rise at 46 krpm as ELEC-002 §2.2 gave at 55 krpm
 // (needs an impeller about 20 % larger than a 55 krpm design).
 constexpr float kLoxRiseBar = 23.5f;      // pump rise at the design speed
 constexpr float kFuelRiseBar = 28.5f;
 constexpr float kDesignKrpm = 46.0f;
+constexpr float kPcRiseBar = 19.0f;       // Pc above 1 atm at the design flow
 constexpr float kPowerKw[2] = {3.48f, 4.23f};  // electrical, at the design speed
 constexpr float kPackOhm = 0.035f;
 
@@ -28,6 +28,17 @@ void lag(float& x, float target, float tau, float dt) {
 }
 
 bool on(uint16_t outputs, uint8_t i) { return (outputs & bit(i)) != 0; }
+
+// Flow at full pump speed, as a fraction of the design flow, when a pump gives
+// `scale` times its design rise. The injector passes flow ~ sqrt(dp) and Pc
+// rises with flow (Pc - 1 atm = kPcRiseBar * x), so x solves
+//   dpNom * x^2 + kPcRiseBar * x - (tank + scale * rise) = 0,
+// with dpNom the injector drop at the design point (x = 1 when scale = 1).
+float flowAtRise(float riseBar, float scale) {
+    const float dpNom = kRegulatorBar + riseBar - kPcRiseBar;
+    const float c = kRegulatorBar + scale * riseBar;
+    return (-kPcRiseBar + std::sqrt(kPcRiseBar * kPcRiseBar + 4.0f * dpNom * c)) / (2.0f * dpNom);
+}
 
 }  // namespace
 
@@ -100,16 +111,21 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], cons
     lag(rpm_[0], target0, target0 > rpm_[0] ? 0.12f : 0.25f, dt);
     lag(rpm_[1], target1, target1 > rpm_[1] ? 0.12f : 0.25f, dt);
 
-    // Flow: a little from tank pressure alone, the rest from the pump.
-    const float loxPath = on(o, V8_LOX_TANK_OUTLET) ? loxMainPos_ : 0.0f;
-    const float fuelPath = on(o, V13_FUEL_TANK_OUTLET) ? fuelMainPos_ : 0.0f;
-    const float chill = on(o, V8_LOX_TANK_OUTLET) && on(o, V11_LOX_CHILL) ? 0.05f : 0.0f;
+    // Flow: a little from tank pressure alone, the rest from the pump. An
+    // empty tank gives nothing: the pump only churns helium.
+    const float loxPath = on(o, V8_LOX_TANK_OUTLET) && loxLevel_ > 0.0f ? loxMainPos_ : 0.0f;
+    const float fuelPath = on(o, V13_FUEL_TANK_OUTLET) && fuelLevel_ > 0.0f ? fuelMainPos_ : 0.0f;
+    const float chill =
+        on(o, V8_LOX_TANK_OUTLET) && on(o, V11_LOX_CHILL) && loxLevel_ > 0.0f ? 0.05f : 0.0f;
     const float loxTankHead = loxTank_ > 1.0f ? kTankHeadFlow : 0.0f;
     const float fuelTankHead = fuelTank_ > 1.0f ? kTankHeadFlow : 0.0f;
-    qLox_ = loxPath * (loxTankHead + (kNominalFlow - kTankHeadFlow) * rpm_[0] / kDesignKrpm) + chill;
-    qFuel_ = fuelPath * (fuelTankHead + (kNominalFlow - kTankHeadFlow) * rpm_[1] / kDesignKrpm);
-    loxLevel_ = std::max(0.0f, loxLevel_ - qLox_ / kTankLitres * 100.0f * dt);
-    fuelLevel_ = std::max(0.0f, fuelLevel_ - qFuel_ / kTankLitres * 100.0f * dt);
+    const float rs = riseScale();
+    const float loxPump = (kNominalFlow - kTankHeadFlow) * rpm_[0] / kDesignKrpm * flowAtRise(kLoxRiseBar, rs);
+    const float fuelPump = (kNominalFlow - kTankHeadFlow) * rpm_[1] / kDesignKrpm * flowAtRise(kFuelRiseBar, rs);
+    qLox_ = loxPath * (loxTankHead + loxPump) + chill;
+    qFuel_ = fuelPath * (fuelTankHead + fuelPump);
+    loxLevel_ = std::max(0.0f, loxLevel_ - qLox_ / tankLitres_ * 100.0f * dt);
+    fuelLevel_ = std::max(0.0f, fuelLevel_ - qFuel_ / tankLitres_ * 100.0f * dt);
 
     // LOX side temperatures: cold while LOX flows, warms slowly otherwise.
     if (qLox_ > 0.01f) lag(loxInletC_, -183.0f, 8.0f, dt);
@@ -127,7 +143,7 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], cons
     if (burning_) {
         const float frac = std::min(qLox_, qFuel_) / kNominalFlow;
         const float scale = fault(SimFault::ChamberPressureLow) ? 0.85f : 1.0f;
-        pcTarget = kAtm + 19.0f * std::min(1.0f, frac) * scale;
+        pcTarget = kAtm + kPcRiseBar * std::min(1.0f, frac) * scale;
     }
     lag(pc_, pcTarget, 0.03f, dt);
     lag(pc2_, pc_, 0.004f, dt);
@@ -175,8 +191,9 @@ void Plant::read(Snapshot& s) {
     const float loxInletA = kAtm + loxTank_ + 0.10f - 0.4f * (qLox_ / kNominalFlow) * (qLox_ / kNominalFlow);
     const float fuelInletA = kAtm + fuelTank_ + 0.08f - 0.4f * (qFuel_ / kNominalFlow) * (qFuel_ / kNominalFlow);
     const float r0 = rpm_[0] / kDesignKrpm, r1 = rpm_[1] / kDesignKrpm;
-    const float loxOut = loxInletA - kAtm + kLoxRiseBar * r0 * r0 * (loxMainPos_ < 0.5f ? 1.1f : 1.0f);
-    const float fuelOut = fuelInletA - kAtm + kFuelRiseBar * r1 * r1 * (fuelMainPos_ < 0.5f ? 1.1f : 1.0f);
+    const float rs = riseScale();
+    const float loxOut = loxInletA - kAtm + rs * kLoxRiseBar * r0 * r0 * (loxMainPos_ < 0.5f ? 1.1f : 1.0f);
+    const float fuelOut = fuelInletA - kAtm + rs * kFuelRiseBar * r1 * r1 * (fuelMainPos_ < 0.5f ? 1.1f : 1.0f);
     const float ql = qLox_ / kNominalFlow, qf = qFuel_ / kNominalFlow;
 
     pr(ch::PT01, heBar_);
@@ -216,7 +233,7 @@ void Plant::read(Snapshot& s) {
     v[ch::TT31] = wallC_[1] + noise(0.5f);
     v[ch::TT32] = wallC_[2] + noise(0.5f);
     v[ch::VT33] = (burning_ ? 25.0f : 0.5f) + std::fabs(noise(burning_ ? 2.0f : 0.1f));
-    v[ch::WT34] = std::max(0.0f, 2.2f * (pc_ - kAtm) / 19.0f) + noise(0.005f);
+    v[ch::WT34] = std::max(0.0f, 2.2f * (pc_ - kAtm) / kPcRiseBar) + noise(0.005f);
     v[ch::IT35] = std::max(0.0f, igniterA_ + noise(0.02f));
     v[ch::IT36_1] = std::max(0.0f, packI_[0] + noise(0.3f));
     v[ch::IT36_2] = std::max(0.0f, packI_[1] + noise(0.3f));

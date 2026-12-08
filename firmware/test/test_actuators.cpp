@@ -390,6 +390,9 @@ TEST(actuators_safe_state) {
 
 TEST(actuators_full_burn_through_can_and_pwm) {
     Rig r;
+    // 9 L tanks: with the real 6.6 L the LOX level limit stops a 10 s burn
+    // early (see tests/test_main.cpp). This test is about CAN and PWM.
+    r.plant.setTankLitres(9.0f);
     r.run(10);
     CHECK(r.cmd(Cmd::SetStage, 10) == AckResult::Ok);
     CHECK(r.cmd(Cmd::Arm) == AckResult::Ok);

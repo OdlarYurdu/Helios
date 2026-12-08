@@ -54,4 +54,12 @@ constexpr uint8_t kIoRck = 24;  // TPIC6B595 latch
 constexpr uint8_t kIoPl = 25;   // 74HC165 parallel load, active low
 constexpr uint8_t kIoG = 48;    // TPIC6B595 output enable, active low
 
+// ---- [wdt] external watchdog U3 (safety layer L4) ----------------------------
+// WDT_KICK: toggled once per 1 ms loop tick; no edge for > 10 ms and U3 drops
+// DO_EN_HW, so all 16 outputs lose power in hardware.
+// ELEC-002 §6.3 puts WDT_KICK on pin 5, but this draft map uses pin 5 for an
+// ADC DRDY line. Pin 54 (bottom pad, free here) is a PLACEHOLDER until the
+// PCU schematic settles the pin map.
+constexpr uint8_t kWatchdogKick = 54;
+
 }  // namespace helios::pins

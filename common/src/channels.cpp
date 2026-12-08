@@ -14,11 +14,11 @@ const ChannelInfo kChannels[kChannelCount] = {
     {"PT-04-1", "LOX tank pressure (A)",          Unit::Bar,     0,  10, Role::Abort,        "S1.2"},
     {"PT-04-2", "LOX tank pressure (B)",          Unit::Bar,     0,  10, Role::Abort,        "S2.0"},
     {"TT-05",   "LOX tank temperature",           Unit::DegC, -200,  30, Role::Monitor,      "R.1"},
-    {"LT-06",   "LOX tank level",                 Unit::Percent, 0, 100, Role::Monitor,      "S3.0"},
+    {"LT-06",   "LOX tank level",                 Unit::Percent, 0, 100, Role::Abort,        "S3.0"},  // ELEC-002: Monitor; abort on low level (redlines.cpp)
     {"PT-07-1", "Fuel tank pressure (A)",         Unit::Bar,     0,  10, Role::Abort,        "S1.3"},
     {"PT-07-2", "Fuel tank pressure (B)",         Unit::Bar,     0,  10, Role::Abort,        "S2.1"},
     {"TT-08",   "Fuel tank temperature",          Unit::DegC,  -10,  60, Role::Monitor,      "R.2"},
-    {"LT-09",   "Fuel tank level",                Unit::Percent, 0, 100, Role::Monitor,      "S3.1"},
+    {"LT-09",   "Fuel tank level",                Unit::Percent, 0, 100, Role::Abort,        "S3.1"},  // ELEC-002: Monitor; abort on low level (redlines.cpp)
     {"TT-10",   "LOX pump inlet temperature",     Unit::DegC, -200,  30, Role::Abort,        "R.3"},
     {"PT-11",   "LOX pump inlet pressure",        Unit::BarA,    0,  10, Role::Abort,        "S1.4"},
     {"ST-12",   "LOX pump speed",                 Unit::Krpm,    0,  70, Role::ControlAbort, "HS0"},

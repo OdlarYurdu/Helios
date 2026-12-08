@@ -31,6 +31,11 @@ public:
     void setSwitch(uint8_t input, bool on);  // in::SAFE_CHAIN .. in::IGNITER_SW
     void setFault(SimFault f, bool on);
 
+    // Usable volume of each propellant tank. Default 6.6 L (ELEC-002: LT-06,
+    // LT-09 range); a larger value shows a run with more propellant.
+    void setTankLitres(float litres) { tankLitres_ = litres; }
+    float tankLitres() const { return tankLitres_; }
+
     // Ground crew refills both tanks and the helium bottle (the simulator
     // calls this when the stand returns to SAFE, so every run starts full).
     void refill();
@@ -40,6 +45,8 @@ public:
 
 private:
     float noise(float sd);
+    // Pump head rise as a fraction of the design rise (SimFault::PumpRiseLow).
+    float riseScale() const { return fault(SimFault::PumpRiseLow) ? 0.70f : 1.0f; }
 
     std::mt19937 rng_;
     std::normal_distribution<float> gauss_{0.0f, 1.0f};
@@ -54,7 +61,8 @@ private:
 
     float heBar_ = 300.0f;
     float loxTank_ = 0.0f, fuelTank_ = 0.0f;  // bar(g)
-    float loxLevel_ = 92.0f, fuelLevel_ = 92.0f;
+    float loxLevel_ = 92.0f, fuelLevel_ = 92.0f;  // % of tankLitres_
+    float tankLitres_ = 6.6f;
     float loxInletC_ = 15.0f, loxInjC_ = 15.0f;
     float rpm_[2] = {0, 0};                    // krpm
     float overspeed_ = 0;                      // krpm above rpm_[0] (fault)

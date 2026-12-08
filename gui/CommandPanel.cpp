@@ -1,7 +1,11 @@
 #include "CommandPanel.h"
 
+#include <algorithm>
+
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -79,6 +83,19 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
     });
     layout->addWidget(abort_);
 
+    // Everything below ABORT scrolls when the screen is too short (a laptop at
+    // 768 or 1000 px), so ABORT itself never scrolls out of sight.
+    auto* scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* content = new QWidget;
+    auto* outer = layout;
+    layout = new QVBoxLayout(content);
+    layout->setContentsMargins(0, 0, 0, 0);
+    scroll->setWidget(content);
+    outer->addWidget(scroll, 1);
+
     // Sequence commands.
     auto* seqBox = new QGroupBox(QStringLiteral("Sequence"));
     auto* g = new QGridLayout(seqBox);
@@ -120,6 +137,11 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(buildManual());
     layout->addWidget(buildSim());
     layout->addStretch(1);
+
+    // Wide enough for the content plus the scroll bar: nothing is cut off.
+    const int scrollBar = scroll->verticalScrollBar()->sizeHint().width();
+    setMinimumWidth(std::max(300, content->minimumSizeHint().width() + scrollBar + 12));
+    setMaximumWidth(std::max(maximumWidth(), minimumWidth() + 20));
 
     updateEnabled();
 }
