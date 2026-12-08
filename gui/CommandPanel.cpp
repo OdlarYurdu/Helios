@@ -1,0 +1,276 @@
+#include "CommandPanel.h"
+
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QSignalBlocker>
+#include <QVBoxLayout>
+
+#include "helios/io.h"
+#include "helios/sim_faults.h"
+
+using namespace helios;
+
+namespace {
+
+QString buttonStyle(const QString& bg) {
+    return QStringLiteral(
+               "QPushButton { background:%1; color:white; font-weight:bold; padding:8px; border-radius:4px; }"
+               "QPushButton:disabled { background:#2b3138; color:#66707a; }")
+        .arg(bg);
+}
+
+void setLamp(QLabel* l, bool on, const QString& text) {
+    l->setText(QStringLiteral("<span style='color:%1'>●</span> %2").arg(on ? "#43a047" : "#e53935", text));
+}
+
+}  // namespace
+
+// ---------------------------------------------------------- ConfirmButton --
+
+ConfirmButton::ConfirmButton(const QString& text, const QString& color, QWidget* parent)
+    : QPushButton(text, parent), text_(text), color_(color) {
+    setStyleSheet(buttonStyle(color_));
+    setMinimumHeight(38);
+    timeout_.setSingleShot(true);
+    timeout_.setInterval(3000);
+    connect(&timeout_, &QTimer::timeout, this, &ConfirmButton::reset);
+    connect(this, &QPushButton::clicked, this, &ConfirmButton::clickedOnce);
+}
+
+void ConfirmButton::clickedOnce() {
+    if (!armed_) {
+        armed_ = true;
+        setText(QStringLiteral("Confirm %1?").arg(text_));
+        setStyleSheet(buttonStyle(QStringLiteral("#f9a825")));
+        timeout_.start();
+        return;
+    }
+    reset();
+    emit confirmed();
+}
+
+void ConfirmButton::reset() {
+    armed_ = false;
+    timeout_.stop();
+    setText(text_);
+    setStyleSheet(buttonStyle(color_));
+}
+
+// ----------------------------------------------------------- CommandPanel --
+
+CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
+    setMinimumWidth(300);
+    setMaximumWidth(360);
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(6, 6, 6, 6);
+
+    // ABORT: one click, always on top.
+    abort_ = new QPushButton(QStringLiteral("ABORT"));
+    abort_->setMinimumHeight(64);
+    abort_->setStyleSheet(QStringLiteral(
+        "QPushButton { background:#c62828; color:white; font-size:22px; font-weight:bold; border-radius:6px; }"
+        "QPushButton:hover { background:#e53935; }"
+        "QPushButton:disabled { background:#4a2020; color:#a07070; }"));
+    abort_->setToolTip(QStringLiteral("Stops the test at once. One click, no confirm.\n"
+                                      "Hot: controlled shutdown (LOX first). Cold: back to a safe state."));
+    connect(abort_, &QPushButton::clicked, this, [this] {
+        // Sent three times: UDP can lose a packet, ABORT must arrive.
+        for (int i = 0; i < 3; ++i) emit command(Cmd::Abort, 0);
+    });
+    layout->addWidget(abort_);
+
+    // Sequence commands.
+    auto* seqBox = new QGroupBox(QStringLiteral("Sequence"));
+    auto* g = new QGridLayout(seqBox);
+    stage_ = new QComboBox;
+    for (int s : {1, 3, 5, 10}) stage_->addItem(QStringLiteral("%1 s burn").arg(s), s);
+    setStage_ = new QPushButton(QStringLiteral("Set"));
+    connect(setStage_, &QPushButton::clicked, this,
+            [this] { emit command(Cmd::SetStage, static_cast<quint32>(stage_->currentData().toInt())); });
+    g->addWidget(new QLabel(QStringLiteral("Test stage")), 0, 0);
+    g->addWidget(stage_, 0, 1);
+    g->addWidget(setStage_, 0, 2);
+
+    arm_ = new ConfirmButton(QStringLiteral("ARM"), QStringLiteral("#ef6c00"));
+    pressurize_ = new ConfirmButton(QStringLiteral("PRESSURIZE"), QStringLiteral("#ef6c00"));
+    fire_ = new ConfirmButton(QStringLiteral("FIRE"), QStringLiteral("#b71c1c"));
+    hold_ = new QPushButton(QStringLiteral("HOLD"));
+    hold_->setStyleSheet(buttonStyle(QStringLiteral("#455a64")));
+    hold_->setMinimumHeight(38);
+    safe_ = new ConfirmButton(QStringLiteral("SAFE"), QStringLiteral("#2e7d32"));
+    arm_->setToolTip(QStringLiteral("Closes the contactors after pre-charge. Beacon on."));
+    pressurize_->setToolTip(QStringLiteral("Closes the vents and opens He. Chill-down follows by itself."));
+    fire_->setToolTip(QStringLiteral("Starts the T-10 s count. Needs every go/no-go check green."));
+    hold_->setToolTip(QStringLiteral("Stops the count before ignition and goes back to READY."));
+    safe_->setToolTip(QStringLiteral("From ARMED or SAFING back to SAFE."));
+    connect(arm_, &ConfirmButton::confirmed, this, [this] { emit command(Cmd::Arm, 0); });
+    connect(pressurize_, &ConfirmButton::confirmed, this, [this] { emit command(Cmd::Pressurize, 0); });
+    connect(fire_, &ConfirmButton::confirmed, this, [this] { emit command(Cmd::Fire, 0); });
+    connect(hold_, &QPushButton::clicked, this, [this] { emit command(Cmd::Hold, 0); });
+    connect(safe_, &ConfirmButton::confirmed, this, [this] { emit command(Cmd::Safe, 0); });
+    g->addWidget(arm_, 1, 0, 1, 3);
+    g->addWidget(pressurize_, 2, 0, 1, 3);
+    g->addWidget(fire_, 3, 0, 1, 2);
+    g->addWidget(hold_, 3, 2);
+    g->addWidget(safe_, 4, 0, 1, 3);
+    layout->addWidget(seqBox);
+
+    layout->addWidget(buildChecks());
+    layout->addWidget(buildSwitches());
+    layout->addWidget(buildManual());
+    layout->addWidget(buildSim());
+    layout->addStretch(1);
+
+    updateEnabled();
+}
+
+QWidget* CommandPanel::buildChecks() {
+    auto* box = new QGroupBox(QStringLiteral("Go / no-go before FIRE"));
+    auto* l = new QGridLayout(box);
+    l->setVerticalSpacing(2);
+    const QVector<QPair<quint16, QString>> items = {
+        {check::SafeChain, QStringLiteral("E-stop chain")},    {check::ArmKey, QStringLiteral("ARM key")},
+        {check::ValvesSw, QStringLiteral("VALVES switch")},    {check::IgniterSw, QStringLiteral("IGNITER switch")},
+        {check::Precharge, QStringLiteral("Pre-charge done")}, {check::TanksInBand, QStringLiteral("Tanks 3.5–4.0 bar")},
+        {check::LoxChilled, QStringLiteral("LOX pump cold")},  {check::SensorsOk, QStringLiteral("Abort sensors OK")},
+        {check::Link, QStringLiteral("PCU hears us")},         {check::PumpsStopped, QStringLiteral("Pumps stopped")},
+    };
+    for (int i = 0; i < items.size(); ++i) {
+        auto* lab = new QLabel;
+        setLamp(lab, false, items[i].second);
+        lab->setProperty("text0", items[i].second);
+        l->addWidget(lab, i / 2, i % 2);
+        checkLabels_.push_back(lab);
+        checkBits_.push_back(items[i].first);
+    }
+    return box;
+}
+
+QWidget* CommandPanel::buildSwitches() {
+    auto* box = new QGroupBox(QStringLiteral("Operator box switches"));
+    auto* l = new QGridLayout(box);
+    const int ins[] = {in::SAFE_CHAIN, in::ARM_KEY, in::VALVES_SW, in::IGNITER_SW};
+    for (int i = 0; i < 4; ++i) {
+        auto* lab = new QLabel;
+        lab->setProperty("text0", QString::fromUtf8(kInputs[ins[i]].name));
+        lab->setProperty("input", ins[i]);
+        setLamp(lab, false, QString::fromUtf8(kInputs[ins[i]].name));
+        l->addWidget(lab, i / 2, i % 2);
+        switchLabels_.push_back(lab);
+    }
+    return box;
+}
+
+QWidget* CommandPanel::buildManual() {
+    auto* box = new QGroupBox(QStringLiteral("Valve check-out (SAFE only)"));
+    box->setToolTip(QStringLiteral("Click test from HEL1-ELEC-002 §7.5 step 4: one output at a time."));
+    auto* l = new QGridLayout(box);
+    l->setSpacing(3);
+    int k = 0;
+    for (uint8_t i = 0; i < out::COUNT; ++i) {
+        if (!kOutputs[i].manualAllowed) continue;
+        auto* b = new QPushButton(QString::fromUtf8(kOutputs[i].tag));
+        b->setCheckable(true);
+        b->setToolTip(QString::fromUtf8(kOutputs[i].name));
+        b->setStyleSheet(QStringLiteral("QPushButton:checked { background:#2e7d32; color:white; }"));
+        b->setProperty("output", i);
+        connect(b, &QPushButton::clicked, this, [this, b, i](bool on) {
+            b->setChecked(!on);  // telemetry sets the real state
+            emit command(Cmd::SetOutput, (static_cast<quint32>(i) << 1) | (on ? 1u : 0u));
+        });
+        l->addWidget(b, k / 5, k % 5);
+        manual_.push_back(b);
+        ++k;
+    }
+    manualBox_ = box;
+    return box;
+}
+
+QWidget* CommandPanel::buildSim() {
+    auto* box = new QGroupBox(QStringLiteral("Simulator"));
+    box->setStyleSheet(QStringLiteral(
+        "QGroupBox { border:1px dashed #8e24aa; border-radius:4px; margin-top:16px; padding-top:4px; }"
+        "QGroupBox::title { subcontrol-origin:margin; left:8px; padding:0 4px; color:#ce93d8; }"));
+    auto* l = new QVBoxLayout(box);
+    l->setSpacing(2);
+    auto* sw = new QLabel(QStringLiteral("<i>Switches (physical on the real stand):</i>"));
+    sw->setWordWrap(true);
+    l->addWidget(sw);
+    const int ins[] = {in::SAFE_CHAIN, in::ARM_KEY, in::VALVES_SW, in::IGNITER_SW};
+    for (int input : ins) {
+        auto* c = new QCheckBox(QString::fromUtf8(kInputs[input].name));
+        connect(c, &QCheckBox::toggled, this,
+                [this, input](bool on) { emit command(Cmd::SimSwitch, (static_cast<quint32>(input) << 1) | (on ? 1u : 0u)); });
+        l->addWidget(c);
+        simSwitches_.push_back(c);
+    }
+    auto* fl = new QLabel(QStringLiteral("<i>Inject a fault:</i>"));
+    l->addWidget(fl);
+    for (int f = 0; f < static_cast<int>(SimFault::COUNT); ++f) {
+        auto* c = new QCheckBox(QString::fromUtf8(simFaultName(static_cast<SimFault>(f))));
+        connect(c, &QCheckBox::toggled, this,
+                [this, f](bool on) { emit command(Cmd::SimFault, (static_cast<quint32>(f) << 1) | (on ? 1u : 0u)); });
+        l->addWidget(c);
+        simFaults_.push_back(c);
+    }
+    simBox_ = box;
+    box->setVisible(false);
+    return box;
+}
+
+void CommandPanel::setLinkUp(bool up) {
+    linkUp_ = up;
+    updateEnabled();
+}
+
+void CommandPanel::setTelemetry(const Telemetry& t) {
+    const bool stateChanged = !have_ || t.state != t_.state;
+    t_ = t;
+    have_ = true;
+
+    for (int i = 0; i < checkLabels_.size(); ++i) {
+        setLamp(checkLabels_[i], t.checks & checkBits_[i], checkLabels_[i]->property("text0").toString());
+    }
+    for (QLabel* lab : switchLabels_) {
+        const int input = lab->property("input").toInt();
+        setLamp(lab, t.inputs & bit(static_cast<uint8_t>(input)), lab->property("text0").toString());
+    }
+    for (QPushButton* b : manual_) {
+        const int o = b->property("output").toInt();
+        b->setChecked(t.state == State::Safe && (t.outputs & bit(static_cast<uint8_t>(o))));
+    }
+    const bool sim = t.flags & flag::SimMode;
+    simBox_->setVisible(sim);
+    if (sim) {
+        const int ins[] = {in::SAFE_CHAIN, in::ARM_KEY, in::VALVES_SW, in::IGNITER_SW};
+        for (int i = 0; i < 4; ++i) {
+            QSignalBlocker block(simSwitches_[i]);
+            simSwitches_[i]->setChecked(t.inputs & bit(static_cast<uint8_t>(ins[i])));
+        }
+    }
+    {
+        QSignalBlocker block(stage_);
+        if (t.state != State::Safe || stateChanged) stage_->setCurrentIndex(stage_->findData(t.stageSeconds));
+    }
+    if (stateChanged) {
+        arm_->reset();
+        pressurize_->reset();
+        fire_->reset();
+        safe_->reset();
+    }
+    updateEnabled();
+}
+
+void CommandPanel::updateEnabled() {
+    const bool ok = linkUp_ && have_;
+    const State s = t_.state;
+    abort_->setEnabled(linkUp_);
+    stage_->setEnabled(ok && s == State::Safe);
+    setStage_->setEnabled(ok && s == State::Safe);
+    arm_->setEnabled(ok && s == State::Safe);
+    pressurize_->setEnabled(ok && s == State::Armed && (t_.checks & check::Precharge));
+    fire_->setEnabled(ok && s == State::Ready && (t_.checks & check::kAllForFire) == check::kAllForFire);
+    hold_->setEnabled(ok && s == State::Terminal && t_.tMs < -1500);
+    safe_->setEnabled(ok && (s == State::Armed || s == State::Safing));
+    manualBox_->setEnabled(ok && s == State::Safe);
+}

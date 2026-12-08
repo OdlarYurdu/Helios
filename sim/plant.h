@@ -1,0 +1,67 @@
+// HELIOS 1 — a simple model of the test stand, for the desk simulator and
+// for the tests. It is NOT a design tool: first-order lags tuned so the
+// sequence runs like the real one (pressures, chill-down, start, burn).
+//
+// Numbers come from HEL1-ELEC-002 §1–§4: Pc 20 bar, 0.52 L/s per side,
+// 55 krpm, 12S packs, pump rise 23.5 / 28.5 bar.
+#pragma once
+
+#include <cstdint>
+#include <random>
+
+#include "helios/sequencer.h"
+#include "helios/sim_faults.h"
+
+namespace helios::sim {
+
+class Plant {
+public:
+    explicit Plant(uint32_t seed = 1);
+
+    // Advance the model by dtMs with the PCU's commanded outputs and pump
+    // speed commands. The plant applies the hardware switches itself: a
+    // valve without 24V_VALVE stays de-energised.
+    void step(uint32_t dtMs, uint16_t commandedOutputs, const float pumpCmdKrpm[2]);
+
+    // What the PCU would read right now.
+    void read(Snapshot& s);
+
+    void setSwitch(uint8_t input, bool on);  // in::SAFE_CHAIN .. in::IGNITER_SW
+    void setFault(SimFault f, bool on);
+    bool fault(SimFault f) const { return (faults_ >> static_cast<uint8_t>(f)) & 1u; }
+    uint16_t switches() const { return switches_; }
+    uint16_t poweredOutputs() const { return powered_; }
+
+private:
+    float noise(float sd);
+
+    std::mt19937 rng_;
+    std::normal_distribution<float> gauss_{0.0f, 1.0f};
+
+    uint16_t switches_;
+    uint16_t faults_ = 0;
+    uint16_t powered_ = 0;
+
+    // Valve and contact positions with a short delay (limit switches, aux).
+    float loxMainPos_ = 0, fuelMainPos_ = 0;
+    float k1Pos_ = 0, k2Pos_ = 0;
+
+    float heBar_ = 300.0f;
+    float loxTank_ = 0.0f, fuelTank_ = 0.0f;  // bar(g)
+    float loxLevel_ = 92.0f, fuelLevel_ = 92.0f;
+    float loxInletC_ = 15.0f, loxInjC_ = 15.0f;
+    float rpm_[2] = {0, 0};                    // krpm
+    float qLox_ = 0, qFuel_ = 0;               // L/s
+    float pc_ = 1.013f, pc2_ = 1.013f;         // bar(a)
+    bool burning_ = false;
+    float jacketMidC_ = 20, jacketOutC_ = 20;
+    float wallC_[3] = {20, 20, 20};
+    float packVoc_[2] = {50.2f, 50.1f};
+    float packI_[2] = {0, 0};
+    float bus_[2] = {0, 0};
+    float packC_[4] = {24, 24, 25, 24};
+    float escC_[2] = {28, 28};
+    float igniterA_ = 0;
+};
+
+}  // namespace helios::sim

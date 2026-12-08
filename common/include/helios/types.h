@@ -1,0 +1,124 @@
+// HELIOS 1 — shared enums: sequencer states, commands, events.
+//
+// States follow HEL1-ELEC-001 Rev A §8 (kept valid by HEL1-ELEC-002 Rev A).
+#pragma once
+
+#include <cstdint>
+
+namespace helios {
+
+enum class State : uint8_t {
+    Safe = 0,     // S0  everything off, vents open
+    Armed,        // S1  pre-charge, contactors closed, beacon on
+    Pressurize,   // S2  vents closed, He on, wait for 3.5–4.0 bar
+    Chilldown,    // S3  LOX bleed open until pump inlet is cold
+    Ready,        // S4  hold, waiting for FIRE
+    Terminal,     // S5  T-10 s automatic count
+    Ignition,     // S6  spark on, wait for igniter confirm
+    Start,        // S7  mains open, pumps ramp up
+    Mainstage,    // S8  all redlines active
+    Shutdown,     // S9  pumps down, LOX main first
+    Purge,        // S10 timed purge (no purge valve wired yet, TBD S3)
+    Safing,       // S11 back to a safe state, wait for operator SAFE
+    COUNT
+};
+
+const char* stateName(State s);
+
+// "Hot" states: propellant may be flowing. An abort here runs the
+// controlled shutdown (HOT ABORT) instead of going straight to SAFING.
+inline bool isHot(State s) {
+    return s == State::Start || s == State::Mainstage;
+}
+
+enum class AbortReason : uint8_t {
+    None = 0,
+    Operator,
+    HeartbeatLost,
+    Redline,
+    NoHealthySensor,
+    PrechargeFailed,
+    ContactorFailed,
+    PressurizeTimeout,
+    ChilldownTimeout,
+    FireCheckFailed,
+    IgniterNoConfirm,
+    StartPcLow,
+    SafetyChainOpen,
+    ArmKeyOff,
+    ValvesSwitchOff,
+    IgniterSwitchOff,
+};
+
+const char* abortReasonText(AbortReason r);
+
+enum class Cmd : uint8_t {
+    Arm = 1,
+    Pressurize = 2,
+    Fire = 3,
+    Abort = 4,
+    Safe = 5,        // SAFING -> SAFE, or ARMED -> SAFE (disarm)
+    SetStage = 6,    // arg = burn time in seconds: 1, 3, 5 or 10
+    SetOutput = 7,   // arg = (output << 1) | on. SAFE only, checkout.
+    Hold = 8,        // TERMINAL -> READY (stop the count, keep chill)
+    // Simulator only. The real PCU answers Unknown.
+    SimSwitch = 100, // arg = (input << 1) | on
+    SimFault = 101,  // arg = (fault << 1) | on
+};
+
+const char* cmdName(Cmd c);
+
+enum class AckResult : uint8_t {
+    Ok = 0,
+    WrongState,   // not allowed in this state
+    Interlock,    // a switch or a check is not green
+    BadArgument,
+    Unknown,
+};
+
+const char* ackResultText(AckResult r);
+
+enum class EventCode : uint8_t {
+    StateChanged = 1,     // arg = new state
+    Aborted = 2,          // arg = AbortReason, channel = channel or 0xFF
+    CommandRejected = 3,  // arg = Cmd, value = AckResult
+    SensorFault = 4,      // channel, arg = ChannelStatus
+    SensorRecovered = 5,  // channel
+    PairDisagree = 6,     // channel = first of the pair
+    PrechargeDone = 7,    // arg = channel 1 or 2
+    HeartbeatLost = 8,
+    HeartbeatBack = 9,
+    StageSet = 10,        // arg = seconds
+    OutputSet = 11,       // arg = output, value = 0/1
+};
+
+// Bits of Telemetry::checks: the go/no-go list shown before FIRE.
+namespace check {
+enum : uint16_t {
+    SafeChain = 1u << 0,
+    ArmKey = 1u << 1,
+    ValvesSw = 1u << 2,
+    IgniterSw = 1u << 3,
+    Precharge = 1u << 4,
+    TanksInBand = 1u << 5,
+    LoxChilled = 1u << 6,
+    SensorsOk = 1u << 7,
+    Link = 1u << 8,
+    PumpsStopped = 1u << 9,
+};
+constexpr uint16_t kAllForFire = SafeChain | ArmKey | ValvesSw | IgniterSw | Precharge |
+                                 TanksInBand | LoxChilled | SensorsOk | Link | PumpsStopped;
+}  // namespace check
+
+// Bits of Telemetry::flags.
+namespace flag {
+enum : uint16_t {
+    SimMode = 1u << 0,        // data comes from the simulator, not hardware
+    LinkAlive = 1u << 1,      // PCU hears the ground station heartbeat
+    ConfigLocked = 1u << 2,   // stage and limits frozen (not SAFE)
+    PairWarning = 1u << 3,    // a redundant pair disagrees by more than 5 %
+    CountdownActive = 1u << 4,
+};
+}  // namespace flag
+
+}  // namespace helios

@@ -1,0 +1,96 @@
+#include "Format.h"
+
+#include <cmath>
+
+#include "helios/io.h"
+
+using namespace helios;
+
+namespace fmt {
+
+QString value(int channel, float v) {
+    if (channel < 0 || channel >= kChannelCount) return {};
+    if (!std::isfinite(v)) return QStringLiteral("—");
+    const ChannelInfo& c = kChannels[channel];
+    int decimals = 1;
+    switch (c.unit) {
+        case Unit::Bar:
+        case Unit::BarA: decimals = std::fabs(v) >= 100 ? 0 : 2; break;
+        case Unit::Lps: decimals = 3; break;
+        case Unit::KN: decimals = 2; break;
+        case Unit::V: decimals = 1; break;
+        default: decimals = 1; break;
+    }
+    return QStringLiteral("%1 %2").arg(static_cast<double>(v), 0, 'f', decimals).arg(QString::fromUtf8(unitText(c.unit)));
+}
+
+QString countdown(bool active, qint32 tMs) {
+    if (!active) return QStringLiteral("T  --:--.-");
+    const QChar sign = tMs < 0 ? QLatin1Char('-') : QLatin1Char('+');
+    const qint32 a = std::abs(tMs);
+    return QStringLiteral("T%1%2:%3.%4")
+        .arg(sign)
+        .arg(a / 60000, 2, 10, QLatin1Char('0'))
+        .arg((a / 1000) % 60, 2, 10, QLatin1Char('0'))
+        .arg((a / 100) % 10);
+}
+
+QColor stateColor(State s) {
+    switch (s) {
+        case State::Safe: return QColor(0x2e, 0x7d, 0x32);
+        case State::Armed:
+        case State::Pressurize:
+        case State::Chilldown:
+        case State::Ready: return QColor(0xef, 0x6c, 0x00);
+        case State::Terminal:
+        case State::Ignition:
+        case State::Start:
+        case State::Mainstage: return QColor(0xc6, 0x28, 0x28);
+        case State::Shutdown:
+        case State::Purge:
+        case State::Safing: return QColor(0x6a, 0x1b, 0x9a);
+        case State::COUNT: break;
+    }
+    return Qt::gray;
+}
+
+QString channelLabel(int channel) {
+    if (channel < 0 || channel >= kChannelCount) return QStringLiteral("—");
+    return QStringLiteral("%1 %2").arg(QString::fromUtf8(kChannels[channel].tag),
+                                        QString::fromUtf8(kChannels[channel].name));
+}
+
+QString event(const Event& e) {
+    switch (e.code) {
+        case EventCode::StateChanged:
+            return QStringLiteral("State: %1").arg(stateName(static_cast<State>(e.arg)));
+        case EventCode::Aborted:
+            return QStringLiteral("ABORT — %1%2")
+                .arg(QString::fromUtf8(abortReasonText(static_cast<AbortReason>(e.arg))))
+                .arg(e.channel < kChannelCount ? QStringLiteral(" [%1]").arg(channelLabel(e.channel)) : QString());
+        case EventCode::CommandRejected:
+            return QStringLiteral("PCU refused %1: %2")
+                .arg(cmdName(static_cast<Cmd>(e.arg)))
+                .arg(ackResultText(static_cast<AckResult>(static_cast<int>(e.value))));
+        case EventCode::SensorFault:
+            return QStringLiteral("Sensor fault: %1 — %2")
+                .arg(channelLabel(e.channel))
+                .arg(statusText(static_cast<ChannelStatus>(e.arg)));
+        case EventCode::SensorRecovered:
+            return QStringLiteral("Sensor OK again: %1").arg(channelLabel(e.channel));
+        case EventCode::PairDisagree:
+            return QStringLiteral("Warning: the two sensors of %1 differ by more than 5 %").arg(channelLabel(e.channel));
+        case EventCode::PrechargeDone:
+            return QStringLiteral("Pre-charge done, motor channel %1 (bus %2 V)").arg(e.arg).arg(static_cast<double>(e.value), 0, 'f', 1);
+        case EventCode::HeartbeatLost: return QStringLiteral("PCU lost our heartbeat");
+        case EventCode::HeartbeatBack: return QStringLiteral("PCU hears our heartbeat");
+        case EventCode::StageSet: return QStringLiteral("Burn time set to %1 s").arg(e.arg);
+        case EventCode::OutputSet:
+            return QStringLiteral("Manual: %1 %2")
+                .arg(e.arg < out::COUNT ? QString::fromUtf8(kOutputs[e.arg].name) : QStringLiteral("?"))
+                .arg(e.value > 0.5f ? QStringLiteral("ON") : QStringLiteral("OFF"));
+    }
+    return QStringLiteral("Event %1").arg(static_cast<int>(e.code));
+}
+
+}  // namespace fmt

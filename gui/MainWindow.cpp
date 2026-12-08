@@ -1,0 +1,324 @@
+#include "MainWindow.h"
+
+#include <QDateTime>
+#include <QFontDatabase>
+#include <QGridLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QTableView>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+#include "CommandPanel.h"
+#include "Format.h"
+#include "Link.h"
+#include "PlotWidget.h"
+#include "SchematicWidget.h"
+#include "helios/redlines.h"
+
+using namespace helios;
+
+MainWindow::MainWindow(Link* link, const QString& recordDir, QWidget* parent)
+    : QMainWindow(parent), link_(link), recorder_(recordDir) {
+    setWindowTitle(QStringLiteral("HELIOS 1 — Ground Station"));
+    clock_.start();
+
+    schematic_ = new SchematicWidget;
+    panel_ = new CommandPanel;
+
+    // Centre: schematic + plots on top, tables and log below.
+    auto* top = new QSplitter(Qt::Horizontal);
+    top->addWidget(schematic_);
+    top->addWidget(buildPlots());
+    top->setStretchFactor(0, 1);
+    top->setStretchFactor(1, 1);
+    top->setSizes({600, 640});
+
+    auto* tabs = new QTabWidget;
+    auto* table = new QTableView;
+    table->setModel(&channels_);
+    table->verticalHeader()->setVisible(false);
+    table->verticalHeader()->setDefaultSectionSize(20);
+    table->horizontalHeader()->setSectionResizeMode(ChannelModel::Name, QHeaderView::Stretch);
+    table->setColumnWidth(ChannelModel::Tag, 80);
+    table->setColumnWidth(ChannelModel::Value, 110);
+    table->setColumnWidth(ChannelModel::Status, 90);
+    table->setColumnWidth(ChannelModel::Range, 140);
+    table->setAlternatingRowColors(true);
+    table->setSelectionMode(QAbstractItemView::NoSelection);
+    log_ = new QPlainTextEdit;
+    log_->setReadOnly(true);
+    log_->setMaximumBlockCount(5000);
+    log_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    tabs->addTab(log_, QStringLiteral("Event log"));
+    tabs->addTab(table, QStringLiteral("All channels (%1)").arg(kChannelCount));
+    tabs->addTab(buildRedlineTable(), QStringLiteral("Abort limits"));
+
+    auto* centre = new QSplitter(Qt::Vertical);
+    centre->addWidget(top);
+    centre->addWidget(tabs);
+    centre->setStretchFactor(0, 3);
+    centre->setStretchFactor(1, 1);
+
+    auto* body = new QWidget;
+    auto* bodyLayout = new QHBoxLayout(body);
+    bodyLayout->setContentsMargins(0, 0, 0, 0);
+    bodyLayout->addWidget(centre, 1);
+    bodyLayout->addWidget(panel_);
+
+    auto* root = new QWidget;
+    auto* rootLayout = new QVBoxLayout(root);
+    rootLayout->setContentsMargins(4, 4, 4, 4);
+    rootLayout->addWidget(buildHeader());
+    rootLayout->addWidget(body, 1);
+    setCentralWidget(root);
+
+    statusBar()->showMessage(QStringLiteral("PCU at %1   ·   recordings go to %2").arg(link_->pcuText(), recorder_.directory()));
+
+    connect(link_, &Link::telemetryReceived, this, &MainWindow::onTelemetry);
+    connect(link_, &Link::eventReceived, this, &MainWindow::onEvent);
+    connect(link_, &Link::ackReceived, this, &MainWindow::onAck);
+    connect(link_, &Link::linkChanged, this, &MainWindow::onLink);
+    connect(link_, &Link::commandUnanswered, this, [this](Cmd c, quint32) {
+        log(QStringLiteral("No answer from the PCU to %1").arg(cmdName(c)), QStringLiteral("#ff8a80"));
+    });
+    connect(panel_, &CommandPanel::command, this, &MainWindow::sendCommand);
+
+    repaint_.setInterval(40);  // 25 fps
+    connect(&repaint_, &QTimer::timeout, this, [this] {
+        for (PlotWidget* p : plots_) p->update();
+        refreshHeader();
+    });
+    repaint_.start();
+
+    log(QStringLiteral("Ground station started. Waiting for the PCU at %1.").arg(link_->pcuText()));
+    refreshHeader();
+}
+
+QWidget* MainWindow::buildHeader() {
+    auto* w = new QWidget;
+    w->setStyleSheet(QStringLiteral("QLabel { font-size:15px; }"));
+    auto* l = new QHBoxLayout(w);
+    l->setContentsMargins(4, 2, 4, 2);
+
+    state_ = new QLabel;
+    state_->setMinimumWidth(240);
+    state_->setAlignment(Qt::AlignCenter);
+    clockLabel_ = new QLabel;
+    QFont mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    mono.setPointSize(20);
+    mono.setBold(true);
+    clockLabel_->setFont(mono);
+    clockLabel_->setMinimumWidth(200);
+    abort_ = new QLabel;
+    abort_->setStyleSheet(QStringLiteral("color:#ff8a80; font-weight:bold;"));
+    abort_->setWordWrap(true);
+    warn_ = new QLabel;
+    warn_->setStyleSheet(QStringLiteral("color:#ffd54f;"));
+    sim_ = new QLabel(QStringLiteral(" SIMULATOR "));
+    sim_->setStyleSheet(QStringLiteral("background:#6a1b9a; color:white; font-weight:bold; border-radius:3px; padding:4px;"));
+    sim_->setToolTip(QStringLiteral("Data comes from helios1-sim, not from the stand."));
+    rec_ = new QLabel;
+    linkLabel_ = new QLabel;
+
+    l->addWidget(state_);
+    l->addWidget(clockLabel_);
+    l->addWidget(abort_, 1);
+    l->addWidget(warn_);
+    l->addWidget(sim_);
+    l->addWidget(rec_);
+    l->addWidget(linkLabel_);
+    return w;
+}
+
+QWidget* MainWindow::buildPlots() {
+    auto* w = new QWidget;
+    auto* g = new QGridLayout(w);
+    g->setContentsMargins(0, 0, 0, 0);
+    g->setSpacing(4);
+    const QColor red(0xef, 0x53, 0x50), orange(0xff, 0xa7, 0x26), blue(0x4f, 0xc3, 0xf7), cyan(0x80, 0xde, 0xea),
+        amber(0xff, 0xd5, 0x4f), yellow(0xff, 0xee, 0x58), green(0x81, 0xc7, 0x84);
+
+    auto add = [&](PlotWidget* p, int row, int col) {
+        plots_.push_back(p);
+        g->addWidget(p, row, col);
+    };
+
+    auto* pc = new PlotWidget(QStringLiteral("Chamber pressure"), &history_);
+    pc->addSeries(ch::PT28, red);
+    pc->addSeries(ch::PT29, orange);
+    pc->setRange(0, 30);
+    pc->addLimit(18.2, QStringLiteral("floor 18.2 bar"));
+    add(pc, 0, 0);
+
+    auto* tanks = new PlotWidget(QStringLiteral("Tank pressure"), &history_);
+    tanks->addSeries(ch::PT04_1, blue);
+    tanks->addSeries(ch::PT04_2, cyan);
+    tanks->addSeries(ch::PT07_1, amber);
+    tanks->addSeries(ch::PT07_2, yellow);
+    tanks->setRange(0, 6);
+    tanks->addLimit(5.0, QStringLiteral("MEOP 5.0 bar (placeholder)"));
+    add(tanks, 0, 1);
+
+    auto* speed = new PlotWidget(QStringLiteral("Pump speed"), &history_);
+    speed->addSeries(ch::ST12, blue);
+    speed->addSeries(ch::ST19, amber);
+    speed->setRange(0, 70);
+    speed->addLimit(62, QStringLiteral("overspeed 62 krpm"));
+    add(speed, 1, 0);
+
+    auto* outlet = new PlotWidget(QStringLiteral("Pump outlet pressure"), &history_);
+    outlet->addSeries(ch::PT13, blue);
+    outlet->addSeries(ch::PT20, amber);
+    outlet->setRange(0, 40);
+    add(outlet, 1, 1);
+
+    auto* thrust = new PlotWidget(QStringLiteral("Thrust"), &history_);
+    thrust->addSeries(ch::WT34, green);
+    thrust->setRange(0, 3);
+    add(thrust, 2, 0);
+
+    auto* cold = new PlotWidget(QStringLiteral("LOX pump inlet temperature"), &history_);
+    cold->addSeries(ch::TT10, blue);
+    cold->setRange(-200, 40);
+    cold->addLimit(-170, QStringLiteral("cold enough -170 °C (placeholder)"));
+    add(cold, 2, 1);
+
+    return w;
+}
+
+QWidget* MainWindow::buildRedlineTable() {
+    auto* t = new QTableWidget(static_cast<int>(kRedlineCount), 5);
+    t->setHorizontalHeaderLabels({QStringLiteral("Sensor"), QStringLiteral("Stops the test when"),
+                                  QStringLiteral("Active in"), QStringLiteral("For at least"),
+                                  QStringLiteral("Number from")});
+    t->verticalHeader()->setVisible(false);
+    t->verticalHeader()->setDefaultSectionSize(20);
+    t->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    t->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    for (size_t i = 0; i < kRedlineCount; ++i) {
+        const Redline& r = kRedlines[i];
+        const int row = static_cast<int>(i);
+        QString sensor = QString::fromUtf8(kChannels[r.channel].tag);
+        if (r.pair != kNoChannel) sensor += QStringLiteral(" / ") + QString::fromUtf8(kChannels[r.pair].tag);
+        const QString unit = QString::fromUtf8(unitText(kChannels[r.channel].unit));
+        QString when;
+        if (r.low > -kNoLimit) when = QStringLiteral("below %1 %2").arg(static_cast<double>(r.low)).arg(unit);
+        if (r.high < kNoLimit) when += (when.isEmpty() ? QString() : QStringLiteral(" or ")) +
+                                       QStringLiteral("above %1 %2").arg(static_cast<double>(r.high)).arg(unit);
+        QStringList states;
+        for (int s = 0; s < static_cast<int>(State::COUNT); ++s) {
+            if (r.states & stateBit(static_cast<State>(s))) states << QString::fromUtf8(stateName(static_cast<State>(s)));
+        }
+        const QString active = states.size() >= 11 ? QStringLiteral("always") : states.join(QStringLiteral(", "));
+        auto* owner = new QTableWidgetItem(r.placeholder ? QStringLiteral("PLACEHOLDER — owed by %1").arg(QString::fromUtf8(r.owner))
+                                                         : QStringLiteral("Set — %1").arg(QString::fromUtf8(r.owner)));
+        if (r.placeholder) owner->setForeground(QColor(0xff, 0xd5, 0x4f));
+        t->setItem(row, 0, new QTableWidgetItem(sensor));
+        t->setItem(row, 1, new QTableWidgetItem(when));
+        t->setItem(row, 2, new QTableWidgetItem(active));
+        t->setItem(row, 3, new QTableWidgetItem(QStringLiteral("%1 ms").arg(r.persistMs)));
+        t->setItem(row, 4, owner);
+    }
+    t->resizeColumnsToContents();
+    return t;
+}
+
+void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
+    const bool first = !have_;
+    const State before = last_.state;
+    last_ = t;
+    have_ = true;
+    const double now = clock_.elapsed() / 1000.0;
+    history_.add(now, t.value);
+    channels_.setTelemetry(t);
+    schematic_->setTelemetry(t);
+    panel_->setTelemetry(t);
+
+    // Record from the moment the stand leaves SAFE until it is SAFE again.
+    if (t.state != State::Safe && !recorder_.isRecording()) {
+        QString err;
+        if (recorder_.start(&err)) log(QStringLiteral("Recording to %1").arg(recorder_.fileName()), QStringLiteral("#80cbc4"));
+        else log(QStringLiteral("Cannot record: %1").arg(err), QStringLiteral("#ff8a80"));
+    }
+    recorder_.write(now, pcuMs, t);
+    if (!first && t.state == State::Safe && before != State::Safe && recorder_.isRecording()) {
+        log(QStringLiteral("Recording saved: %1").arg(recorder_.fileName()), QStringLiteral("#80cbc4"));
+        recorder_.stop();
+    }
+}
+
+void MainWindow::onEvent(const Event& e, quint32 pcuMs) {
+    QString color = QStringLiteral("#d0d6dc");
+    if (e.code == EventCode::Aborted || e.code == EventCode::SensorFault) color = QStringLiteral("#ff8a80");
+    else if (e.code == EventCode::CommandRejected || e.code == EventCode::PairDisagree ||
+             e.code == EventCode::HeartbeatLost) color = QStringLiteral("#ffd54f");
+    else if (e.code == EventCode::StateChanged) color = fmt::stateColor(static_cast<State>(e.arg)).lighter(150).name();
+    log(QStringLiteral("[PCU %1 s] %2").arg(pcuMs / 1000.0, 0, 'f', 3).arg(fmt::event(e)), color);
+}
+
+void MainWindow::onAck(const Ack& a) {
+    if (a.result == AckResult::Ok) {
+        if (a.cmd != Cmd::SimSwitch && a.cmd != Cmd::SimFault) {
+            log(QStringLiteral("%1 accepted").arg(cmdName(a.cmd)), QStringLiteral("#8a949e"));
+        }
+    } else if (a.cmd == Cmd::SimSwitch || a.cmd == Cmd::SimFault) {
+        log(QStringLiteral("%1 refused: %2").arg(cmdName(a.cmd), ackResultText(a.result)), QStringLiteral("#ffd54f"));
+    }
+}
+
+void MainWindow::onLink(bool up) {
+    schematic_->setLinkUp(up);
+    panel_->setLinkUp(up);
+    log(up ? QStringLiteral("Link up: telemetry from %1").arg(link_->pcuText())
+           : QStringLiteral("LINK DOWN: no telemetry for 0.5 s. The PCU aborts by itself after 250 ms without our heartbeat."),
+        up ? QStringLiteral("#a5d6a7") : QStringLiteral("#ff8a80"));
+    refreshHeader();
+}
+
+void MainWindow::sendCommand(Cmd cmd, quint32 arg) {
+    link_->sendCommand(cmd, arg);
+    if (cmd == Cmd::SimSwitch || cmd == Cmd::SimFault) return;
+    log(QStringLiteral("> %1%2").arg(cmdName(cmd), arg && cmd != Cmd::Abort ? QStringLiteral(" (%1)").arg(arg) : QString()),
+        QStringLiteral("#90caf9"));
+}
+
+void MainWindow::log(const QString& text, const QString& color) {
+    const QString time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
+    log_->appendHtml(QStringLiteral("<span style='color:#6b7680'>%1</span>  <span style='color:%2'>%3</span>")
+                         .arg(time, color, text.toHtmlEscaped()));
+}
+
+void MainWindow::refreshHeader() {
+    const State s = last_.state;
+    const QColor c = have_ ? fmt::stateColor(s) : QColor(0x45, 0x50, 0x5a);
+    state_->setText(have_ ? QString::fromUtf8(stateName(s)) : QStringLiteral("NO DATA"));
+    state_->setStyleSheet(QStringLiteral("background:%1; color:white; font-size:20px; font-weight:bold; border-radius:4px; padding:6px 14px;")
+                              .arg(c.name()));
+    clockLabel_->setText(fmt::countdown(have_ && (last_.flags & flag::CountdownActive), last_.tMs));
+
+    if (have_ && last_.abortReason != AbortReason::None) {
+        abort_->setText(QStringLiteral("Last abort: %1%2")
+                            .arg(QString::fromUtf8(abortReasonText(last_.abortReason)))
+                            .arg(last_.abortChannel < kChannelCount ? QStringLiteral(" — ") + fmt::channelLabel(last_.abortChannel)
+                                                                    : QString()));
+    } else {
+        abort_->setText(have_ ? QStringLiteral("Burn time: %1 s").arg(last_.stageSeconds) : QString());
+        abort_->setStyleSheet(QStringLiteral("color:#b0b8c0;"));
+    }
+    if (have_ && last_.abortReason != AbortReason::None) abort_->setStyleSheet(QStringLiteral("color:#ff8a80; font-weight:bold;"));
+
+    warn_->setText(have_ && (last_.flags & flag::PairWarning) ? QStringLiteral("⚠ sensor pair disagrees") : QString());
+    sim_->setVisible(have_ && (last_.flags & flag::SimMode));
+    rec_->setText(recorder_.isRecording() ? QStringLiteral("<span style='color:#ef5350'>● REC</span>") : QString());
+
+    const qint64 age = link_->msSinceTelemetry();
+    if (link_->isUp()) {
+        linkLabel_->setText(QStringLiteral("<span style='color:#43a047'>●</span> LINK %1 ms").arg(age));
+    } else {
+        linkLabel_->setText(QStringLiteral("<span style='color:#e53935'>●</span> LINK DOWN"));
+    }
+}

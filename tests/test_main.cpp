@@ -1,0 +1,357 @@
+// Tests for the shared core: protocol, sensor voting and the sequencer
+// running against the plant model. No framework needed: run the binary,
+// it prints each test and exits non-zero if any check failed.
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <vector>
+
+#include "../sim/plant.h"
+#include "helios/crc32.h"
+#include "helios/io.h"
+#include "helios/protocol.h"
+#include "helios/redlines.h"
+#include "helios/sequencer.h"
+
+using namespace helios;
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        ++g_checks;                                                              \
+        if (!(cond)) {                                                           \
+            ++g_failures;                                                        \
+            std::printf("    FAILED %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
+        }                                                                        \
+    } while (0)
+
+struct TestCase {
+    const char* name;
+    std::function<void()> fn;
+};
+
+std::vector<TestCase>& registry() {
+    static std::vector<TestCase> r;
+    return r;
+}
+
+struct Register {
+    Register(const char* n, std::function<void()> f) { registry().push_back({n, std::move(f)}); }
+};
+
+#define TEST(name)                                       \
+    static void name();                                  \
+    static Register reg_##name(#name, name);             \
+    static void name()
+
+// The PCU loop with the plant model, 1 ms per step.
+struct Stand {
+    sim::Plant plant{42};
+    Sequencer seq;
+    Snapshot snap;
+    uint32_t ms = 0;
+    bool heartbeat = true;
+    bool sawState[static_cast<int>(State::COUNT)] = {};
+    uint16_t outputsEver = 0;
+    float maxPc = 0;
+    // When the mains closed during the last shutdown.
+    int32_t loxMainClosedAt = -1, fuelMainClosedAt = -1;
+
+    void step() {
+        ++ms;
+        plant.read(snap);
+        const uint16_t before = seq.outputs();
+        seq.step(ms, snap, heartbeat);
+        const uint16_t now = seq.outputs();
+        if ((before & bit(out::V10_LOX_MAIN)) && !(now & bit(out::V10_LOX_MAIN))) loxMainClosedAt = ms;
+        if ((before & bit(out::V15_FUEL_MAIN)) && !(now & bit(out::V15_FUEL_MAIN))) fuelMainClosedAt = ms;
+        const float pumps[2] = {seq.pumpCommandKrpm(0), seq.pumpCommandKrpm(1)};
+        plant.step(1, now, pumps);
+        sawState[static_cast<int>(seq.state())] = true;
+        outputsEver |= now;
+        if (seq.state() == State::Mainstage) maxPc = std::fmax(maxPc, snap.value[ch::PT28]);
+        Event e;
+        while (seq.popEvent(e)) {
+        }
+    }
+    void run(uint32_t n) {
+        for (uint32_t i = 0; i < n; ++i) step();
+    }
+    bool runUntil(State s, uint32_t maxMs) {
+        for (uint32_t i = 0; i < maxMs; ++i) {
+            if (seq.state() == s) return true;
+            step();
+        }
+        return seq.state() == s;
+    }
+    AckResult cmd(Cmd c, uint32_t arg = 0) {
+        plant.read(snap);
+        return seq.command(Command{c, arg}, ms, snap);
+    }
+    // SAFE -> READY, checking each step on the way.
+    bool toReady() {
+        run(10);
+        if (cmd(Cmd::Arm) != AckResult::Ok) return false;
+        run(1000);
+        if (!seq.prechargeDone()) return false;
+        if (cmd(Cmd::Pressurize) != AckResult::Ok) return false;
+        return runUntil(State::Ready, 120000);
+    }
+};
+
+// -------------------------------------------------------------- protocol --
+
+TEST(crc32_known_value) {
+    const char* s = "123456789";
+    CHECK(crc32(reinterpret_cast<const uint8_t*>(s), 9) == 0xCBF43926u);
+}
+
+TEST(telemetry_round_trip) {
+    Telemetry t;
+    t.state = State::Mainstage;
+    t.abortReason = AbortReason::Redline;
+    t.abortChannel = ch::PT28;
+    t.stageSeconds = 5;
+    t.tMs = -1234;
+    t.outputs = 0xBEEF;
+    t.inputs = 0x03FF;
+    t.flags = flag::SimMode | flag::LinkAlive;
+    t.checks = check::kAllForFire;
+    t.pumpCmdKrpm[0] = 55.0f;
+    t.pumpCmdKrpm[1] = 54.5f;
+    for (int i = 0; i < kChannelCount; ++i) {
+        t.value[i] = static_cast<float>(i) * 1.5f - 3.0f;
+        t.status[i] = static_cast<uint8_t>(i % 5);
+    }
+    uint8_t buf[kMaxPacket];
+    Header h;
+    h.seq = 77;
+    h.timeMs = 123456;
+    const size_t n = encodeTelemetry(h, t, buf, sizeof buf);
+    CHECK(n > 0 && n < kMaxPacket);
+
+    Header h2;
+    const uint8_t* p = nullptr;
+    size_t pn = 0;
+    CHECK(decodeFrame(buf, n, h2, p, pn) == DecodeError::None);
+    CHECK(h2.type == MsgType::Telemetry && h2.seq == 77 && h2.timeMs == 123456);
+    Telemetry r;
+    CHECK(decodeTelemetry(p, pn, r));
+    CHECK(r.state == State::Mainstage && r.abortChannel == ch::PT28 && r.tMs == -1234);
+    CHECK(r.outputs == 0xBEEF && r.flags == t.flags && r.checks == t.checks);
+    CHECK(std::memcmp(r.value, t.value, sizeof t.value) == 0);
+    CHECK(std::memcmp(r.status, t.status, sizeof t.status) == 0);
+
+    // One flipped bit anywhere must be caught.
+    buf[40] ^= 0x04;
+    CHECK(decodeFrame(buf, n, h2, p, pn) == DecodeError::BadCrc);
+    buf[40] ^= 0x04;
+    CHECK(decodeFrame(buf, n - 1, h2, p, pn) == DecodeError::BadLength);
+    buf[0] = 'X';
+    CHECK(decodeFrame(buf, n, h2, p, pn) == DecodeError::BadMagic);
+}
+
+TEST(command_round_trip) {
+    uint8_t buf[64];
+    Header h;
+    h.seq = 9;
+    const size_t n = encodeCommand(h, Command{Cmd::SetOutput, (5u << 1) | 1u}, buf, sizeof buf);
+    Header h2;
+    const uint8_t* p = nullptr;
+    size_t pn = 0;
+    CHECK(decodeFrame(buf, n, h2, p, pn) == DecodeError::None);
+    CHECK(h2.type == MsgType::Command);
+    Command c;
+    CHECK(decodeCommand(p, pn, c));
+    CHECK(c.cmd == Cmd::SetOutput && c.arg == ((5u << 1) | 1u));
+    CHECK(encodeCommand(h, Command{}, buf, 10) == 0);  // too small: refused, no overflow
+}
+
+// ---------------------------------------------------------------- voting --
+
+TEST(pair_voting_rules) {
+    float v[kChannelCount] = {};
+    uint8_t st[kChannelCount] = {};
+    v[ch::PT04_1] = 3.80f;
+    v[ch::PT04_2] = 3.84f;
+    Reading r = readPair(v, st, ch::PT04_1, ch::PT04_2, true);
+    CHECK(r.valid && !r.disagree && std::fabs(r.value - 3.82f) < 1e-4f);
+
+    v[ch::PT04_2] = 4.6f;  // 19 % apart
+    r = readPair(v, st, ch::PT04_1, ch::PT04_2, true);
+    CHECK(r.valid && r.disagree && r.value == 4.6f);  // high limit: take the higher
+    r = readPair(v, st, ch::PT04_1, ch::PT04_2, false);
+    CHECK(r.value == 3.80f);                          // low limit: take the lower
+
+    st[ch::PT04_1] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+    r = readPair(v, st, ch::PT04_1, ch::PT04_2, true);
+    CHECK(r.valid && !r.disagree && r.value == 4.6f);  // broken one is ignored
+
+    st[ch::PT04_2] = static_cast<uint8_t>(ChannelStatus::Short);
+    CHECK(!readPair(v, st, ch::PT04_1, ch::PT04_2, true).valid);
+}
+
+// ------------------------------------------------------------- sequencer --
+
+TEST(nominal_hot_fire_3s) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 30000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    for (State st : {State::Terminal, State::Ignition, State::Start, State::Mainstage, State::Shutdown,
+                     State::Purge}) {
+        CHECK(s.sawState[static_cast<int>(st)]);
+    }
+    CHECK(s.maxPc > 18.2f && s.maxPc < 26.0f);
+    // LOX main closes first, fuel main 0.2 s later.
+    CHECK(s.loxMainClosedAt > 0 && s.fuelMainClosedAt - s.loxMainClosedAt == 200);
+    // Contactors open once the pumps stop, then SAFE is allowed.
+    s.run(6000);
+    CHECK(!(s.seq.outputs() & (bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR))));
+    CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
+    CHECK(s.seq.state() == State::Safe);
+}
+
+TEST(hold_returns_to_ready) {
+    Stand s;
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    s.run(3000);
+    CHECK(s.cmd(Cmd::Hold) == AckResult::Ok);
+    CHECK(s.seq.state() == State::Ready);
+    CHECK(!(s.outputsEver & bit(out::E1_IGNITER)));
+}
+
+TEST(heartbeat_loss_in_mainstage_is_hot_abort) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(500);
+    s.heartbeat = false;
+    s.step();
+    CHECK(s.seq.state() == State::Shutdown);
+    CHECK(s.seq.abortReason() == AbortReason::HeartbeatLost);
+    s.run(300);
+    CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);  // controlled: LOX first
+}
+
+TEST(igniter_failure_never_opens_mains) {
+    Stand s;
+    s.plant.setFault(SimFault::IgniterFails, true);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 15000));
+    CHECK(s.seq.abortReason() == AbortReason::IgniterNoConfirm);
+    CHECK(!(s.outputsEver & (bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+}
+
+TEST(low_chamber_pressure_trips_floor) {
+    Stand s;
+    s.plant.setFault(SimFault::ChamberPressureLow, true);
+    CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Shutdown, 20000));
+    CHECK(s.seq.abortReason() == AbortReason::Redline);
+    CHECK(s.seq.abortChannel() == ch::PT28);
+}
+
+TEST(pump_overspeed_trips) {
+    Stand s;
+    s.plant.setFault(SimFault::LoxPumpOverspeed, true);
+    CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Shutdown, 20000));
+    CHECK(s.seq.abortReason() == AbortReason::Redline);
+    CHECK(s.seq.abortChannel() == ch::ST12);
+}
+
+TEST(lox_tank_overpressure_aborts_cold) {
+    Stand s;
+    s.plant.setFault(SimFault::LoxTankOverpressure, true);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 60000));
+    CHECK(s.seq.abortReason() == AbortReason::Redline);
+    CHECK(s.seq.abortChannel() == ch::PT04_1);
+    CHECK(!(s.seq.outputs() & bit(out::V4_LOX_VENT)));  // vent de-energised = open
+}
+
+TEST(broken_wire_blocks_fire_but_pair_still_works) {
+    Stand s;
+    s.plant.setFault(SimFault::BrokenWirePT04A, true);
+    CHECK(s.toReady());  // tank band uses PT-04-2 alone
+    CHECK(!(s.seq.checks() & check::SensorsOk));
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Interlock);
+}
+
+TEST(slow_precharge_fails) {
+    Stand s;
+    s.plant.setFault(SimFault::SlowPrecharge, true);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 3000));
+    CHECK(s.seq.abortReason() == AbortReason::PrechargeFailed);
+    CHECK(s.seq.abortChannel() == ch::BUS1);
+}
+
+TEST(switch_interlocks) {
+    Stand s;
+    s.run(10);
+    s.plant.setSwitch(in::ARM_KEY, false);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Interlock);
+    s.plant.setSwitch(in::VALVES_SW, false);
+    CHECK(s.cmd(Cmd::SetOutput, (out::V10_LOX_MAIN << 1) | 1u) == AckResult::Interlock);
+    CHECK(s.cmd(Cmd::SetOutput, (out::K1_CONTACTOR << 1) | 1u) == AckResult::BadArgument);
+    s.plant.setSwitch(in::VALVES_SW, true);
+    CHECK(s.cmd(Cmd::SetOutput, (out::V10_LOX_MAIN << 1) | 1u) == AckResult::Ok);
+    s.step();
+    CHECK(s.seq.outputs() & bit(out::V10_LOX_MAIN));
+    CHECK(s.cmd(Cmd::SetStage, 7) == AckResult::BadArgument);
+    CHECK(s.cmd(Cmd::Fire) == AckResult::WrongState);
+}
+
+TEST(estop_during_pressurize) {
+    Stand s;
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+    s.run(2000);
+    s.plant.setSwitch(in::SAFE_CHAIN, false);
+    s.run(5);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::SafetyChainOpen);
+}
+
+TEST(no_heartbeat_blocks_arm) {
+    Stand s;
+    s.heartbeat = false;
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Interlock);
+}
+
+}  // namespace
+
+int main() {
+    for (const auto& t : registry()) {
+        const int before = g_failures;
+        t.fn();
+        std::printf("%s %s\n", g_failures == before ? "  ok  " : "  FAIL", t.name);
+    }
+    std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

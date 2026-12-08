@@ -1,0 +1,104 @@
+// HELIOS 1 — link protocol between the PCU (pad) and the ground station.
+//
+// Transport: UDP over fiber Ethernet (100BASE-FX media converters).
+//   PCU listens on port 5005 for commands and heartbeats.
+//   Ground station listens on port 5006 for telemetry, events and acks.
+//   The PCU sends to the address the last valid heartbeat came from.
+//
+// Every packet:
+//   offset size
+//   0      2    magic 0x48 0x31 ("H1")
+//   2      1    protocol version (kProtocolVersion)
+//   3      1    message type (MsgType)
+//   4      4    sequence number, counts up per sender
+//   8      4    sender time in ms since boot
+//   12     2    payload length N
+//   14     N    payload
+//   14+N   4    CRC-32 over bytes 0 .. 13+N
+// All numbers little-endian, floats IEEE-754 32-bit.
+//
+// Plain C++17, no heap, no Qt: the Teensy firmware uses this file too.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+#include "helios/channels.h"
+#include "helios/types.h"
+
+namespace helios {
+
+constexpr uint8_t kProtocolVersion = 1;
+constexpr uint16_t kPcuPort = 5005;
+constexpr uint16_t kGroundPort = 5006;
+constexpr size_t kHeaderSize = 14;
+constexpr size_t kCrcSize = 4;
+constexpr size_t kMaxPacket = 512;
+
+enum class MsgType : uint8_t {
+    Telemetry = 1,  // PCU -> ground, 50 Hz
+    Event = 2,      // PCU -> ground, when something happens
+    Ack = 3,        // PCU -> ground, answer to a command
+    Command = 16,   // ground -> PCU
+    Heartbeat = 17, // ground -> PCU, 20 Hz
+};
+
+struct Header {
+    MsgType type = MsgType::Telemetry;
+    uint32_t seq = 0;
+    uint32_t timeMs = 0;
+};
+
+struct Telemetry {
+    State state = State::Safe;
+    AbortReason abortReason = AbortReason::None;
+    uint8_t abortChannel = kNoChannel;
+    uint8_t stageSeconds = 1;
+    int32_t tMs = 0;          // time from T0 (negative during the count)
+    uint16_t outputs = 0;     // commanded outputs, bit per out::
+    uint16_t inputs = 0;      // bit per in::
+    uint16_t flags = 0;       // flag::
+    uint16_t checks = 0;      // check::
+    float pumpCmdKrpm[2] = {0, 0};
+    float value[kChannelCount] = {};
+    uint8_t status[kChannelCount] = {};  // ChannelStatus
+};
+
+struct Event {
+    EventCode code = EventCode::StateChanged;
+    uint8_t channel = kNoChannel;
+    uint16_t arg = 0;
+    float value = 0;
+};
+
+struct Command {
+    Cmd cmd = Cmd::Abort;
+    uint32_t arg = 0;
+};
+
+struct Ack {
+    uint32_t commandSeq = 0;
+    Cmd cmd = Cmd::Abort;
+    AckResult result = AckResult::Ok;
+};
+
+// Encoders return the packet size, or 0 if buf is too small.
+size_t encodeTelemetry(const Header& h, const Telemetry& t, uint8_t* buf, size_t cap);
+size_t encodeEvent(const Header& h, const Event& e, uint8_t* buf, size_t cap);
+size_t encodeAck(const Header& h, const Ack& a, uint8_t* buf, size_t cap);
+size_t encodeCommand(const Header& h, const Command& c, uint8_t* buf, size_t cap);
+size_t encodeHeartbeat(const Header& h, uint8_t* buf, size_t cap);
+
+enum class DecodeError : uint8_t { None, TooShort, BadMagic, BadVersion, BadLength, BadCrc, BadPayload };
+
+// Checks magic, version, length and CRC. On success sets the header and
+// points payload/payloadLen into buf.
+DecodeError decodeFrame(const uint8_t* buf, size_t len, Header& h, const uint8_t*& payload,
+                        size_t& payloadLen);
+
+bool decodeTelemetry(const uint8_t* p, size_t n, Telemetry& t);
+bool decodeEvent(const uint8_t* p, size_t n, Event& e);
+bool decodeAck(const uint8_t* p, size_t n, Ack& a);
+bool decodeCommand(const uint8_t* p, size_t n, Command& c);
+
+}  // namespace helios

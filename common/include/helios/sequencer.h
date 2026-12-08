@@ -1,0 +1,120 @@
+// HELIOS 1 — test sequencer and abort logic (safety layers L1–L3).
+//
+// Runs 1000 times a second. Each step:
+//   sensors -> switch and link checks -> redlines -> state machine -> outputs
+//
+// The hard-wired layers (watchdog L4, E-stop L5, passive design L6) work
+// without this code; see HEL1-ELEC-002 §6.6.
+//
+// Plain C++17, no heap, no Qt: the simulator and the Teensy run the same code.
+#pragma once
+
+#include <cstdint>
+
+#include "helios/channels.h"
+#include "helios/config.h"
+#include "helios/protocol.h"
+#include "helios/redlines.h"
+#include "helios/types.h"
+
+namespace helios {
+
+// One sample of everything the PCU reads.
+struct Snapshot {
+    float value[kChannelCount] = {};
+    uint8_t status[kChannelCount] = {};
+    uint16_t inputs = 0;  // bit per in::
+};
+
+class Sequencer {
+public:
+    explicit Sequencer(const SequencerConfig& cfg = SequencerConfig{});
+
+    // Call once per millisecond. heartbeatOk = a ground-station heartbeat
+    // arrived within cfg.heartbeatTimeoutMs.
+    void step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk);
+
+    // Operator command from the ground station.
+    AckResult command(const Command& c, uint32_t nowMs, const Snapshot& s);
+
+    State state() const { return state_; }
+    uint16_t outputs() const { return outputs_; }
+    float pumpCommandKrpm(int pump) const { return pump_[pump & 1]; }
+    int32_t tMs() const { return tMs_; }
+    bool countdownActive() const { return countdown_; }
+    AbortReason abortReason() const { return abortReason_; }
+    uint8_t abortChannel() const { return abortChannel_; }
+    uint8_t stageSeconds() const { return stageSeconds_; }
+    uint16_t checks() const { return checks_; }
+    bool pairWarning() const { return pairWarning_; }
+    bool prechargeDone() const { return precharge_[0].done && precharge_[1].done; }
+    const SequencerConfig& config() const { return cfg_; }
+
+    // Copies the state fields into a telemetry packet (not the sensor values).
+    void fillTelemetry(Telemetry& t) const;
+
+    // Events for the ground station, oldest first.
+    bool popEvent(Event& e);
+
+private:
+    struct Precharge {
+        uint8_t phase = 0;  // 0 idle, 1 KP on, 2 K+KP on, 3 K on, 4 failed
+        uint32_t since = 0;
+        uint32_t kOnAt = 0;
+        bool done = false;
+    };
+
+    void enter(State s, uint32_t now);
+    void abort(AbortReason r, uint8_t channel, uint32_t now);
+    void watchSensors(const Snapshot& s);
+    void watchSwitches(const Snapshot& s, uint32_t now);
+    void watchRedlines(const Snapshot& s, uint32_t now);
+    void runPrecharge(const Snapshot& s, uint32_t now);
+    void runState(const Snapshot& s, uint32_t now);
+    uint16_t computeChecks(const Snapshot& s, bool heartbeatOk) const;
+    bool tanksInBand(const Snapshot& s) const;
+    bool loxChilled(const Snapshot& s) const;
+    bool pumpsStopped(const Snapshot& s) const;
+    float chamberPressure(const Snapshot& s) const;
+    void push(EventCode code, uint8_t channel, uint16_t arg, float value);
+
+    SequencerConfig cfg_;
+    State state_ = State::Safe;
+    uint32_t enteredAt_ = 0;
+    uint32_t now_ = 0;
+    int32_t t0_ = 0;  // time of T0 in ms
+    int32_t tMs_ = 0;
+    bool countdown_ = false;
+
+    uint16_t outputs_ = 0;
+    uint16_t manual_ = 0;
+    float pump_[2] = {0, 0};
+    float pumpAtShutdown_[2] = {0, 0};
+
+    Precharge precharge_[2];
+    bool contactorsOn_ = false;
+
+    uint32_t bandSince_ = 0;
+    bool inBand_ = false;
+    bool igniterConfirmed_ = false;
+    bool pc1Checked_ = false;
+
+    AbortReason abortReason_ = AbortReason::None;
+    uint8_t abortChannel_ = kNoChannel;
+
+    uint16_t persist_[32] = {};
+    uint8_t lastStatus_[kChannelCount] = {};
+    bool heartbeatOk_ = false;
+    bool pairWarning_ = false;
+    static constexpr uint16_t kPairWarnMs = 200;
+    uint16_t pairDisagreeMs_ = 0;
+    uint16_t checks_ = 0;
+    uint8_t stageSeconds_ = 1;
+
+    static constexpr uint8_t kEventSlots = 32;
+    Event events_[kEventSlots];
+    uint8_t evHead_ = 0;
+    uint8_t evCount_ = 0;
+};
+
+}  // namespace helios
