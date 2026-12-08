@@ -8,7 +8,7 @@
 class ChannelModel : public QAbstractTableModel {
     Q_OBJECT
 public:
-    enum Column { Tag, Name, Value, Status, Range, Daq, ColumnCount };
+    enum Column { Tag, Name, Value, Status, Range, Daq, Bus, ColumnCount };
 
     explicit ChannelModel(QObject* parent = nullptr);
     void setTelemetry(const helios::Telemetry& t);

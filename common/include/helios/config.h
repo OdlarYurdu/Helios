@@ -12,7 +12,10 @@ namespace helios {
 
 struct SequencerConfig {
     // Pumps
-    float pumpSetpointKrpm = 55.0f;     // design point ≤ 55 krpm (ELEC-002 §2.2)
+    // Fixed at 46 krpm by the pump team (Dec 2026); ELEC-002 §2.2 said
+    // ≤ 55 krpm. Head rise and rpm limits at 46 krpm are still owed by the
+    // pump team: see redlines.cpp.
+    float pumpSetpointKrpm = 46.0f;
     float pumpsStoppedKrpm = 1.0f;
 
     // Link
@@ -53,6 +56,12 @@ struct SequencerConfig {
     float pcCheck1Bar = 2.0f;
     int32_t pcCheck2Ms = 1000;
     float pcCheck2Bar = 16.0f;
+
+    // TVC servos (2 x PWM from the Teensy). For the static fire they hold a
+    // fixed angle from ARMED until SAFE; FIRE needs both within tolerance.
+    // Angle per servo is an assumption: confirm with the TVC team.
+    float tvcHoldDeg[2] = {5.0f, 5.0f};
+    float tvcToleranceDeg = 0.5f;
 
     // Shutdown and purge (S9, S10)
     uint32_t pumpRampDownMs = 400;

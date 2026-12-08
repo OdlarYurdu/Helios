@@ -13,10 +13,13 @@ constexpr float kRegulatorBar = 3.8f;
 constexpr float kNominalFlow = 0.52f;     // L/s per side
 constexpr float kTankHeadFlow = 0.08f;    // L/s with the pumps stopped
 constexpr float kTankLitres = 6.6f;
-constexpr float kLoxRiseBar = 23.5f;      // pump rise at 55 krpm
+// PLACEHOLDER until the pump team sends its curves: the model assumes the
+// pumps give the same rise at 46 krpm as ELEC-002 §2.2 gave at 55 krpm
+// (needs an impeller about 20 % larger than a 55 krpm design).
+constexpr float kLoxRiseBar = 23.5f;      // pump rise at the design speed
 constexpr float kFuelRiseBar = 28.5f;
-constexpr float kDesignKrpm = 55.0f;
-constexpr float kPowerKw[2] = {3.48f, 4.23f};  // electrical, at 55 krpm
+constexpr float kDesignKrpm = 46.0f;
+constexpr float kPowerKw[2] = {3.48f, 4.23f};  // electrical, at the design speed
 constexpr float kPackOhm = 0.035f;
 
 // First-order lag: move x toward target with time constant tau (s).
@@ -45,7 +48,7 @@ void Plant::setFault(SimFault f, bool v) {
     faults_ = v ? (faults_ | b) : (faults_ & static_cast<uint16_t>(~b));
 }
 
-void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2]) {
+void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], const float* tvcCmd) {
     using namespace out;
     const float dt = static_cast<float>(dtMs) * 0.001f;
     const uint16_t o = helios::poweredOutputs(commanded, switches_);
@@ -56,6 +59,17 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2]) {
     lag(fuelMainPos_, on(o, V15_FUEL_MAIN) ? 1.f : 0.f, 0.02f, dt);
     lag(k1Pos_, on(o, K1_CONTACTOR) ? 1.f : 0.f, 0.01f, dt);
     lag(k2Pos_, on(o, K2_CONTACTOR) ? 1.f : 0.f, 0.01f, dt);
+
+    // TVC servos: powered from 24V_ARM (assumption), ~0.15 s to settle.
+    if (tvcCmd) {
+        tvcCmd_[0] = tvcCmd[0];
+        tvcCmd_[1] = tvcCmd[1];
+    }
+    const bool servoPower = (switches_ & bit(in::SAFE_CHAIN)) && (switches_ & bit(in::ARM_KEY));
+    for (int i = 0; i < 2; ++i) {
+        const bool stuck = i == 0 && fault(SimFault::TvcServoStuck);
+        if (servoPower && !stuck) lag(tvcDeg_[i], tvcCmd_[i], 0.15f, dt);
+    }
 
     // Tanks: He through the regulator when V1 is open and the vent is shut.
     const bool heOpen = on(o, V1_HE_ISOLATION) && heBar_ > 10.0f;
@@ -71,8 +85,11 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2]) {
     }
 
     // Pumps follow the controller only while their contactor is closed.
-    const float overspeed = fault(SimFault::LoxPumpOverspeed) && pumpCmd[0] > 1.0f ? 10.0f : 0.0f;
-    const float target0 = k1Pos_ > 0.5f ? pumpCmd[0] + overspeed : 0.0f;
+    // Overspeed fault: the pump loses its load (e.g. cavitation), so the
+    // speed runs away but the head does not rise with it.
+    const float overspeed = fault(SimFault::LoxPumpOverspeed) && k1Pos_ > 0.5f && pumpCmd[0] > 1.0f ? 20.0f : 0.0f;
+    lag(overspeed_, overspeed, 0.12f, dt);
+    const float target0 = k1Pos_ > 0.5f ? pumpCmd[0] : 0.0f;
     const float target1 = k2Pos_ > 0.5f ? pumpCmd[1] : 0.0f;
     lag(rpm_[0], target0, target0 > rpm_[0] ? 0.12f : 0.25f, dt);
     lag(rpm_[1], target1, target1 > rpm_[1] ? 0.12f : 0.25f, dt);
@@ -169,7 +186,7 @@ void Plant::read(Snapshot& s) {
     v[ch::LT09] = fuelLevel_ + noise(0.1f);
     v[ch::TT10] = loxInletC_ + noise(0.1f);
     pr(ch::PT11, loxInletA);
-    v[ch::ST12] = rpm_[0];
+    v[ch::ST12] = rpm_[0] + overspeed_;
     v[ch::VT12] = 1.5f + 12.0f * r0 * r0 + std::fabs(noise(0.3f));
     pr(ch::PT13, loxOut);
     v[ch::FT14] = qLox_ + noise(0.003f);
@@ -197,6 +214,8 @@ void Plant::read(Snapshot& s) {
     v[ch::IT35] = std::max(0.0f, igniterA_ + noise(0.02f));
     v[ch::IT36_1] = std::max(0.0f, packI_[0] + noise(0.3f));
     v[ch::IT36_2] = std::max(0.0f, packI_[1] + noise(0.3f));
+    v[ch::ZT40_1] = tvcDeg_[0] + noise(0.02f);
+    v[ch::ZT40_2] = tvcDeg_[1] + noise(0.02f);
     v[ch::ET36_1] = packVoc_[0] - packI_[0] * kPackOhm + noise(0.02f);
     v[ch::ET36_2] = packVoc_[1] - packI_[1] * kPackOhm + noise(0.02f);
     for (int i = 0; i < 4; ++i) v[ch::TT37_1 + i] = packC_[i] + noise(0.05f);

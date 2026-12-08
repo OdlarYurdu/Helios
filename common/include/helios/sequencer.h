@@ -40,6 +40,8 @@ public:
     State state() const { return state_; }
     uint16_t outputs() const { return outputs_; }
     float pumpCommandKrpm(int pump) const { return pump_[pump & 1]; }
+    // TVC servo angle command (PWM on the Teensy). 0 in SAFE (servos unpowered).
+    float tvcCommandDeg(int servo) const { return state_ == State::Safe ? 0.0f : cfg_.tvcHoldDeg[servo & 1]; }
     int32_t tMs() const { return tMs_; }
     bool countdownActive() const { return countdown_; }
     AbortReason abortReason() const { return abortReason_; }
@@ -75,6 +77,7 @@ private:
     bool tanksInBand(const Snapshot& s) const;
     bool loxChilled(const Snapshot& s) const;
     bool pumpsStopped(const Snapshot& s) const;
+    bool tvcInPosition(const Snapshot& s) const;
     float chamberPressure(const Snapshot& s) const;
     void push(EventCode code, uint8_t channel, uint16_t arg, float value);
 

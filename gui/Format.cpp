@@ -19,6 +19,7 @@ QString value(int channel, float v) {
         case Unit::Lps: decimals = 3; break;
         case Unit::KN: decimals = 2; break;
         case Unit::V: decimals = 1; break;
+        case Unit::Deg: decimals = 2; break;
         default: decimals = 1; break;
     }
     return QStringLiteral("%1 %2").arg(static_cast<double>(v), 0, 'f', decimals).arg(QString::fromUtf8(unitText(c.unit)));

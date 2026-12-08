@@ -27,6 +27,7 @@ QVariant ChannelModel::headerData(int section, Qt::Orientation o, int role) cons
         case Status: return QStringLiteral("Status");
         case Range: return QStringLiteral("Range");
         case Daq: return QStringLiteral("Wired to");
+        case Bus: return QStringLiteral("Chip / bus");
     }
     return {};
 }
@@ -48,6 +49,7 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
             case Range:
                 return QStringLiteral("%1 … %2 %3").arg(static_cast<double>(c.min)).arg(static_cast<double>(c.max)).arg(QString::fromUtf8(unitText(c.unit)));
             case Daq: return QString::fromUtf8(c.daq);
+            case Bus: return QString::fromUtf8(busText(c.daq));
         }
     }
     if (role == Qt::TextAlignmentRole && index.column() == Value) {

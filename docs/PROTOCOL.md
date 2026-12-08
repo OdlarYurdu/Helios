@@ -17,7 +17,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **1**) |
+| 2 | 1 | Protocol version (now **2**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -52,9 +52,10 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | flags | u16 | SIM, link alive, config locked, pair warning, countdown |
 | checks | u16 | go/no-go bits |
 | pump commands | 2 × f32 | krpm |
-| channel count | u8 | must equal the receiver's table (51) or the packet is rejected |
-| values | 51 × f32 | engineering units, see `channels.cpp` |
-| status | 51 × u8 | OK, broken wire, short, no data, not fitted |
+| TVC commands | 2 × f32 | degrees, 0 in SAFE (added in protocol version 2) |
+| channel count | u8 | must equal the receiver's table (53) or the packet is rejected |
+| values | 53 × f32 | engineering units, see `channels.cpp` |
+| status | 53 × u8 | OK, broken wire, short, no data, not fitted |
 
 The 50 Hz stream is decimated. The PCU logs every raw sample to its SD card;
 the ground station's CSV is the backup copy.

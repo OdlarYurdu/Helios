@@ -75,7 +75,8 @@ private:
             const bool hbOk = heardHeartbeat_ && simMs_ - lastHeartbeat_ <= seq_.config().heartbeatTimeoutMs;
             seq_.step(simMs_, snap_, hbOk);
             const float pumps[2] = {seq_.pumpCommandKrpm(0), seq_.pumpCommandKrpm(1)};
-            plant_.step(1, seq_.outputs(), pumps);
+            const float tvc[2] = {seq_.tvcCommandDeg(0), seq_.tvcCommandDeg(1)};
+            plant_.step(1, seq_.outputs(), pumps, tvc);
             if (simMs_ % 20 == 0) sendTelemetry();  // 50 Hz
         }
         Event e;

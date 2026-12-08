@@ -59,6 +59,8 @@ const ChannelInfo kChannels[kChannelCount] = {
     {"TT-39",   "Fuel motor controller temp",     Unit::DegC,    0, 120, Role::Abort,        "CAN 2"},
     {"BUS-1",   "Controller 1 bus voltage",       Unit::V,       0,  60, Role::Control,      "CAN 1"},
     {"BUS-2",   "Controller 2 bus voltage",       Unit::V,       0,  60, Role::Control,      "CAN 2"},
+    {"ZT-40-1", "TVC servo 1 position",           Unit::Deg,   -10,  10, Role::Control,      "A4"},
+    {"ZT-40-2", "TVC servo 2 position",           Unit::Deg,   -10,  10, Role::Control,      "A5"},
 };
 
 const char* unitText(Unit u) {
@@ -73,6 +75,7 @@ const char* unitText(Unit u) {
         case Unit::KN: return "kN";
         case Unit::A: return "A";
         case Unit::V: return "V";
+        case Unit::Deg: return "°";
     }
     return "";
 }
@@ -85,6 +88,22 @@ const char* statusText(ChannelStatus s) {
         case ChannelStatus::Stale: return "No data";
         case ChannelStatus::NotFitted: return "Not fitted";
     }
+    return "?";
+}
+
+const char* busText(const char* daq) {
+    if (!daq || !daq[0]) return "";
+    auto starts = [daq](const char* p) { return std::strncmp(daq, p, std::strlen(p)) == 0; };
+    if (starts("S1.")) return "ADS131M08 #1 · SPI";
+    if (starts("S2.")) return "ADS131M08 #2 · SPI";
+    if (starts("S3.")) return "ADS131M08 #3 · SPI";
+    if (starts("F.")) return "ADS131M08 #4 (fast) · SPI";
+    if (starts("R.")) return "MAX31865 RTD · SPI1";
+    if (starts("T.")) return "MAX31856 TC · SPI1";
+    if (starts("HS")) return "Pulse input · timer";
+    if (starts("CAN 1")) return "VESC 1 · CAN1 (isolated)";
+    if (starts("CAN 2")) return "VESC 2 · CAN2 (isolated)";
+    if (starts("A")) return "Teensy ADC";
     return "?";
 }
 
