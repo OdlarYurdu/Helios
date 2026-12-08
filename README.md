@@ -142,10 +142,12 @@ way to stop the stand.
 | # | Item | Owner |
 |---|---|---|
 | 1 | Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, vibration, wall temperatures …). See the **Abort limits** tab, [`common/src/redlines.cpp`](common/src/redlines.cpp) and [docs/SEQUENCE.md](docs/SEQUENCE.md). | P1–P4, S3 |
-| 2 | Pump speed limits for 46 krpm: underspeed is now 38 krpm (scaled from 45 at 55 krpm), overspeed is still 62 krpm (+35 %). | Pump team |
+| 2 | Pump speeds: LOX pump 46 krpm is fixed; the fuel pump is being redesigned and also runs at 46 krpm until its team answers. Speed limits: underspeed is now 38 krpm (scaled from 45 at 55 krpm), overspeed is still 62 krpm (+35 %). | Pump team, fuel pump team |
 | 3 | **Propellant for a 10 s burn**: with the 6.6 L tanks in the simulator the LOX tank runs dry near T+8 s, and the simulator does not model a dry tank. Real tank volumes and a low-level limit (LT-06, LT-09) are needed. | S3 |
 | 4 | **Watchdog (L4)**: the firmware does not kick an external watchdog yet, and `pins.h` has no pin for it. | EL |
 | 5 | Pin map, sensor scaling (pulse inputs, ZT-40, FT-21 K factor) and the TVC hold angle are placeholders. | EL, TVC |
+| 6 | **Pump curve at 46 krpm**: with the same impeller the head rise drops by about 30 % (LOX 23.5 → ~16 bar), so Pc may not reach 20 bar. The simulator still assumes the 55 krpm rise. | Pump team |
+| 7 | **ADS131M08** is out of stock at DigiKey until June 2027: order early or choose an alternative. | EL |
 
 Timings and set points are in [`common/include/helios/config.h`](common/include/helios/config.h).
 
@@ -170,7 +172,7 @@ vibration channels. The console's channel table shows the chip and bus of every 
 - HEL1-ELEC-002 Rev A (11 Nov 2026) — channels, ranges, DAQ map, outputs, inputs, safety chain, abort table
 - HEL1-ELEC-001 Rev A (5 Nov 2026) — sequencer states, firmware structure, safety layers
 - "Electronics: sensors and communication" (15 Nov 2026) — two-sensor averaging rule
-- Pump team (Dec 2026) — 46 krpm set point
+- Pump team (Dec 2026) — 46 krpm LOX pump set point (fuel pump: placeholder)
 
 ## Next steps
 

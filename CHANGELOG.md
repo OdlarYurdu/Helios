@@ -12,6 +12,8 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 - **Simulator refills its tanks on SAFE.** Before, the tanks stayed as the last run
   left them, so a second run in the same session started with a nearly empty LOX tank
   and still burned at full power. New test `plant_refill_restores_tanks`.
+- Fuel pump set point: 46 krpm is a placeholder (the fuel pump is being redesigned);
+  only the LOX pump's 46 krpm is fixed.
 - README rewritten for the current state: firmware folder and how to build it, fixed
   IP addresses, 88 tests, a list of open items before a hot fire, new screenshots
   at 46 krpm.
@@ -19,6 +21,7 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   - the firmware does not kick an external watchdog (L4) and `pins.h` has no pin for it;
   - the simulator burns on with an empty tank (LOX runs dry near T+8 s in a 10 s burn);
   - the overspeed limit is still 62 krpm (+35 % over 46 krpm).
+  - from the 8 Dec team report: pump head rise at 46 krpm (~30 % lower) and ADS131M08 stock.
 
 ## 8 Dec — PCU firmware (PR #1 – #6)
 
