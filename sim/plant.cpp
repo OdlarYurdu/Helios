@@ -48,6 +48,12 @@ void Plant::setFault(SimFault f, bool v) {
     faults_ = v ? (faults_ | b) : (faults_ & static_cast<uint16_t>(~b));
 }
 
+void Plant::refill() {
+    loxLevel_ = 92.0f;
+    fuelLevel_ = 92.0f;
+    heBar_ = 300.0f;
+}
+
 void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], const float* tvcCmd) {
     using namespace out;
     const float dt = static_cast<float>(dtMs) * 0.001f;

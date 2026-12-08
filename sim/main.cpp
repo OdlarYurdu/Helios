@@ -183,6 +183,11 @@ private:
     }
 
     void onCommand(const Command& c, AckResult r, uint32_t nowMs) override {
+        if (c.cmd == Cmd::Safe && r == AckResult::Ok) {
+            plant_.refill();  // back in SAFE: the next run starts with full tanks
+            console() << QStringLiteral("[%1 s] simulator: tanks and helium refilled").arg(nowMs / 1000.0, 0, 'f', 3)
+                      << Qt::endl;
+        }
         console() << QStringLiteral("[%1 s] command %2 (arg %3): %4")
                          .arg(nowMs / 1000.0, 0, 'f', 3)
                          .arg(cmdName(c.cmd))

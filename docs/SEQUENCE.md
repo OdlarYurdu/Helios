@@ -52,7 +52,7 @@ Shown live in the console's **Abort limits** tab. **PLACEHOLDER** = no confirmed
 | PT-18 | below 2.5 bar(a) | MAINSTAGE | 50 ms | PLACEHOLDER — P3 (NPSH) |
 | TT-10 | above −165 °C | MAINSTAGE | 100 ms | PLACEHOLDER — P4 |
 | ST-12, ST-19 | above 62 krpm | always | 10 ms | set — EL |
-| ST-12, ST-19 | below 45 krpm | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 |
+| ST-12, ST-19 | below 38 krpm | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 (was 45, scaled with the set point 55 → 46 krpm) |
 | VT-12, VT-19 | above 40 g rms | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 |
 | PT-28 / PT-29 | below 18.2 bar(a) | MAINSTAGE | 20 ms | set — P1/P2 floor |
 | PT-28 / PT-29 | above 26 bar(a) | MAINSTAGE | 10 ms | PLACEHOLDER — P1/P2 |
