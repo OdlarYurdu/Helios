@@ -10,7 +10,7 @@ the test sequence and the Teensy 4.1 firmware drivers are written and tested on 
 PC: the console runs against a simulator, and the firmware drivers are tested
 against fake chips. **The firmware has not run on a real Teensy yet.**
 
-Latest release: **v0.3.1** ([Releases](https://github.com/OdlarYurdu/Helios/releases)). What changed in each
+Latest release: **v0.4.0** ([Releases](https://github.com/OdlarYurdu/Helios/releases)). What changed in each
 version is in [CHANGELOG.md](CHANGELOG.md).
 
 ![Ground station during a 10 s simulated burn at 46 krpm](docs/screenshot-mainstage.png)
