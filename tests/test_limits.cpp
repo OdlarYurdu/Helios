@@ -2,6 +2,7 @@
 // error kind, the committed example file, and the sequencer using the file
 // (ARM refused without good limits, new limits take effect, locked once ARMED).
 
+#include <clocale>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -152,6 +153,41 @@ TEST(committed_example_file_matches_built_in) {
     CHECK(noCr == builtInText(1));
     Limits l;
     CHECK(parse(committed, l).ok());
+}
+
+TEST(comma_decimal_locale_reads_the_same_file) {
+    // The GUI is a Qt program: Qt sets the C library to the user's locale, and
+    // az_AZ / tr_TR / de_DE use ',' as the decimal point. The file must still
+    // read (and write) with '.', and "0,95" must stay an error.
+    const char* names[] = {"az_AZ.UTF-8", "tr_TR.UTF-8", "de_DE.UTF-8", "az_AZ.utf8", "de_DE.utf8"};
+    const char* used = nullptr;
+    for (const char* n : names)
+        if (std::setlocale(LC_NUMERIC, n) && std::localeconv()->decimal_point[0] == ',') {
+            used = n;
+            break;
+        }
+    if (!used) {
+        std::setlocale(LC_NUMERIC, "C");
+        std::printf("    skipped: no comma-decimal locale installed\n");
+        return;
+    }
+    const std::string text = builtInText(1);
+    CHECK(text.find("= 0.95") != std::string::npos);
+    CHECK(text.find("= 0,95") == std::string::npos);
+    std::setlocale(LC_NUMERIC, "C");
+    CHECK(text == builtInText(1));  // same bytes in both locales
+    std::setlocale(LC_NUMERIC, used);
+    Limits l;
+    const LimitsResult r = parse(text, l);
+    CHECK(r.ok());
+    if (!r.ok()) std::printf("    line %u: %s (%s)\n", r.line, limitsErrorText(r.error), r.key);
+    const Limits b = builtInLimits();
+    CHECK(std::memcmp(&l.cfg, &b.cfg, sizeof b.cfg) == 0);
+    CHECK(sameRedlines(l, b));
+    Limits bad;
+    CHECK(parseWith("precharge.good_fraction = 0,95\n", bad).error == LimitsError::BadNumber);
+    std::setlocale(LC_NUMERIC, "C");
+    CHECK(parseWith("precharge.good_fraction = 0,95\n", bad).error == LimitsError::BadNumber);
 }
 
 TEST(every_redline_has_a_unique_key) {
