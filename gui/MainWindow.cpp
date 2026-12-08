@@ -155,7 +155,7 @@ QWidget* MainWindow::buildPlots() {
     pc->addSeries(ch::PT28, red);
     pc->addSeries(ch::PT29, orange);
     pc->setRange(0, 30);
-    pc->addLimit(18.2, QStringLiteral("floor 18.2 bar"));
+    pc->addLimit(18.2, QStringLiteral("floor 18.2 bar (built-in)"));
     add(pc, 0, 0);
 
     auto* tanks = new PlotWidget(QStringLiteral("Tank pressure"), &history_);
@@ -164,14 +164,14 @@ QWidget* MainWindow::buildPlots() {
     tanks->addSeries(ch::PT07_1, amber);
     tanks->addSeries(ch::PT07_2, yellow);
     tanks->setRange(0, 6);
-    tanks->addLimit(5.0, QStringLiteral("MEOP 5.0 bar (placeholder)"));
+    tanks->addLimit(5.0, QStringLiteral("MEOP 5.0 bar (built-in, placeholder)"));
     add(tanks, 0, 1);
 
     auto* speed = new PlotWidget(QStringLiteral("Pump speed"), &history_);
     speed->addSeries(ch::ST12, blue);
     speed->addSeries(ch::ST19, amber);
     speed->setRange(0, 70);
-    speed->addLimit(62, QStringLiteral("overspeed 62 krpm"));
+    speed->addLimit(62, QStringLiteral("overspeed 62 krpm (built-in)"));
     add(speed, 1, 0);
 
     auto* outlet = new PlotWidget(QStringLiteral("Pump outlet pressure"), &history_);
@@ -188,7 +188,7 @@ QWidget* MainWindow::buildPlots() {
     auto* cold = new PlotWidget(QStringLiteral("LOX pump inlet temperature"), &history_);
     cold->addSeries(ch::TT10, blue);
     cold->setRange(-200, 40);
-    cold->addLimit(-170, QStringLiteral("cold enough -170 °C (placeholder)"));
+    cold->addLimit(-170, QStringLiteral("cold enough -170 °C (built-in, placeholder)"));
     add(cold, 2, 1);
 
     return w;
@@ -245,7 +245,11 @@ QWidget* MainWindow::buildRedlineTable() {
         for (int s = 0; s < static_cast<int>(State::COUNT); ++s) {
             if (r.states & stateBit(static_cast<State>(s))) states << QString::fromUtf8(stateName(static_cast<State>(s)));
         }
-        const QString active = states.size() >= 11 ? QStringLiteral("always") : states.join(QStringLiteral(", "));
+        const int all = static_cast<int>(State::COUNT);
+        const bool notSafe = !(r.states & stateBit(State::Safe));
+        const QString active = states.size() == all                   ? QStringLiteral("always")
+                               : (notSafe && states.size() == all - 1) ? QStringLiteral("not SAFE")
+                                                                      : states.join(QStringLiteral(", "));
         auto* owner = new QTableWidgetItem(r.placeholder ? QStringLiteral("PLACEHOLDER — owed by %1").arg(QString::fromUtf8(r.owner))
                                                          : QStringLiteral("Set — %1").arg(QString::fromUtf8(r.owner)));
         if (r.placeholder) owner->setForeground(QColor(0xff, 0xd5, 0x4f));
@@ -307,7 +311,8 @@ void MainWindow::onLink(bool up) {
     schematic_->setLinkUp(up);
     panel_->setLinkUp(up);
     log(up ? QStringLiteral("Link up: telemetry from %1").arg(link_->pcuText())
-           : QStringLiteral("LINK DOWN: no telemetry for 0.5 s. The PCU aborts by itself after 250 ms without our heartbeat."),
+           : QStringLiteral("LINK DOWN: no telemetry for 0.5 s. If the PCU does not hear our heartbeat either, it "
+                            "aborts by itself (link.heartbeat_timeout_ms, 250 ms built-in). ABORT still works."),
         up ? QStringLiteral("#a5d6a7") : QStringLiteral("#ff8a80"));
     refreshHeader();
 }

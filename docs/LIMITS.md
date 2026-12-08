@@ -13,6 +13,7 @@ The example with today's values is [`config/helios1-limits.txt`](../config/helio
 | No card / no file | **ARM refused.** The built-in limits still watch the stand in SAFE. |
 | Any error in the file | **ARM refused.** The PCU uses the built-in values, never half of the file. |
 | A key left out | Keeps its built-in value. |
+| Text encoding | Plain ASCII. A file saved by Windows Notepad as "UTF-8 with BOM" is fine (the 3 BOM bytes at the start are skipped). |
 | Which file is in use | The ground station header shows `Limits: file v7 · CRC 1A2B3C4D`. The CRC changes with any edit, even a comment. |
 
 When ARM is refused, the ground station header turns red and names the
@@ -48,7 +49,7 @@ redline.PT-28.low.ms = 20
 |---|---|
 | unknown key | `pump.lox_rpm = 46` (typo), `redline.PT-01.high = 5` (no limit on PT-01) |
 | not a number | `pump.lox_krpm = 46,5` (use a point), `count.countdown_ms = 10000.5` (whole ms) |
-| value out of range | `pump.lox_krpm = 70` (allowed 5 .. 55), `redline.PT-28.low = 50` (sensor reads 0 .. 30) |
+| value out of range | `pump.lox_krpm = 70` (allowed 5 .. 50), `redline.PT-28.low = 50` (sensor reads 0 .. 30) |
 | key given twice | the same key on two lines |
 | line is not 'key = value' | `pump.lox_krpm 46` |
 | no 'format = 1' / 'version = N' line | |
@@ -64,6 +65,8 @@ Checks across keys (each value in range, but together wrong):
 - chill-down temperature colder than the LOX-too-warm limit (TT-10)
 - NPSH needed for READY above the NPSH abort limit (PT-11)
 - each pump set point between its underspeed and overspeed limits (ST-12, ST-19)
+- "pumps stopped" speed below both pump set points
+- TVC hold angle ± tolerance inside the servo position sensor range (ZT-40-1, ZT-40-2)
 
 ## Try it in the simulator
 

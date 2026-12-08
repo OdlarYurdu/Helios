@@ -162,6 +162,27 @@ TEST(pump_speed_and_time_limits) {
     CHECK(b.text.has("pump 2 stop (3 s limit)"));
 }
 
+TEST(pump_and_its_precharge_relay_never_on_together) {
+    Bench b;
+    b.type("out KP1 on");
+    b.text.clear();
+    b.type("pump 1 2");
+    CHECK(b.text.has("REFUSED: KP1 is on"));
+    CHECK(b.shell.command().pumpKrpm[0] == 0.0f);
+    b.type("pump 2 2");  // other pump, other relay: fine
+    CHECK(b.shell.command().pumpKrpm[1] == 2.0f);
+    b.text.clear();
+    b.type("out KP2 on");
+    CHECK(b.text.has("REFUSED: pump 2 is running"));
+    CHECK((b.shell.outputs() & bit(out::KP2_PRECHARGE)) == 0);
+    b.type("out KP1 off");
+    b.type("pump 1 2");
+    CHECK(b.shell.command().pumpKrpm[0] == 2.0f);
+    b.type("pump 2 0");
+    b.type("out KP2 on");
+    CHECK((b.shell.outputs() & bit(out::KP2_PRECHARGE)) != 0);
+}
+
 TEST(servo_angle_limit_and_release) {
     Bench b;
     b.type("servo 1 25");

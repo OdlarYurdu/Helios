@@ -33,9 +33,11 @@ constexpr size_t kF = sizeof(float);
 
 // clang-format off
 const Key kKeys[] = {
-    {"Pumps (VESC set points)", "pump.lox_krpm", Kind::F32, OFF(pumpSetpointKrpm), 5, 55,
+    // Max 50: the VESC driver clamps every set point at 50 krpm
+    // (firmware/drivers/vesc_can.h, VescConfig::maxKrpm).
+    {"Pumps (VESC set points)", "pump.lox_krpm", Kind::F32, OFF(pumpSetpointKrpm), 5, 50,
      "LOX pump (PU1) mainstage speed [krpm]. 46 fixed by the pump team."},
-    {nullptr, "pump.fuel_krpm", Kind::F32, OFF(pumpSetpointKrpm) + kF, 5, 55,
+    {nullptr, "pump.fuel_krpm", Kind::F32, OFF(pumpSetpointKrpm) + kF, 5, 50,
      "Fuel pump (PU2) mainstage speed [krpm]. PLACEHOLDER: pump being redesigned."},
     {nullptr, "pump.stopped_krpm", Kind::F32, OFF(pumpsStoppedKrpm), 0.1f, 5,
      "Below this a pump counts as stopped [krpm]."},
@@ -84,9 +86,10 @@ const Key kKeys[] = {
     {nullptr, "start.pc_check2_ms", Kind::I32, OFF(pcCheck2Ms), 100, 5000, "Second chamber pressure check [ms]."},
     {nullptr, "start.pc_check2_bar", Kind::F32, OFF(pcCheck2Bar), 1, 30, "... must be above [bar(a)]."},
 
-    {"TVC servos (hold angle from ARMED until SAFE)", "tvc.hold1_deg", Kind::F32, OFF(tvcHoldDeg), -20, 20,
+    // +-10: the gimbal's mechanical stops and the ZT-40 feedback range.
+    {"TVC servos (hold angle from ARMED until SAFE)", "tvc.hold1_deg", Kind::F32, OFF(tvcHoldDeg), -10, 10,
      "Servo 1 angle [deg]."},
-    {nullptr, "tvc.hold2_deg", Kind::F32, OFF(tvcHoldDeg) + kF, -20, 20, "Servo 2 angle [deg]."},
+    {nullptr, "tvc.hold2_deg", Kind::F32, OFF(tvcHoldDeg) + kF, -10, 10, "Servo 2 angle [deg]."},
     {nullptr, "tvc.tolerance_deg", Kind::F32, OFF(tvcToleranceDeg), 0.05f, 5, "FIRE needs both servos this close [deg]."},
 
     {"Shutdown and purge (S9, S10)", "stop.pump_ramp_down_ms", Kind::U32, OFF(pumpRampDownMs), 0, 5000,
@@ -247,6 +250,14 @@ const char* crossCheck(const Limits& l) {
         if (over && !(set < over->high)) return p ? "pump.fuel_krpm < redline.ST-19.high" : "pump.lox_krpm < redline.ST-12.high";
         if (!(c.pumpsStoppedKrpm < set)) return "pump.stopped_krpm < pump set points";
     }
+    // FIRE needs each servo within the tolerance of its hold angle, read on
+    // ZT-40-1/2: the whole window must be inside what the sensor can read.
+    const uint8_t tvcCh[2] = {ch::ZT40_1, ch::ZT40_2};
+    for (int i = 0; i < 2; ++i) {
+        const ChannelInfo& z = kChannels[tvcCh[i]];
+        if (!(c.tvcHoldDeg[i] - c.tvcToleranceDeg >= z.min && c.tvcHoldDeg[i] + c.tvcToleranceDeg <= z.max))
+            return i ? "tvc.hold2_deg +- tolerance inside ZT-40-2" : "tvc.hold1_deg +- tolerance inside ZT-40-1";
+    }
     return nullptr;
 }
 
@@ -320,7 +331,13 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
         return done();
     }
 
+    // Windows Notepad may start the file with a UTF-8 byte order mark: skip it
+    // (the CRC above still covers the whole file).
     size_t pos = 0;
+    if (len >= 3 && static_cast<uint8_t>(text[0]) == 0xEF && static_cast<uint8_t>(text[1]) == 0xBB &&
+        static_cast<uint8_t>(text[2]) == 0xBF) {
+        pos = 3;
+    }
     uint16_t lineNo = 0;
     while (pos < len) {
         ++lineNo;

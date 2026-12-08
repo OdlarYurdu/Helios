@@ -93,7 +93,8 @@ stop it. A command with no Ack within 1 s is shown as "No answer from the PCU".
 
 ## Timing rules
 
-- Heartbeat every 50 ms. If the PCU hears none for **250 ms**, it aborts
+- Heartbeat every 50 ms. If the PCU hears none for **250 ms** (built-in;
+  `link.heartbeat_timeout_ms` in the limits file), it aborts
   (cold states → SAFING, hot states → controlled shutdown).
 - The ground station shows **LINK DOWN** after 500 ms without telemetry.
 

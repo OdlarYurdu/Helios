@@ -36,6 +36,9 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 - **E1 igniter, K1 and K2 contactors are locked off.** Closing a contactor
   without the pre-charge sequence can weld it; test the VESCs from a
   current-limited bench supply.
+- **A pump and its pre-charge relay are never on together** (pump 1 ↔ KP1,
+  pump 2 ↔ KP2): the motor current would go through the pre-charge resistor.
+  Stop the pump first, or switch the relay off first.
 - Every output switches itself off after **5 s**.
 - Pumps: at most **3 krpm** for at most **3 s** (a dry pump must not spin fast).
 - Servos: at most **±10°**, released after **10 s**. While a pump or servo

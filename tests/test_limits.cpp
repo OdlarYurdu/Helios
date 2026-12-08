@@ -190,6 +190,33 @@ TEST(comma_decimal_locale_reads_the_same_file) {
     CHECK(parseWith("precharge.good_fraction = 0,95\n", bad).error == LimitsError::BadNumber);
 }
 
+TEST(byte_order_mark_from_windows_notepad_is_accepted) {
+    // Notepad can save "UTF-8 with BOM": three bytes EF BB BF before the text.
+    const std::string bom = "\xEF\xBB\xBF";
+    Limits l;
+    const LimitsResult r = parse(bom + builtInText(1), l);
+    CHECK(r.ok());
+    if (!r.ok()) std::printf("    line %u: %s (%s)\n", r.line, limitsErrorText(r.error), r.key);
+    Limits plain;
+    CHECK(parse(builtInText(1), plain).ok());
+    CHECK(l.info.crc != plain.info.crc);  // the CRC is over the file as it is on the card
+    // Only at the very start: a BOM anywhere else is still an error.
+    Limits bad;
+    CHECK(parse(builtInText(1) + bom + "pump.lox_krpm = 46\n", bad).error == LimitsError::UnknownKey);
+}
+
+TEST(values_the_hardware_cannot_follow_are_refused) {
+    Limits l;
+    // The VESC driver clamps at 50 krpm: a file value above it would be ignored.
+    CHECK(parseWith("pump.lox_krpm = 52\n", l).error == LimitsError::OutOfRange);
+    CHECK(parseWith("pump.fuel_krpm = 50\n", l).ok());
+    // The gimbal stops (and ZT-40) are at +-10 deg: FIRE could never be allowed.
+    CHECK(parseWith("tvc.hold1_deg = 15\n", l).error == LimitsError::OutOfRange);
+    const LimitsResult r = parseWith("tvc.hold2_deg = -9.8\n", l);  // -9.8 - 0.5 is below -10
+    CHECK(r.error == LimitsError::CrossCheck && std::strstr(r.key, "tvc.hold2_deg") != nullptr);
+    CHECK(parseWith("tvc.hold2_deg = -9.5\n", l).ok());
+}
+
 TEST(every_redline_has_a_unique_key) {
     const Limits b = builtInLimits();
     CHECK(b.redlineCount == kRedlineCount);
@@ -368,6 +395,37 @@ TEST(file_redline_takes_effect) {
     CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
     CHECK(s.runUntil(State::Safing, 60000));
     CHECK(s.seq.abortReason() == AbortReason::Redline && s.seq.abortChannel() == ch::PT04_1);
+}
+
+TEST(zero_pump_ramp_down_never_commands_nan) {
+    // stop.pump_ramp_down_ms = 0 is allowed: the pumps stop at once. It used
+    // to divide 0 by 0 on the first shutdown tick (NaN pump command).
+    Limits l;
+    const LimitsResult r = parseWith("stop.pump_ramp_down_ms = 0\n", l);
+    CHECK(r.ok());
+    Stand s(l);
+    s.run(10);
+    CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    bool finite = true;
+    bool sawShutdown = false;
+    uint32_t shutdownMs = 0;
+    for (uint32_t i = 0; i < 30000 && s.seq.state() != State::Safing; ++i) {
+        s.step();
+        for (int p = 0; p < 2; ++p) finite = finite && std::isfinite(s.seq.pumpCommandKrpm(p));
+        if (s.seq.state() == State::Shutdown) {
+            sawShutdown = true;
+            ++shutdownMs;
+            CHECK(s.seq.pumpCommandKrpm(0) == 0.0f && s.seq.pumpCommandKrpm(1) == 0.0f);
+        }
+    }
+    CHECK(finite);
+    CHECK(sawShutdown);
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    // Pumps coast down and are seen stopped well before the 3 s time-out.
+    CHECK(shutdownMs > 0 && shutdownMs < 2500);
+    if (shutdownMs >= 2500) std::printf("    shutdown took %u ms\n", shutdownMs);
 }
 
 int main() {
