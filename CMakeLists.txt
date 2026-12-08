@@ -39,6 +39,9 @@ target_link_libraries(helios_tests PRIVATE helios_plant)
 target_compile_options(helios_tests PRIVATE ${HELIOS_WARNINGS})
 add_test(NAME helios_tests COMMAND helios_tests)
 
+# --- Teensy firmware: drivers and their host tests (no Arduino, no Qt) --------
+add_subdirectory(firmware)
+
 # --- Qt programs ---------------------------------------------------------------
 if(HELIOS_BUILD_GUI OR HELIOS_BUILD_SIM)
   find_package(Qt6 REQUIRED COMPONENTS Core Network)
