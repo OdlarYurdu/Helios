@@ -290,7 +290,11 @@ void CommandPanel::updateEnabled() {
     abort_->setEnabled(linkUp_);
     stage_->setEnabled(ok && s == State::Safe);
     setStage_->setEnabled(ok && s == State::Safe);
-    arm_->setEnabled(ok && s == State::Safe);
+    // The PCU refuses ARM without a good limits file (AckResult::NoLimits);
+    // the header says why.
+    const bool limitsOk = t_.flags & flag::LimitsOk;
+    arm_->setEnabled(ok && s == State::Safe && limitsOk);
+    arm_->setToolTip(limitsOk ? QString() : QStringLiteral("ARM refused: no valid limits file on the PCU's SD card"));
     pressurize_->setEnabled(ok && s == State::Armed && (t_.checks & check::Precharge));
     fire_->setEnabled(ok && s == State::Ready && (t_.checks & check::kAllForFire) == check::kAllForFire);
     hold_->setEnabled(ok && s == State::Terminal && t_.tMs < -1500);

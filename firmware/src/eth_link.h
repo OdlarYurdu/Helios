@@ -28,6 +28,9 @@ void linkPoll(uint32_t nowMs, uint32_t nowUs);
 // heartbeat watch, events, 50 Hz telemetry, SD log.
 void linkTick(uint32_t nowMs, uint32_t nowUs, const Snapshot& snap);
 
+// SD card state for the telemetry SdOk flag. Every tick (a card can fail).
+void linkSetSdOk(bool ok);
+
 bool linkCableUp();
 const PcuRuntime& linkRuntime();
 

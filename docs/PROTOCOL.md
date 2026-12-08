@@ -21,7 +21,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **2**) |
+| 2 | 1 | Protocol version (now **3**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -53,10 +53,15 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | t | i32 | ms from T0, negative during the count |
 | outputs | u16 | bit per output OUT0–OUT15 (commanded) |
 | inputs | u16 | bit per input IN0–IN9 |
-| flags | u16 | SIM, link alive, config locked, pair warning, countdown |
+| flags | u16 | bit 0 SIM, 1 link alive, 2 config locked, 3 pair warning, 4 countdown, 5 SD OK, 6 limits OK (version 3) |
 | checks | u16 | go/no-go bits |
 | pump commands | 2 × f32 | krpm |
 | TVC commands | 2 × f32 | degrees, 0 in SAFE (added in protocol version 2) |
+| limits source | u8 | 0 built-in (simulator), 1 file on the SD card (added in version 3) |
+| limits error | u8 | `LimitsError`, 0 = OK; anything else: ARM is refused |
+| limits version | u16 | `version` line of the limits file |
+| limits error line | u16 | line of the first error in the file, 0 = none |
+| limits CRC | u32 | CRC-32 of the whole limits file: which file the PCU uses |
 | channel count | u8 | must equal the receiver's table (53) or the packet is rejected |
 | values | 53 × f32 | engineering units, see `channels.cpp` |
 | status | 53 × u8 | OK, broken wire, short, no data, not fitted |
@@ -68,7 +73,7 @@ the ground station's CSV is the backup copy.
 
 | Code | Command | Argument | Allowed in |
 |---:|---|---|---|
-| 1 | ARM | — | SAFE, with E-stop chain + ARM key + heartbeat |
+| 1 | ARM | — | SAFE, with a good limits file + E-stop chain + ARM key + heartbeat |
 | 2 | PRESSURIZE | — | ARMED, after pre-charge, VALVES switch on |
 | 3 | FIRE | — | READY, all go/no-go checks green |
 | 4 | ABORT | — | any state |
@@ -78,6 +83,10 @@ the ground station's CSV is the backup copy.
 | 8 | HOLD | — | TERMINAL before T-1.5 s |
 | 100 | SIM SWITCH | `(input << 1) \| on` | simulator only |
 | 101 | SIM FAULT | `(fault << 1) \| on` | simulator only |
+
+Ack results: 0 accepted, 1 not allowed in this state, 2 blocked by a switch or
+check, 3 bad argument, 4 unknown command, 5 no valid limits file (ARM only,
+version 3; see [LIMITS.md](LIMITS.md)).
 
 The ground station sends **ABORT three times** in a row, so one lost packet cannot
 stop it. A command with no Ack within 1 s is shown as "No answer from the PCU".

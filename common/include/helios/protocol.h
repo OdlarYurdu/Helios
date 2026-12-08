@@ -28,7 +28,7 @@
 
 namespace helios {
 
-constexpr uint8_t kProtocolVersion = 2;  // 2: TVC servo commands + ZT-40 channels
+constexpr uint8_t kProtocolVersion = 3;  // 2: TVC servo commands + ZT-40 channels; 3: limits file status
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;
@@ -61,6 +61,13 @@ struct Telemetry {
     uint16_t checks = 0;      // check::
     float pumpCmdKrpm[2] = {0, 0};
     float tvcCmdDeg[2] = {0, 0};
+    // Limits in use (helios/limits.h): LimitsSource, LimitsError, file
+    // "version", line of the first error, CRC-32 of the file.
+    uint8_t limitsSource = 0;
+    uint8_t limitsError = 0;
+    uint16_t limitsVersion = 0;
+    uint16_t limitsLine = 0;
+    uint32_t limitsCrc = 0;
     float value[kChannelCount] = {};
     uint8_t status[kChannelCount] = {};  // ChannelStatus
 };

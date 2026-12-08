@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "helios/io.h"
+#include "helios/limits.h"
 #include "helios/pcu_runtime.h"
 #include "helios/protocol.h"
 #include "helios/sdlog.h"
@@ -66,10 +67,11 @@ QString describe(const Event& e) {
 // model are different.
 class SimPcu : public QObject, PacketSink, PcuObserver {
 public:
-    SimPcu(quint16 listenPort, quint16 groundPort, const QString& logPath, float tankLitres)
-        : groundPort_(groundPort), ring_(256 * kLogSector, 0), log_(ring_.data(), ring_.size()),
-          rt_(seq_, *this, logPath.isEmpty() ? nullptr : &log_, simConfig()) {
+    SimPcu(quint16 listenPort, quint16 groundPort, const QString& logPath, float tankLitres, const Limits& limits)
+        : groundPort_(groundPort), limits_(limits), seq_(limits), ring_(256 * kLogSector, 0),
+          log_(ring_.data(), ring_.size()), rt_(seq_, *this, logPath.isEmpty() ? nullptr : &log_, simConfig()) {
         rt_.setObserver(this);
+        rt_.setSdOk(true);
         plant_.setTankLitres(tankLitres);
         if (!sock_.bind(QHostAddress::Any, listenPort)) {
             console() << "Cannot listen on UDP port " << listenPort << ": " << sock_.errorString() << Qt::endl;
@@ -135,6 +137,7 @@ private:
         if (target - simMs_ > 200) simMs_ = static_cast<uint32_t>(target - 200);  // never spiral
         while (simMs_ < target) {
             ++simMs_;
+            followSdCard();
             plant_.read(snap_);
             rt_.tick(simMs_, simMs_ * 1000u, snap_);
             const float pumps[2] = {seq_.pumpCommandKrpm(0), seq_.pumpCommandKrpm(1)};
@@ -142,6 +145,24 @@ private:
             plant_.step(1, seq_.outputs(), pumps, tvc);
         }
         if (logFile_.isOpen()) drainLog();
+    }
+
+    // The SD card fault: no card -> no limits file -> ARM refused, like the
+    // PCU. Limits only change in SAFE (Sequencer::setLimits refuses otherwise).
+    void followSdCard() {
+        const bool missing = plant_.fault(SimFault::SdCardMissing);
+        rt_.setSdOk(!missing);
+        const LimitsInfo& now = seq_.limitsInfo();
+        const bool usingNoCard = now.error == LimitsError::NoCard;
+        if (missing && !usingNoCard && seq_.setLimits(unusableLimits(LimitsError::NoCard))) {
+            console() << QStringLiteral("[%1 s] simulator: SD card removed, limits unusable: ARM refused")
+                             .arg(simMs_ / 1000.0, 0, 'f', 3)
+                      << Qt::endl;
+        } else if (!missing && usingNoCard && seq_.setLimits(limits_)) {
+            console() << QStringLiteral("[%1 s] simulator: SD card back, limits restored")
+                             .arg(simMs_ / 1000.0, 0, 'f', 3)
+                      << Qt::endl;
+        }
     }
 
     // PacketSink
@@ -209,6 +230,7 @@ private:
     quint16 groundPort_;
     uint32_t simMs_ = 0;
     sim::Plant plant_;
+    Limits limits_;
     Sequencer seq_;
     Snapshot snap_;
     std::vector<uint8_t> ring_;
@@ -233,9 +255,60 @@ int main(int argc, char** argv) {
     parser.addOption(ground);
     QCommandLineOption tankOpt("tank-litres", "Usable volume of each propellant tank in litres (default 6.6).",
                                "litres", "6.6");
+    QCommandLineOption limitsOpt("limits",
+                                 "Read the limits like the PCU does from its SD card (e.g. "
+                                 "config/helios1-limits.txt). Any error in the file -> ARM refused. "
+                                 "Without this option the built-in limits are used.",
+                                 "file");
+    QCommandLineOption writeLimitsOpt("write-limits",
+                                      "Write the built-in limits as a limits file (for the SD card) and exit.",
+                                      "file");
     parser.addOption(logOpt);
     parser.addOption(tankOpt);
+    parser.addOption(limitsOpt);
+    parser.addOption(writeLimitsOpt);
     parser.process(app);
+
+    if (parser.isSet(writeLimitsOpt)) {
+        static char text[kMaxLimitsFileBytes];
+        const size_t n = writeLimits(builtInLimits(), 1, text, sizeof text);
+        QFile f(parser.value(writeLimitsOpt));
+        if (n == 0 || !f.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
+            f.write(text, static_cast<qint64>(n)) != static_cast<qint64>(n)) {
+            console() << "Cannot write " << parser.value(writeLimitsOpt) << Qt::endl;
+            return 1;
+        }
+        console() << "Wrote the built-in limits to " << parser.value(writeLimitsOpt) << Qt::endl;
+        return 0;
+    }
+
+    Limits limits = builtInLimits();
+    if (parser.isSet(limitsOpt)) {
+        QFile f(parser.value(limitsOpt));
+        if (!f.open(QIODevice::ReadOnly)) {
+            limits = unusableLimits(LimitsError::NoFile);
+            console() << "Limits: cannot open " << parser.value(limitsOpt) << ": ARM will be refused" << Qt::endl;
+        } else {
+            const QByteArray text = f.read(static_cast<qint64>(kMaxLimitsFileBytes) + 1);
+            const LimitsResult r = parseLimits(text.constData(), static_cast<size_t>(text.size()), limits);
+            if (r.ok()) {
+                console() << QStringLiteral("Limits: %1 version %2, CRC %3")
+                                 .arg(parser.value(limitsOpt))
+                                 .arg(limits.info.version)
+                                 .arg(QString::number(limits.info.crc, 16).toUpper().rightJustified(8, QLatin1Char('0')))
+                          << Qt::endl;
+            } else {
+                console() << QStringLiteral("Limits: %1 line %2: %3 (%4): ARM will be refused")
+                                 .arg(parser.value(limitsOpt))
+                                 .arg(r.line)
+                                 .arg(QString::fromUtf8(limitsErrorText(r.error)))
+                                 .arg(QString::fromUtf8(r.key))
+                          << Qt::endl;
+            }
+        }
+    } else {
+        console() << "Limits: built-in (simulator only; the PCU needs the SD card file)" << Qt::endl;
+    }
     bool tankOk = false;
     const float tankLitres = parser.value(tankOpt).toFloat(&tankOk);
     if (!tankOk || tankLitres < 1.0f || tankLitres > 100.0f) {
@@ -246,6 +319,6 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, onSignal);
     std::signal(SIGTERM, onSignal);
     SimPcu pcu(static_cast<quint16>(parser.value(listen).toUInt()),
-               static_cast<quint16>(parser.value(ground).toUInt()), parser.value(logOpt), tankLitres);
+               static_cast<quint16>(parser.value(ground).toUInt()), parser.value(logOpt), tankLitres, limits);
     return app.exec();
 }

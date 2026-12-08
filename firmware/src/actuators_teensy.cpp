@@ -174,6 +174,10 @@ void actuatorsApply(uint32_t nowMs, const Sequencer& seq, const Snapshot& snap) 
     if (g_act) g_act->update(nowMs, ActuatorCommand::from(seq), snap);
 }
 
+void actuatorsApplyCommand(uint32_t nowMs, const ActuatorCommand& cmd, const Snapshot& snap) {
+    if (g_act) g_act->update(nowMs, cmd, snap);
+}
+
 const Actuators& actuators() { return *g_act; }
 
 }  // namespace helios::fw

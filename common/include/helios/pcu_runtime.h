@@ -80,6 +80,9 @@ public:
     void tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s);
 
     void setObserver(PcuObserver* o) { observer_ = o; }
+    // SD card state for the SdOk telemetry flag (the firmware updates it
+    // every tick: a card can fail mid-run). Only shown, never aborts.
+    void setSdOk(bool ok) { sdOk_ = ok; }
 
     bool heartbeatOk(uint32_t nowMs) const;
     bool hasGround() const { return hasGround_; }
@@ -98,6 +101,7 @@ private:
     LogWriter* log_;
     PcuRuntimeConfig cfg_;
     PcuObserver* observer_ = nullptr;
+    bool sdOk_ = false;
 
     Snapshot snap_;
 

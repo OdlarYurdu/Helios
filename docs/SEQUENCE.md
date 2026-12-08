@@ -12,7 +12,7 @@ check abort limits → step the state machine → write outputs.
 
 | # | State | Outputs on | Leaves when | Fails when |
 |---|---|---|---|---|
-| S0 | SAFE | none (manual check-out only) | operator **ARM** | — |
+| S0 | SAFE | none (manual check-out only) | operator **ARM** (needs a good limits file on the SD card) | — |
 | S1 | ARMED | beacon; KP → K, per motor channel | operator **PRESSURIZE** | bus < 90 % after 2 s, or K aux not closed after 200 ms → SAFING |
 | S2 | PRESSURIZE | + V1 He, V4/V6 vents closed | both tanks 3.5–4.0 bar for 5 s → S3 | 60 s → SAFING |
 | S3 | LOX CHILL-DOWN | + V8 LOX tank outlet, V11 chill-down | TT-10 ≤ −170 °C and PT-11 ≥ 3.0 bar(a) for 3 s → S4 | 300 s → SAFING |
@@ -43,6 +43,11 @@ software abort makes sure the sequencer agrees with the hardware.
 ## Abort limits
 
 Shown live in the console's **Abort limits** tab. **PLACEHOLDER** = no confirmed number yet.
+
+The numbers below are the built-in values. The PCU takes the limit values, the
+"for at least" times, the timings and the pump speeds from `helios1-limits.txt`
+on its SD card, read once at power-on ([LIMITS.md](LIMITS.md)). Which states a
+limit is active in stays fixed in the firmware.
 
 | Sensor | Stops the test when | Active in | Persist | Status |
 |---|---|---|---|---|

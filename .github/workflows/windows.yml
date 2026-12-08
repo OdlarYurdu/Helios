@@ -46,6 +46,7 @@ jobs:
           windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw `
             "$out/helios1-ground.exe" "$out/helios1-sim.exe"
           Copy-Item packaging/windows/* $out
+          Copy-Item config/helios1-limits.txt $out
           Compress-Archive -Path $out -DestinationPath HELIOS1-windows.zip -Force
           Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize
 

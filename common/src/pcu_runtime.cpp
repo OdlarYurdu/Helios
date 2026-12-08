@@ -88,7 +88,10 @@ bool PcuRuntime::logThisTick(uint32_t nowMs) const {
 }
 
 void PcuRuntime::fill(Telemetry& t) const {
-    if (cfg_.simMode) t.flags = flag::SimMode;
+    uint16_t f = 0;
+    if (cfg_.simMode) f |= flag::SimMode;
+    if (sdOk_) f |= flag::SdOk;
+    t.flags = f;
     seq_.fillTelemetry(t);
     t.inputs = snap_.inputs;
     for (uint8_t i = 0; i < kChannelCount; ++i) {

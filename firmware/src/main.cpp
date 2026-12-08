@@ -7,6 +7,9 @@
 
 #include <Arduino.h>
 
+#include <cstdio>
+
+#include "helios/limits.h"
 #include "helios/sequencer.h"
 #include "actuators_teensy.h"
 #include "sensors_teensy.h"
@@ -18,6 +21,38 @@ namespace {
 helios::Snapshot g_snap;
 helios::Sequencer g_seq;  // stepped by [link]; read by [can] [servo] [io]
 uint32_t g_lastTickMs = 0;
+
+// [limits] Once, at power-on. Locked from then on: to change a limit, edit
+// helios1-limits.txt on the card and restart the PCU. Anything but a good
+// file leaves the built-in limits watching the stand and ARM refused.
+void loadLimits() {
+    static char text[helios::kMaxLimitsFileBytes];
+    size_t len = 0;
+    helios::Limits limits;
+    const helios::LimitsError read = helios::fw::sdReadLimitsFile(text, sizeof text, len);
+    if (read != helios::LimitsError::None) {
+        limits = helios::unusableLimits(read);
+        Serial.printf("LIMITS: %s: ARM will be refused\n", helios::limitsErrorText(read));
+    } else {
+        const helios::LimitsResult r = helios::parseLimits(text, len, limits);
+        if (r.ok()) {
+            Serial.printf("LIMITS: %s version %u, CRC %08lX\n", helios::kLimitsFileName,
+                          static_cast<unsigned>(limits.info.version),
+                          static_cast<unsigned long>(limits.info.crc));
+        } else {
+            Serial.printf("LIMITS: %s line %u: %s (%s): ARM will be refused\n", helios::kLimitsFileName,
+                          static_cast<unsigned>(r.line),
+                          helios::limitsErrorText(r.error), r.key);
+        }
+    }
+    g_seq.setLimits(limits);  // in SAFE at boot, so always accepted
+    if (helios::LogWriter* log = helios::fw::sdLogWriter()) {
+        char msg[64];
+        std::snprintf(msg, sizeof msg, "limits: %s v%u crc %08lX", helios::limitsErrorText(limits.info.error),
+                      static_cast<unsigned>(limits.info.version), static_cast<unsigned long>(limits.info.crc));
+        log->text(micros(), msg);
+    }
+}
 }  // namespace
 
 void setup() {
@@ -25,6 +60,7 @@ void setup() {
     helios::fw::sensorsBegin();  // [sensors]
     helios::fw::actuatorsBegin();  // [can] [servo] [io] all outputs off
     helios::fw::sdLogBegin();                                  // [sd]
+    loadLimits();                                              // [limits] needs the card, before the link
     helios::fw::linkBegin(g_seq, helios::fw::sdLogWriter());  // [link]
     helios::fw::watchdogBegin();  // [wdt] last: kicking starts with the first tick
 }
@@ -34,6 +70,7 @@ void loop() {
     // [can] poll
     helios::fw::linkPoll(millis(), micros());  // [link] commands + heartbeats
     helios::fw::sdLogService(g_seq.state());   // [sd] at most a few sectors, never waits
+    helios::fw::linkSetSdOk(helios::fw::sdLogOk());  // [sd] SdOk telemetry flag
 
     const uint32_t now = millis();
     if (now == g_lastTickMs) return;

@@ -8,5 +8,7 @@ namespace helios::fw {
 
 void watchdogBegin();               // end of setup(): line low, ready to kick
 void watchdogKick(uint32_t nowMs);  // end of every 1 ms tick in loop()
+uint32_t watchdogEdges();           // for the bench 'status' command
+uint32_t watchdogLateTicks();
 
 }  // namespace helios::fw

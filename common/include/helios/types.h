@@ -74,6 +74,7 @@ enum class AckResult : uint8_t {
     Interlock,    // a switch or a check is not green
     BadArgument,
     Unknown,
+    NoLimits,     // ARM: no valid limits file on the SD card
 };
 
 const char* ackResultText(AckResult r);
@@ -120,6 +121,8 @@ enum : uint16_t {
     ConfigLocked = 1u << 2,   // stage and limits frozen (not SAFE)
     PairWarning = 1u << 3,    // a redundant pair disagrees by more than 5 %
     CountdownActive = 1u << 4,
+    SdOk = 1u << 5,           // SD card mounted and the log is being written
+    LimitsOk = 1u << 6,       // limits usable: ARM allowed (see Telemetry::limits*)
 };
 }  // namespace flag
 

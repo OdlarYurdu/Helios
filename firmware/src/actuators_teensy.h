@@ -15,6 +15,7 @@ class Sequencer;
 struct Snapshot;
 namespace fw {
 class Actuators;
+struct ActuatorCommand;
 
 void actuatorsBegin();
 // Once per millisecond, before the sequencer step: VESC channels (TT-38/39,
@@ -23,6 +24,8 @@ void actuatorsBegin();
 void actuatorsFill(Snapshot& snap, uint32_t nowMs);
 // Once per millisecond, after the sequencer step.
 void actuatorsApply(uint32_t nowMs, const Sequencer& seq, const Snapshot& snap);
+// Same, with a command from somewhere else (the bench shell).
+void actuatorsApplyCommand(uint32_t nowMs, const ActuatorCommand& cmd, const Snapshot& snap);
 // For telemetry and the SD log: VESC status, servo state, health bits.
 // Include "actuators.h" before <Arduino.h> to use it.
 const Actuators& actuators();

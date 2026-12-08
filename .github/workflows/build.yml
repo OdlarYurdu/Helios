@@ -44,5 +44,7 @@ jobs:
           python-version: '3.12'
       - name: Install PlatformIO
         run: pip install platformio
-      - name: Build firmware
+      - name: Build PCU firmware
         run: cd firmware && pio run -e teensy41
+      - name: Build bench firmware
+        run: cd firmware && pio run -e bench

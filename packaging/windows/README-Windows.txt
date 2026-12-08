@@ -35,5 +35,11 @@ The real PCU
 Laptop address 10.10.0.2, mask 255.255.255.0, then run:
     helios1-ground.exe --pcu 10.10.0.10
 
+The PCU reads its abort limits, timings and pump speeds from
+helios1-limits.txt on its SD card (copy the one in this folder). Without it,
+or with any error in it, the PCU refuses ARM and the console says why.
+Try a file in the simulator first:
+    helios1-sim.exe --limits helios1-limits.txt
+
 SD log decoder:  helios1-logdecode.exe LOG0001.H1L
 Source and documents: https://github.com/OdlarYurdu/Helios

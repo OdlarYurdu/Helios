@@ -55,7 +55,7 @@ const Redline kRedlines[] = {
 
 const size_t kRedlineCount = sizeof(kRedlines) / sizeof(kRedlines[0]);
 static_assert(sizeof(kRedlines) / sizeof(kRedlines[0]) <= 32,
-              "Sequencer::persist_ holds 32 counters; make it larger");
+              "Sequencer holds 32 redlines (kMaxRedlines in limits.h); make it larger");
 
 Reading readChannel(const float* value, const uint8_t* status, uint8_t ch) {
     Reading r;

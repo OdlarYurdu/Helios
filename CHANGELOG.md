@@ -2,6 +2,33 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## 8 Dec (evening) — limits file on the SD card, bench firmware (after v0.2.0)
+
+- **Limits file** `helios1-limits.txt` on the PCU's SD card: abort limit values and
+  their times, sequence timings and pump speeds (`common/include/helios/limits.h`,
+  [docs/LIMITS.md](docs/LIMITS.md), example [config/helios1-limits.txt](config/helios1-limits.txt)).
+  Read once at power-on and locked. **No card, no file or any error in it → ARM refused**
+  (Ack result 5); the built-in limits still watch the stand in SAFE. Unknown keys,
+  bad numbers, values out of range, duplicates and values that do not fit together
+  (e.g. a pump set point outside its speed limits) are all errors, reported with the line.
+- **Protocol version 3**: telemetry carries the limits source, error, version, error line
+  and CRC-32, and two new flag bits, **SD OK** and **limits OK**. Flash the PCU and update
+  the laptop together.
+- Ground station header shows `Limits: file v1 · CRC …` and `SD ✓`, or in red why ARM is
+  refused; the ARM button stays grey without good limits. The Abort limits tab says the
+  table is the built-in values.
+- Simulator: `--limits FILE` (reads it like the PCU), `--write-limits FILE` (writes the
+  built-in values), new fault "SD card missing (ARM refused)".
+- **Bench firmware** (`pio run -e bench`, [firmware/BENCH.md](firmware/BENCH.md)): a USB
+  serial shell for the first power-on, with no sequencer and no link. `status` (each
+  ADC/RTD/TC chip, SD, limits file, Ethernet, VESCs, watchdog), `read`, `watch`, `inputs`,
+  `can`, `out`, `pump`, `servo`, `stop`. Igniter and contactors locked off; outputs off
+  after 5 s; pumps ≤ 3 krpm for ≤ 3 s; servos ≤ ±10° for ≤ 10 s; empty line = stop all.
+  CI builds it next to the PCU firmware.
+- Tests: 118 in 8 programs (new: `helios_limits_tests`, `fw_test_bench`). A test checks
+  that `config/helios1-limits.txt` matches the built-in values.
+- The Windows zip also contains `helios1-limits.txt`.
+
 ## 8 Dec (later) — simulator realism, watchdog, Windows build
 
 - **Pump head rise** in the simulator: new fault "Pumps: 30 % less rise" models a 55 krpm

@@ -25,6 +25,7 @@ LogWriter g_writer(g_ring, sizeof g_ring);
 
 SdFs g_sd;
 FsFile g_file;
+bool g_mounted = false;  // card answered (the log may still have failed)
 bool g_ok = false;
 uint32_t g_fileNo = 0;
 uint64_t g_written = 0;
@@ -86,8 +87,15 @@ void finishFile() {
 
 }  // namespace
 
+bool sdMount() {
+    g_mounted = g_sd.begin(SdioConfig(FIFO_SDIO));
+    return g_mounted;
+}
+
+bool sdMounted() { return g_mounted; }
+
 bool sdLogBegin() {
-    g_ok = g_sd.begin(SdioConfig(FIFO_SDIO)) && openNext();
+    g_ok = sdMount() && openNext();
     if (!g_ok) Serial.println("SD: no card or cannot write: running WITHOUT on-board log");
     return g_ok;
 }
@@ -130,6 +138,23 @@ void sdLogClose() {
     if (!g_ok) return;
     finishFile();
     g_ok = false;
+}
+
+LimitsError sdReadLimitsFile(char* buf, size_t cap, size_t& len) {
+    len = 0;
+    if (!g_mounted) return LimitsError::NoCard;
+    FsFile f;
+    if (!f.open(kLimitsFileName, O_RDONLY)) return LimitsError::NoFile;
+    const uint64_t size = f.fileSize();
+    if (size > kMaxLimitsFileBytes || size > cap) {
+        f.close();
+        return LimitsError::TooLong;
+    }
+    const int n = f.read(buf, static_cast<size_t>(size));
+    f.close();
+    if (n != static_cast<int>(size)) return LimitsError::NoCard;  // read error: treat as a bad card
+    len = static_cast<size_t>(n);
+    return LimitsError::None;
 }
 
 bool sdLogOk() { return g_ok; }

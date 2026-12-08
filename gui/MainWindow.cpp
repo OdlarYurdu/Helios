@@ -17,6 +17,7 @@
 #include "Link.h"
 #include "PlotWidget.h"
 #include "SchematicWidget.h"
+#include "helios/limits.h"
 #include "helios/redlines.h"
 
 using namespace helios;
@@ -127,6 +128,9 @@ QWidget* MainWindow::buildHeader() {
     l->addWidget(state_);
     l->addWidget(clockLabel_);
     l->addWidget(abort_, 1);
+    limits_ = new QLabel;
+    limits_->setTextFormat(Qt::RichText);
+    l->addWidget(limits_);
     l->addWidget(warn_);
     l->addWidget(sim_);
     l->addWidget(rec_);
@@ -190,7 +194,35 @@ QWidget* MainWindow::buildPlots() {
     return w;
 }
 
+// Header text: which limits the PCU uses, and the SD card.
+QString MainWindow::limitsText(const Telemetry& t) {
+    const QString sd = (t.flags & flag::SdOk) ? QStringLiteral("<span style='color:#43a047'>SD ✓</span>")
+                                              : QStringLiteral("<span style='color:#ffd54f'>SD ✗ no log</span>");
+    if (!(t.flags & flag::LimitsOk)) {
+        const auto e = static_cast<LimitsError>(t.limitsError);
+        const QString why = QString::fromUtf8(limitsErrorText(e < LimitsError::COUNT ? e : LimitsError::COUNT));
+        const QString line = t.limitsLine ? QStringLiteral(", line %1").arg(t.limitsLine) : QString();
+        return QStringLiteral("<span style='color:#ff8a80; font-weight:bold;'>⛔ LIMITS: %1%2 — ARM refused</span>  %3")
+            .arg(why.toHtmlEscaped(), line, sd);
+    }
+    if (t.limitsSource == static_cast<uint8_t>(LimitsSource::BuiltIn)) {
+        return QStringLiteral("<span style='color:#b0b8c0'>Limits: built-in</span>  %1").arg(sd);
+    }
+    return QStringLiteral("<span style='color:#b0b8c0'>Limits: file v%1 · CRC %2</span>  %3")
+        .arg(t.limitsVersion)
+        .arg(QString::number(t.limitsCrc, 16).toUpper().rightJustified(8, QLatin1Char('0')), sd);
+}
+
 QWidget* MainWindow::buildRedlineTable() {
+    auto* box = new QWidget;
+    auto* v = new QVBoxLayout(box);
+    v->setContentsMargins(4, 4, 4, 4);
+    auto* note = new QLabel(QStringLiteral(
+        "Built-in values. The PCU uses the limits file on its SD card (helios1-limits.txt, see docs/LIMITS.md); "
+        "the version and CRC it loaded are shown at the top of the window."));
+    note->setWordWrap(true);
+    note->setStyleSheet(QStringLiteral("color:#b0b8c0;"));
+    v->addWidget(note);
     auto* t = new QTableWidget(static_cast<int>(kRedlineCount), 5);
     t->setHorizontalHeaderLabels({QStringLiteral("Sensor"), QStringLiteral("Stops the test when"),
                                   QStringLiteral("Active in"), QStringLiteral("For at least"),
@@ -224,7 +256,8 @@ QWidget* MainWindow::buildRedlineTable() {
         t->setItem(row, 4, owner);
     }
     t->resizeColumnsToContents();
-    return t;
+    v->addWidget(t);
+    return box;
 }
 
 void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
@@ -311,6 +344,7 @@ void MainWindow::refreshHeader() {
     }
     if (have_ && last_.abortReason != AbortReason::None) abort_->setStyleSheet(QStringLiteral("color:#ff8a80; font-weight:bold;"));
 
+    limits_->setText(have_ ? limitsText(last_) : QString());
     warn_->setText(have_ && (last_.flags & flag::PairWarning) ? QStringLiteral("⚠ sensor pair disagrees") : QString());
     sim_->setVisible(have_ && (last_.flags & flag::SimMode));
     rec_->setText(recorder_.isRecording() ? QStringLiteral("<span style='color:#ef5350'>● REC</span>") : QString());
