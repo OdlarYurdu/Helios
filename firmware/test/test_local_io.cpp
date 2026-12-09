@@ -2,10 +2,12 @@
 // the Snapshot, and ARM working once the inputs are filled.
 
 #include <cmath>
+#include <cstring>
 
 #include "fw_test.h"
 #include "helios/channels.h"
 #include "helios/io.h"
+#include "helios/limits.h"
 #include "helios/sequencer.h"
 #include "local_io.h"
 
@@ -137,6 +139,32 @@ TEST(local_inputs_let_arm_through) {
     Sequencer seq2;
     seq2.step(1, empty, true);
     CHECK(seq2.command(Command{Cmd::Arm, 0}, 1, empty) == AckResult::Interlock);
+}
+
+// The limits file sets the pulse and ADC calibrations (local_io.h,
+// localIoConfigFrom).
+TEST(local_io_calibration_from_the_limits_file) {
+    const char* text =
+        "format = 1\nversion = 1\n"
+        "pump.speed_pulses_per_rev = 2\n"
+        "flow.ft21_pulses_per_litre = 1000\n"
+        "tvc.fb1_v_minus10 = 3.0\ntvc.fb1_v_plus10 = 0.3\n";
+    Limits l;
+    CHECK(parseLimits(text, std::strlen(text), l).ok());
+    Io io(localIoConfigFrom(l));
+    // 26 krpm at 2 pulses/rev = 866.7 Hz -> 1154 µs.
+    io.hs[0] = PulseSample{1154, 100, 500};
+    // FT-21 at 1000 pulses/L: 0.52 L/s = 520 Hz -> 1923 µs.
+    io.hs[2] = PulseSample{1923, 100, 500};
+    // ZT-40-1 mirrored feedback: 3.0 V = -10 deg, so 1.65 V = 0 deg.
+    io.adc[4] = counts(1.65f);
+    io.fill(150);
+    CHECK_NEAR(io.snap.value[ch::ST12], 26.0f, 0.05f);
+    CHECK(io.snap.status[ch::FT21] == st(ChannelStatus::Ok));
+    CHECK_NEAR(io.snap.value[ch::FT21], 0.52f, 0.001f);
+    CHECK_NEAR(io.snap.value[ch::ZT40_1], 0.0f, 0.05f);
+    // Built-in: K factor 0 = not fitted.
+    CHECK(!localIoConfigFrom(builtInLimits()).hs[2].fitted);
 }
 
 }  // namespace

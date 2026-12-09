@@ -8,9 +8,7 @@ namespace {
 
 namespace qn = qindesign::network;
 
-const IPAddress kPcuIp(10, 10, 0, 10);
 const IPAddress kNetmask(255, 255, 255, 0);
-const IPAddress kGateway(10, 10, 0, 1);  // not used on the point-to-point fiber
 
 // Heartbeats (20 Hz) and commands: a few packets can queue between two
 // loop() passes. The default queue of 1 would drop all but the newest.
@@ -38,11 +36,16 @@ uint32_t pack(const IPAddress& a) {
 void linkBegin(Sequencer& seq, LogWriter* log) {
     static PcuRuntime rt(seq, g_sink, log);  // static, no heap
     g_rt = &rt;
-    if (!qn::Ethernet.begin(kPcuIp, kNetmask, kGateway)) {
+    // net.pcu_ip from the limits file (10.10.0.10 built in); /24 on the fiber.
+    const uint32_t ip = seq.limits().cfg.pcuIp;
+    const IPAddress pcuIp(static_cast<uint8_t>(ip >> 24), static_cast<uint8_t>((ip >> 16) & 0xFF),
+                          static_cast<uint8_t>((ip >> 8) & 0xFF), static_cast<uint8_t>(ip & 0xFF));
+    const IPAddress gateway(pcuIp[0], pcuIp[1], pcuIp[2], 1);  // not used on the point-to-point fiber
+    if (!qn::Ethernet.begin(pcuIp, kNetmask, gateway)) {
         Serial.println("ETH: begin failed (no PHY?): link DOWN, heartbeat watch will keep the PCU safe");
     }
     if (!g_udp.begin(kPcuPort)) Serial.println("ETH: cannot open UDP port");
-    Serial.printf("ETH: PCU 10.10.0.10 UDP %u\n", kPcuPort);
+    Serial.printf("ETH: PCU %u.%u.%u.%u UDP %u\n", pcuIp[0], pcuIp[1], pcuIp[2], pcuIp[3], kPcuPort);
 }
 
 void linkPoll(uint32_t nowMs, uint32_t nowUs) {

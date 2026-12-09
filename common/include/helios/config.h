@@ -1,4 +1,6 @@
-// HELIOS 1 — sequencer timings and set points.
+// HELIOS 1 — sequencer timings and set points, and the PCU hardware
+// settings (every value of the limits file outside the redlines and the
+// per-channel ranges and nominal bands).
 //
 // Values marked PLACEHOLDER are owed by another team (HEL1-ELEC-002 §6.7
 // and §9). These are the BUILT-IN values: the PCU reads the values it uses
@@ -88,6 +90,19 @@ struct SequencerConfig {
     float burnFlowLps[2] = {0.52f, 0.52f}; // flow in mainstage [L/s]
     float chillLoxLitres = 1.3f;           // LOX used by the chill-down (S3) before READY
     float startLitres = 0.7f;              // per tank, from FIRE to mainstage (count, start)
+
+    // PCU hardware settings. NOT used by the sequencer: the firmware drivers
+    // take them at boot (firmware/drivers/hw_config.h). PLACEHOLDERS until
+    // the parts are chosen and measured on the bench.
+    uint32_t pumpPolePairs = 1;            // motor pole pairs: VESC ERPM = rpm x pole pairs
+    float speedPulsesPerRev = 1.0f;        // ST-12 / ST-19 speed pickup pulses per revolution
+    uint32_t vescCanId[2] = {10, 11};      // VESC 1 (LOX, CAN1), VESC 2 (fuel, CAN2): set the same in VESC Tool
+    float ft21PulsesPerLitre = 0;          // FT-21 fuel flow meter K factor; 0 = not known: "not fitted"
+    uint32_t tvcCenterUs[2] = {1500, 1500};  // servo pulse at 0 deg
+    float tvcUsPerDeg[2] = {10.0f, 10.0f};   // pulse change per degree; negative = servo mirrored
+    float tvcFbVoltsAtMinus10[2] = {0.3f, 0.3f};  // ZT-40 feedback pot at -10 deg
+    float tvcFbVoltsAtPlus10[2] = {3.0f, 3.0f};   // ... and at +10 deg
+    uint32_t pcuIp = (10u << 24) | (10u << 16) | (0u << 8) | 10u;  // 10.10.0.10 on the fiber link
 };
 
 }  // namespace helios

@@ -6,7 +6,7 @@
 // (common/, tested on the PC); this file is only the socket.
 //
 // Fixed addresses, no DHCP (a DHCP wait must never block the PCU):
-//   PCU            10.10.0.10/24, UDP 5005
+//   PCU            10.10.0.10/24 (net.pcu_ip in the limits file), UDP 5005
 //   ground laptop  10.10.0.2 (any address in 10.10.0.x works: the PCU answers
 //                  the address of the last valid heartbeat), UDP 5006
 #pragma once

@@ -9,6 +9,7 @@
 #include "plant.h"
 #include "actuators.h"
 #include "fw_test.h"
+#include "helios/limits.h"
 #include "helios/redlines.h"
 #include "servo.h"
 #include "vesc_can.h"
@@ -484,6 +485,32 @@ TEST(actuators_servo_valve_option) {
     cmd.outputs = 0;
     a.update(2, cmd, s);
     CHECK(pwm.us[2] == 1000);                     // driven closed while powered
+}
+
+// The limits file sets the VESC ids, pole pairs, set point clamp and the
+// TVC servo calibration (actuators.h, actuatorConfigFrom).
+TEST(actuator_config_from_the_limits_file) {
+    const char* text =
+        "format = 1\nversion = 1\n"
+        "vesc.lox_can_id = 20\nvesc.fuel_can_id = 21\n"
+        "pump.pole_pairs = 7\npump.max_krpm = 27\npump.stopped_krpm = 1.5\n"
+        "tvc.center2_us = 1480\ntvc.us_per_deg2 = -12\n";
+    Limits l;
+    CHECK(parseLimits(text, std::strlen(text), l).ok());
+    const ActuatorConfig a = actuatorConfigFrom(l);
+    CHECK(a.vesc[0].controllerId == 20 && a.vesc[1].controllerId == 21);
+    CHECK(a.vesc[0].polePairs == 7 && a.vesc[1].polePairs == 7);
+    CHECK(a.vesc[0].maxKrpm == 27.0f && a.vesc[1].releaseBelowKrpm == 1.5f);
+    CHECK(a.tvc[1].centerUs == 1480 && a.tvc[1].usPerDeg == 12.0f && a.tvc[1].invert);
+    CHECK(a.tvc[0].centerUs == 1500 && !a.tvc[0].invert);
+    // Servo 2 mirrored: +5 deg -> 1480 - 60 us.
+    FakePwm pwm;
+    ServoDriver sv(pwm, 1, a.tvc[1]);
+    CHECK(sv.pulseFor(5.0f) == 1420);
+    // Built-in values: what the drivers had before the file had these keys.
+    const ActuatorConfig b = actuatorConfigFrom(builtInLimits());
+    CHECK(b.vesc[0].controllerId == 10 && b.vesc[1].controllerId == 11 && b.vesc[0].polePairs == 1);
+    CHECK(b.vesc[0].maxKrpm == 28.0f && b.tvc[0].usPerDeg == 10.0f);
 }
 
 }  // namespace

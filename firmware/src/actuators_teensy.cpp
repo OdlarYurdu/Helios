@@ -139,10 +139,6 @@ void actuatorsBegin() {
     g_io.begin();
     g_can1.begin();
     g_can2.begin();
-    static Actuators act(g_can1, g_can2, g_servos, g_io);
-    g_act = &act;
-    static LocalInputs local;
-    g_local = &local;
 
     analogReadResolution(12);
     analogReadAveraging(4);
@@ -150,6 +146,14 @@ void actuatorsBegin() {
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[0]), onPulse<0>, RISING);
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[1]), onPulse<1>, RISING);
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[2]), onPulse<2>, RISING);
+}
+
+void actuatorsConfigure(const Limits& limits) {
+    if (g_act) return;  // once: the limits are locked after boot
+    static Actuators act(g_can1, g_can2, g_servos, g_io, actuatorConfigFrom(limits));
+    static LocalInputs local(localIoConfigFrom(limits));
+    g_local = &local;
+    g_act = &act;
 }
 
 void actuatorsFill(Snapshot& snap, uint32_t nowMs) {

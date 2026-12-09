@@ -17,6 +17,21 @@ ActuatorCommand ActuatorCommand::from(const Sequencer& s) {
     return c;
 }
 
+ActuatorConfig actuatorConfigFrom(const Limits& l) {
+    ActuatorConfig a;
+    const SequencerConfig& s = l.cfg;
+    for (int i = 0; i < 2; ++i) {
+        a.vesc[i].controllerId = static_cast<uint8_t>(s.vescCanId[i]);
+        a.vesc[i].polePairs = static_cast<uint8_t>(s.pumpPolePairs);
+        a.vesc[i].maxKrpm = s.pumpMaxKrpm;
+        a.vesc[i].releaseBelowKrpm = s.pumpsStoppedKrpm;
+        a.tvc[i].centerUs = static_cast<uint16_t>(s.tvcCenterUs[i]);
+        a.tvc[i].usPerDeg = s.tvcUsPerDeg[i] < 0 ? -s.tvcUsPerDeg[i] : s.tvcUsPerDeg[i];
+        a.tvc[i].invert = s.tvcUsPerDeg[i] < 0;
+    }
+    return a;
+}
+
 Actuators::Actuators(CanBus& can1, CanBus& can2, PwmOut& pwm, OutputPort& port, const ActuatorConfig& cfg)
     : cfg_(cfg),
       vesc_{VescDriver(can1, cfg.vesc[0]), VescDriver(can2, cfg.vesc[1])},

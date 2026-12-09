@@ -27,6 +27,21 @@ LocalInputs::Slot LocalInputs::parseDaq(const char* d) {
     return s;
 }
 
+LocalIoConfig localIoConfigFrom(const Limits& l) {
+    LocalIoConfig c;
+    const SequencerConfig& s = l.cfg;
+    // krpm = Hz * 60 / pulses per rev / 1000
+    const float ppr = s.speedPulsesPerRev > 0 ? s.speedPulsesPerRev : 1.0f;
+    c.hs[0] = PulseCal{true, 0.06f / ppr, c.hs[0].timeoutMs};
+    c.hs[1] = PulseCal{true, 0.06f / ppr, c.hs[1].timeoutMs};
+    // FT-21: L/s = Hz / pulses per litre; 0 = K factor not known.
+    if (s.ft21PulsesPerLitre > 0) c.hs[2] = PulseCal{true, 1.0f / s.ft21PulsesPerLitre, c.hs[2].timeoutMs};
+    else c.hs[2] = PulseCal{};
+    for (int i = 0; i < 2; ++i)
+        c.adc[4 + i] = AnalogCal{true, s.tvcFbVoltsAtMinus10[i], -10.0f, s.tvcFbVoltsAtPlus10[i], 10.0f};
+    return c;
+}
+
 LocalInputs::LocalInputs(const LocalIoConfig& cfg) : cfg_(cfg) {
     for (uint8_t c = 0; c < kChannelCount; ++c) slot_[c] = parseDaq(kChannels[c].daq);
 }

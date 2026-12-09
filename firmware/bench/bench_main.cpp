@@ -44,11 +44,13 @@ Snapshot g_snap;
 BenchStatus g_status;
 uint32_t g_lastTickMs = 0;
 
+Limits g_limits;
+
 void readLimits() {
     static char text[kMaxLimitsFileBytes];
     size_t len = 0;
     const LimitsError read = sdReadLimitsFile(text, sizeof text, len);
-    Limits limits;
+    Limits& limits = g_limits;
     if (read != LimitsError::None) {
         limits = unusableLimits(read);
         g_status.limitsParse = LimitsResult{};
@@ -85,8 +87,14 @@ void setup() {
     sensorsBegin();
     sdMount();
     readLimits();
+    // Hardware settings of the file (or the built-in ones if it has an error).
+    sensorsConfigure(g_limits);
+    actuatorsConfigure(g_limits);
     // Ethernet only to see the cable/PHY; nothing listens.
-    qn::Ethernet.begin(IPAddress(10, 10, 0, 10), IPAddress(255, 255, 255, 0), IPAddress(10, 10, 0, 1));
+    const uint32_t ip = g_limits.cfg.pcuIp;
+    qn::Ethernet.begin(IPAddress(static_cast<uint8_t>(ip >> 24), static_cast<uint8_t>((ip >> 16) & 0xFF),
+                                 static_cast<uint8_t>((ip >> 8) & 0xFF), static_cast<uint8_t>(ip & 0xFF)),
+                       IPAddress(255, 255, 255, 0), IPAddress(10, 10, 0, 1));
     watchdogBegin();  // last: kicking starts with the first tick
     const uint32_t t0 = millis();
     while (!Serial && millis() - t0 < 3000) {

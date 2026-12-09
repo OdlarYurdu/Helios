@@ -16,6 +16,7 @@
 #include "can_bus.h"
 #include "servo_pwm.h"
 #include "helios/io.h"
+#include "helios/limits.h"
 #include "helios/sequencer.h"
 #include "servo.h"
 #include "vesc_can.h"
@@ -46,6 +47,10 @@ struct ActuatorConfig {
         vesc[1].controllerId = 11;  // VESC 2, fuel pump, CAN2
     }
 };
+
+// VESC ids, pole pairs, set point clamp and TVC servo calibration from the
+// limits file (pump.*, vesc.*, tvc.*).
+ActuatorConfig actuatorConfigFrom(const Limits& l);
 
 // Health bits: helios::act in helios/types.h (shared with the telemetry and
 // the console).

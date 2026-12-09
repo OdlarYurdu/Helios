@@ -30,8 +30,10 @@
 namespace helios {
 
 // 1: first version. 2: Sample has the actuator health (actHealth,
-// vescFault); new Limits record. The reader takes both.
-constexpr uint16_t kLogFormatVersion = 2;
+// vescFault); new Limits record. 3: Limits records are protocol v5 pages
+// (page kind, channel ranges and nominal bands, more keys). The reader takes
+// all three; format 2 Limits records are not decoded (other page layout).
+constexpr uint16_t kLogFormatVersion = 3;
 constexpr size_t kLogRecordHeader = 10;
 constexpr size_t kLogRecordCrc = 4;
 constexpr size_t kLogMaxPayload = 2048;

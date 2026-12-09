@@ -15,6 +15,7 @@
 
 #include <cstdint>
 
+#include "helios/limits.h"
 #include "helios/sequencer.h"
 #include "vesc_can.h"
 
@@ -64,6 +65,11 @@ struct PulseSample {
     uint32_t lastEdgeMs = 0;
     uint32_t edges = 0;
 };
+
+// The pulse and Teensy ADC calibrations from the limits file
+// (pump.speed_pulses_per_rev, flow.ft21_pulses_per_litre, tvc.fb*_v_*).
+// The pack temperatures A0..A3 stay "not fitted": no sensor chosen yet.
+LocalIoConfig localIoConfigFrom(const Limits& l);
 
 class LocalInputs {
 public:
