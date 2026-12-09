@@ -117,7 +117,7 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
             setTimeout_.start();
             return;
         }
-        if (!problem.isEmpty()) emit note(QStringLiteral("Burn time %1 s set against the warning: %2").arg(s).arg(problem));
+        if (!problem.isEmpty()) emit note(QStringLiteral("Burn time %1 s set against the warning: %2.").arg(s).arg(problem));
         resetSetStage();
         emit command(Cmd::SetStage, static_cast<quint32>(s));
     });
@@ -332,11 +332,11 @@ QString CommandPanel::burnProblem(int stageSeconds) const {
     if (!have_ || !limits_) return QString();
     const BurnFit f = burnTimeAvailable(*limits_, t_.state, t_.value, t_.status);
     if (!burnTooLong(f, static_cast<float>(stageSeconds))) return QString();
-    return QStringLiteral("propellant for about %1 s above the %2 low-level limit, so a %3 s burn will most likely "
-                          "end in an %2 abort")
+    return QStringLiteral("propellant for about %1 s above the %2 low-level limit: expect an %3 abort near T+%4 s")
         .arg(static_cast<double>(f.seconds), 0, 'f', 1)
         .arg(f.tank == 0 ? QStringLiteral("LT-06 (LOX)") : QStringLiteral("LT-09 (fuel)"))
-        .arg(stageSeconds);
+        .arg(f.tank == 0 ? QStringLiteral("LT-06") : QStringLiteral("LT-09"))
+        .arg(static_cast<int>(f.seconds));
 }
 
 void CommandPanel::resetSetStage() {

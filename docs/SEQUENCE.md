@@ -67,7 +67,7 @@ limit is active in stays fixed in the firmware.
 | VT-33 | above 150 g rms | MAINSTAGE | 20 ms | PLACEHOLDER — P2 |
 | ET-36-1, ET-36-2 | below 39.6 V | START, MAINSTAGE | 50 ms | set — EL |
 | IT-36-1, IT-36-2 | above 150 A | not SAFE | 50 ms | set — EL |
-| TT-37-1 … 4 | above 60 °C | not SAFE | 500 ms | set — EL |
+| TT-37-1 … 4 | above 60 °C (each can be switched off with `redline.TT-37-N.bypass = 1` while no sensor is fitted) | not SAFE | 500 ms | set — EL |
 | TT-38, TT-39 | above 80 °C | not SAFE | 500 ms | set — EL |
 
 If an abort sensor (and its partner, if it has one) has failed while its limit is

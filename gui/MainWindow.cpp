@@ -253,9 +253,9 @@ QString MainWindow::limitsText(const Telemetry& t) const {
     // A limit switched off by the file: always in sight while it is so.
     QString bypass;
     if (t.flags & flag::LimitBypass) {
-        const QString which = known_ ? LimitView::bypassText(*known_) : QStringLiteral("list not received yet");
-        bypass = QStringLiteral(" <span style='background:#e65100; color:white; font-weight:bold; border-radius:3px;'>"
-                                "&nbsp;BYPASS: %1&nbsp;</span>")
+        const QString which = known_ ? LimitView::bypassShort(*known_) : QStringLiteral("?");
+        bypass = QStringLiteral(" <span style='background:#e65100; color:white; font-weight:bold;'>"
+                                "&nbsp;BYPASS %1&nbsp;</span>")
                      .arg(which.toHtmlEscaped());
     }
     if (t.limitsSource == static_cast<uint8_t>(LimitsSource::BuiltIn)) {
@@ -424,7 +424,18 @@ void MainWindow::checkActuators(const Telemetry& t, bool first) {
     QStringList all;
     for (int b = 0; b < act::kBits; ++b)
         if (bits & (1u << b)) all << describe(static_cast<uint16_t>(1u << b));
-    const QString first1 = all.first() + (all.size() > 1 ? QStringLiteral(" (+%1)").arg(all.size() - 1) : QString());
+    // Short in the header, everything in the tooltip and the log.
+    QString first1;
+    for (int b = 0; b < act::kBits && first1.isEmpty(); ++b) {
+        const uint16_t m = static_cast<uint16_t>(1u << b);
+        if (!(bits & m)) continue;
+        if (m == act::Vesc1Fault || m == act::Vesc2Fault)
+            first1 = QStringLiteral("VESC %1: %2").arg(m == act::Vesc1Fault ? 1 : 2)
+                         .arg(QString::fromUtf8(vescFaultText(t.vescFault[m == act::Vesc1Fault ? 0 : 1])));
+        else
+            first1 = all.first();
+    }
+    if (all.size() > 1) first1 += QStringLiteral(" (+%1)").arg(all.size() - 1);
     act_->setText(QStringLiteral("<span style='color:#ffd54f'>⚠ %1</span>").arg(first1.toHtmlEscaped()));
     act_->setToolTip(QStringLiteral("Actuator health from the PCU (reports, no abort):\n") + all.join(QLatin1Char('\n')));
 }

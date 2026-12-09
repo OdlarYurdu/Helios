@@ -45,6 +45,8 @@ public:
     static QString limitText(const helios::Redline& r);
     // Tags of the sensors whose limit is switched off, e.g. "TT-37-1, TT-37-2".
     static QString bypassText(const helios::Limits& l);
+    // The same, short for the header: "TT-37-1,2,4".
+    static QString bypassShort(const helios::Limits& l);
 
 private:
     helios::Limits pcu_;

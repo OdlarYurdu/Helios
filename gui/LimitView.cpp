@@ -106,3 +106,14 @@ QString LimitView::bypassText(const Limits& l) {
     }
     return tags.join(QStringLiteral(", "));
 }
+
+QString LimitView::bypassShort(const Limits& l) {
+    const QStringList tags = bypassText(l).split(QStringLiteral(", "), Qt::SkipEmptyParts);
+    const QString pack = QStringLiteral("TT-37-");
+    QStringList nums;
+    for (const QString& t : tags) {
+        if (!t.startsWith(pack)) return tags.join(QLatin1Char(','));
+        nums << t.mid(pack.size());
+    }
+    return nums.isEmpty() ? QString() : pack + nums.join(QLatin1Char(','));
+}

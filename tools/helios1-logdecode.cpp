@@ -264,7 +264,7 @@ int main(int argc, char** argv) {
                 case LogType::Limits: {
                     LimitsPage lp;
                     if (!logDecodeLimits(r, lp) || !limitsPages.add(lp)) break;
-                    const Limits& l = limitsPages.limits();
+                    const Limits l = limitsPages.limits();  // a copy: reset() below clears it
                     const bool same = haveLimits && l.info.crc == lastLimits.crc && l.info.version == lastLimits.version &&
                                       l.info.source == lastLimits.source && l.info.error == lastLimits.error;
                     limitsPages.reset();  // the next periodic copy completes again

@@ -2,6 +2,39 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## v0.6.0 — 9 Dec — before the hot fire: TT-37 bypass, actuator health, limits on the console
+
+Protocol **v4** and SD log format **2**: flash the PCU and install the console
+from the same release (a mismatch is named in the event log).
+
+- **TT-37 "not fitted" bypass.** With no pack temperature sensor fitted, every
+  ARM aborted after 0.5 s. `redline.TT-37-N.bypass = 1` in the limits file now
+  switches off that one limit (only TT-37-1..4; any other tag is an error and
+  ARM is refused). Default `0`: the safe behaviour is unchanged. A bypassed
+  limit no longer holds back *Abort sensors OK*. It is shown everywhere:
+  orange **BYPASS** in the console header, an event at boot and at every ARM
+  (event log, SD log), the `LimitBypass` telemetry flag, the Limits records in
+  the SD log and `helios1-logdecode`.
+- **Actuator health in telemetry and the SD log.** VESC offline / fault code,
+  TVC servo off its command or without feedback, main valve switches against
+  the command, CAN frames dropped. The console shows them in amber and logs each
+  change; `helios1-logdecode` adds `act_health`, `vesc1_fault`, `vesc2_fault`
+  columns and an `actuators,health` row per change. Reports only, no abort.
+- **The PCU sends its limits to the console** (new Limits message, one page
+  every 200 ms). The limit lines, near-limit colours and the **Abort limits**
+  tab now show the PCU's own values for any file; `values unknown here` is gone.
+- **Burn time vs propellant.** Under *Test stage* the console shows how long a
+  burn the propellant above the LT-06 / LT-09 limits can feed. A burn time that
+  does not fit turns amber, **Set** needs a second click and the READY hint
+  repeats it. New limits keys `tank.lox_litres`, `tank.fuel_litres`,
+  `burn.lox_lps`, `burn.fuel_lps`, `burn.chill_lox_litres`, `burn.start_litres`
+  (console only, PLACEHOLDER).
+- Simulator faults **pack temps not fitted** and **VESC 1 fault**.
+- `helios1-logdecode` writes `_limits.csv` and prints `BYPASS: …`; it still
+  reads format 1 logs.
+- **MIT license** (`LICENSE`).
+- 17 new tests (140).
+
 ## v0.5.0 — 9 Dec — console: clearer errors
 
 - **Abort box** under the header: reason, sensor and its value against the limit
