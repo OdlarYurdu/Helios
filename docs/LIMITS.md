@@ -28,7 +28,7 @@ and the bench firmware shows it with `status`.
 # comment (anything after '#')
 format = 1              required, must be 1
 version = 7             required, 1 .. 65535: your revision number
-pump.lox_krpm = 46
+pump.lox_krpm = 26
 redline.PT-28.low = 18.2
 redline.PT-28.low.ms = 20
 redline.TT-37-1.bypass = 1   only TT-37-1..4: sensor not fitted, limit OFF
@@ -83,18 +83,18 @@ the propellant above the LT-06 / LT-09 low-level limits can feed, and warns
 a 10 s burn ends in an LT-06 abort about 8 s after T0. *Set* then needs a
 second click, and the READY hint repeats the warning. The numbers are
 PLACEHOLDERS from the simulator's tank model until S3 (tanks) and P3/P4 (flow
-at 46 krpm) confirm them; with bigger tanks, raise `tank.*_litres` and the
+at 26 krpm) confirm them; with bigger tanks, raise `tank.*_litres` and the
 warning goes away.
 
 ## Errors
 
 | Error | Example |
 |---|---|
-| unknown key | `pump.lox_rpm = 46` (typo), `redline.PT-01.high = 5` (no limit on PT-01) |
-| not a number | `pump.lox_krpm = 46,5` (use a point), `count.countdown_ms = 10000.5` (whole ms) |
-| value out of range | `pump.lox_krpm = 70` (allowed 5 .. 50), `redline.PT-28.low = 50` (sensor reads 0 .. 30) |
+| unknown key | `pump.lox_rpm = 26` (typo), `redline.PT-01.high = 5` (no limit on PT-01) |
+| not a number | `pump.lox_krpm = 26,5` (use a point), `count.countdown_ms = 10000.5` (whole ms) |
+| value out of range | `pump.lox_krpm = 70` (allowed 5 .. 60), `redline.PT-28.low = 50` (sensor reads 0 .. 40) |
 | key given twice | the same key on two lines |
-| line is not 'key = value' | `pump.lox_krpm 46` |
+| line is not 'key = value' | `pump.lox_krpm 26` |
 | no 'format = 1' / 'version = N' line | |
 | file or line too long | file over 16 kB, line over 160 characters |
 | values do not fit together | see below |
@@ -108,7 +108,7 @@ Checks across keys (each value in range, but together wrong):
 - pump ramp start before ramp end, first Pc check before the second (time and pressure)
 - chill-down temperature colder than the LOX-too-warm limit (TT-10)
 - NPSH needed for READY above the NPSH abort limit (PT-11)
-- each pump set point between its underspeed and overspeed limits (ST-12, ST-19)
+- each pump set point between its underspeed and overspeed limits (ST-12, ST-19), and at or below `pump.max_krpm`, which stays under the overspeed limit
 - "pumps stopped" speed below both pump set points
 - TVC hold angle ± tolerance inside the servo position sensor range (ZT-40-1, ZT-40-2)
 

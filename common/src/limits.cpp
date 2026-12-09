@@ -33,12 +33,16 @@ constexpr size_t kF = sizeof(float);
 
 // clang-format off
 const Key kKeys[] = {
-    // Max 50: the VESC driver clamps every set point at 50 krpm
-    // (firmware/drivers/vesc_can.h, VescConfig::maxKrpm).
-    {"Pumps (VESC set points)", "pump.lox_krpm", Kind::F32, OFF(pumpSetpointKrpm), 5, 50,
-     "LOX pump (PU1) mainstage speed [krpm]. 46 fixed by the pump team."},
-    {nullptr, "pump.fuel_krpm", Kind::F32, OFF(pumpSetpointKrpm) + kF, 5, 50,
-     "Fuel pump (PU2) mainstage speed [krpm]. PLACEHOLDER: pump being redesigned."},
+    // The set points must stay at or below pump.max_krpm (cross-check), the
+    // clamp the VESC driver applies to every set point it sends.
+    {"Pumps (VESC set points)", "pump.lox_krpm", Kind::F32, OFF(pumpSetpointKrpm), 5, 60,
+     "LOX pump (PU1) mainstage speed [krpm]. 26 from the pump team."},
+    {nullptr, "pump.fuel_krpm", Kind::F32, OFF(pumpSetpointKrpm) + kF, 5, 60,
+     "Fuel pump (PU2) mainstage speed [krpm]. 26 from the pump team."},
+    {nullptr, "pump.design_krpm", Kind::F32, OFF(pumpDesignKrpm), 5, 60,
+     "Speed the impellers are designed for [krpm]. Simulator pump model only."},
+    {nullptr, "pump.max_krpm", Kind::F32, OFF(pumpMaxKrpm), 5, 60,
+     "Highest set point sent to a VESC [krpm]. PLACEHOLDER."},
     {nullptr, "pump.stopped_krpm", Kind::F32, OFF(pumpsStoppedKrpm), 0.1f, 5,
      "Below this a pump counts as stopped [krpm]."},
 
@@ -265,6 +269,9 @@ const char* crossCheck(const Limits& l) {
         if (under && !(under->low < set)) return p ? "redline.ST-19.low < pump.fuel_krpm" : "redline.ST-12.low < pump.lox_krpm";
         if (over && !(set < over->high)) return p ? "pump.fuel_krpm < redline.ST-19.high" : "pump.lox_krpm < redline.ST-12.high";
         if (!(c.pumpsStoppedKrpm < set)) return "pump.stopped_krpm < pump set points";
+        if (!(set <= c.pumpMaxKrpm)) return p ? "pump.fuel_krpm <= pump.max_krpm" : "pump.lox_krpm <= pump.max_krpm";
+        if (over && !(c.pumpMaxKrpm < over->high))
+            return p ? "pump.max_krpm < redline.ST-19.high" : "pump.max_krpm < redline.ST-12.high";
     }
     // FIRE needs each servo within the tolerance of its hold angle, read on
     // ZT-40-1/2: the whole window must be inside what the sensor can read.

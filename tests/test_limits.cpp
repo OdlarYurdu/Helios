@@ -203,14 +203,21 @@ TEST(byte_order_mark_from_windows_notepad_is_accepted) {
     CHECK(l.info.crc != plain.info.crc);  // the CRC is over the file as it is on the card
     // Only at the very start: a BOM anywhere else is still an error.
     Limits bad;
-    CHECK(parse(builtInText(1) + bom + "pump.lox_krpm = 46\n", bad).error == LimitsError::UnknownKey);
+    CHECK(parse(builtInText(1) + bom + "pump.lox_krpm = 26\n", bad).error == LimitsError::UnknownKey);
 }
 
 TEST(values_the_hardware_cannot_follow_are_refused) {
     Limits l;
-    // The VESC driver clamps at 50 krpm: a file value above it would be ignored.
-    CHECK(parseWith("pump.lox_krpm = 52\n", l).error == LimitsError::OutOfRange);
-    CHECK(parseWith("pump.fuel_krpm = 50\n", l).ok());
+    // The VESC driver clamps every set point at pump.max_krpm (28): a set
+    // point above it would be cut without a word.
+    CHECK(parseWith("pump.lox_krpm = 61\n", l).error == LimitsError::OutOfRange);
+    LimitsResult over = parseWith("pump.lox_krpm = 29\n", l);
+    CHECK(over.error == LimitsError::CrossCheck && std::strcmp(over.key, "pump.lox_krpm <= pump.max_krpm") == 0);
+    CHECK(parseWith("pump.fuel_krpm = 28\n", l).ok());
+    // The clamp itself must stay under the overspeed limit (30).
+    over = parseWith("pump.max_krpm = 30\n", l);
+    CHECK(over.error == LimitsError::CrossCheck && std::strcmp(over.key, "pump.max_krpm < redline.ST-12.high") == 0);
+    CHECK(parseWith("pump.max_krpm = 33\nredline.ST-12.high = 35\nredline.ST-19.high = 35\n", l).ok());
     // The gimbal stops (and ZT-40) are at +-10 deg: FIRE could never be allowed.
     CHECK(parseWith("tvc.hold1_deg = 15\n", l).error == LimitsError::OutOfRange);
     const LimitsResult r = parseWith("tvc.hold2_deg = -9.8\n", l);  // -9.8 - 0.5 is below -10
@@ -237,7 +244,7 @@ TEST(every_redline_has_a_unique_key) {
 TEST(values_from_the_file_are_used) {
     Limits l;
     const LimitsResult r = parseWith(
-        "  pump.fuel_krpm = 44   # new fuel pump\r\n"
+        "  pump.fuel_krpm = 24   # new fuel pump\r\n"
         "count.countdown_ms=15000\n"
         "\n"
         "# whole-line comment\n"
@@ -246,7 +253,7 @@ TEST(values_from_the_file_are_used) {
         "tvc.hold2_deg = -3.5\n",
         l);
     CHECK(r.ok());
-    CHECK(l.cfg.pumpSetpointKrpm[0] == 46.0f && l.cfg.pumpSetpointKrpm[1] == 44.0f);
+    CHECK(l.cfg.pumpSetpointKrpm[0] == 26.0f && l.cfg.pumpSetpointKrpm[1] == 24.0f);
     CHECK(l.cfg.countdownMs == 15000);
     CHECK(l.cfg.tvcHoldDeg[1] == -3.5f);
     bool found = false;
@@ -273,8 +280,8 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\n", LimitsError::MissingVersion, 0},
         {"format = 2\nversion = 3\n", LimitsError::OutOfRange, 1},
         {"format = 1\nversion = 0\n", LimitsError::OutOfRange, 2},
-        {"format = 1\nversion = 3\npump.lox_rpm = 46\n", LimitsError::UnknownKey, 3},
-        {"format = 1\nversion = 3\npump.lox_krpm = 46,5\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\npump.lox_rpm = 26\n", LimitsError::UnknownKey, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm = 26,5\n", LimitsError::BadNumber, 3},
         {"format = 1\nversion = 3\npump.lox_krpm = fast\n", LimitsError::BadNumber, 3},
         {"format = 1\nversion = 3\ncount.countdown_ms = 10000.5\n", LimitsError::BadNumber, 3},
         {"format = 1\nversion = 3\npump.lox_krpm = 70\n", LimitsError::OutOfRange, 3},
@@ -283,11 +290,11 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\nversion = 3\nredline.PT-28.middle = 5\n", LimitsError::UnknownKey, 3},
         {"format = 1\nversion = 3\nredline.PT-01.high = 5\n", LimitsError::UnknownKey, 3},  // no redline on PT-01
         {"format = 1\nversion = 3\nredline.PT-29.low = 18\n", LimitsError::UnknownKey, 3},  // pair partner: use PT-28
-        {"format = 1\nversion = 3\npump.lox_krpm = 46\npump.lox_krpm = 46\n", LimitsError::Duplicate, 4},
+        {"format = 1\nversion = 3\npump.lox_krpm = 26\npump.lox_krpm = 26\n", LimitsError::Duplicate, 4},
         {"format = 1\nversion = 3\nversion = 4\n", LimitsError::Duplicate, 3},
-        {"format = 1\nversion = 3\npump.lox_krpm 46\n", LimitsError::BadLine, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm 26\n", LimitsError::BadLine, 3},
         {"format = 1\nversion = 3\npump.lox_krpm =\n", LimitsError::BadLine, 3},
-        {"format = 1\nversion = 3\npump.lox_krpm = 37\n", LimitsError::CrossCheck, 0},  // below underspeed 38
+        {"format = 1\nversion = 3\npump.lox_krpm = 21\n", LimitsError::CrossCheck, 0},  // below underspeed 22
         {"format = 1\nversion = 3\ntank.band_high_bar = 5.5\n", LimitsError::CrossCheck, 0},  // above MEOP 5
         {"format = 1\nversion = 3\nignition.spark_at_ms = -400\n", LimitsError::CrossCheck, 0},
         // Only TT-37-1..4 may be bypassed, only with 0 or 1, once.
@@ -365,17 +372,17 @@ TEST(limits_locked_once_armed) {
     CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
     s.run(5);
     Limits other;
-    CHECK(parseWith("pump.lox_krpm = 44\n", other).ok());
+    CHECK(parseWith("pump.lox_krpm = 24\n", other).ok());
     CHECK(!s.seq.setLimits(other));
-    CHECK(s.seq.config().pumpSetpointKrpm[0] == 46.0f);
+    CHECK(s.seq.config().pumpSetpointKrpm[0] == 26.0f);
     CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
     CHECK(s.seq.setLimits(other));
-    CHECK(s.seq.config().pumpSetpointKrpm[0] == 44.0f);
+    CHECK(s.seq.config().pumpSetpointKrpm[0] == 24.0f);
 }
 
 TEST(file_pump_speed_reaches_the_pumps) {
     Limits l;
-    CHECK(parseWith("pump.fuel_krpm = 44\n", l).ok());
+    CHECK(parseWith("pump.fuel_krpm = 24\n", l).ok());
     Stand s(l);
     s.plant.setTankLitres(9.0f);
     CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
@@ -383,7 +390,7 @@ TEST(file_pump_speed_reaches_the_pumps) {
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(s.runUntil(State::Mainstage, 20000));
     s.run(500);
-    CHECK(s.seq.pumpCommandKrpm(0) == 46.0f && s.seq.pumpCommandKrpm(1) == 44.0f);
+    CHECK(s.seq.pumpCommandKrpm(0) == 26.0f && s.seq.pumpCommandKrpm(1) == 24.0f);
 }
 
 TEST(file_redline_takes_effect) {

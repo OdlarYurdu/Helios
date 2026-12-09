@@ -575,7 +575,7 @@ TEST(dma_reads_f_at_32ksps_and_s_at_2ksps) {
     CHECK(r.sched.dropped() == 0);
     for (int i = 0; i < kAdcCount; ++i) CHECK(r.fe.adcBadFrames(i) == 0);
     CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
-    CHECK_NEAR(r.snap.value[ch::PT28], 15.0f, 0.01f);  // 0..30 bar(a) at 12 mA
+    CHECK_NEAR(r.snap.value[ch::PT28], 20.0f, 0.01f);  // 0..40 bar(a) at 12 mA
     CHECK_NEAR(r.snap.value[ch::PT04_1], 5.0f, 0.01f);
 }
 

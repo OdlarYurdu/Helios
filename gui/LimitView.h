@@ -41,7 +41,7 @@ public:
     // this channel, active in `state`, that `value` is outside of, or the
     // first one active in `state` if none. nullptr if the channel has none.
     static const helios::Redline* redlineFor(const helios::Limits& l, int channel, helios::State state, float value);
-    // "below 18.2 bar(a)", "above 26 bar(a)", "below 38 or above 62 krpm".
+    // "below 18.2 bar(a)", "above 26 bar(a)", "below 22 or above 30 krpm".
     static QString limitText(const helios::Redline& r);
     // Tags of the sensors whose limit is switched off, e.g. "TT-37-1, TT-37-2".
     static QString bypassText(const helios::Limits& l);

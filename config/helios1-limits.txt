@@ -8,10 +8,14 @@ format = 1
 version = 1
 
 # --- Pumps (VESC set points) ---
-# LOX pump (PU1) mainstage speed [krpm]. 46 fixed by the pump team. Allowed 5 .. 50.
-pump.lox_krpm = 46
-# Fuel pump (PU2) mainstage speed [krpm]. PLACEHOLDER: pump being redesigned. Allowed 5 .. 50.
-pump.fuel_krpm = 46
+# LOX pump (PU1) mainstage speed [krpm]. 26 from the pump team. Allowed 5 .. 60.
+pump.lox_krpm = 26
+# Fuel pump (PU2) mainstage speed [krpm]. 26 from the pump team. Allowed 5 .. 60.
+pump.fuel_krpm = 26
+# Speed the impellers are designed for [krpm]. Simulator pump model only. Allowed 5 .. 60.
+pump.design_krpm = 26
+# Highest set point sent to a VESC [krpm]. PLACEHOLDER. Allowed 5 .. 60.
+pump.max_krpm = 28
 # Below this a pump counts as stopped [krpm]. Allowed 0.1 .. 5.
 pump.stopped_krpm = 1
 
@@ -149,20 +153,20 @@ redline.LT-06.low.ms = 100
 redline.LT-09.low = 5
 redline.LT-09.low.ms = 100
 
-# ST-12: EL (overspeed), set. Sensor range 0 .. 70 krpm.
-redline.ST-12.high = 62
+# ST-12: P4 (LOX pump overspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+redline.ST-12.high = 30
 redline.ST-12.high.ms = 10
 
-# ST-19: EL (overspeed), set. Sensor range 0 .. 70 krpm.
-redline.ST-19.high = 62
+# ST-19: P3 (fuel pump overspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+redline.ST-19.high = 30
 redline.ST-19.high.ms = 10
 
-# ST-12: P3/P4 (underspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
-redline.ST-12.low = 38
+# ST-12: P4 (LOX pump underspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+redline.ST-12.low = 22
 redline.ST-12.low.ms = 100
 
-# ST-19: P3/P4 (underspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
-redline.ST-19.low = 38
+# ST-19: P3 (fuel pump underspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+redline.ST-19.low = 22
 redline.ST-19.low.ms = 100
 
 # VT-12: P4 (pump vibration), PLACEHOLDER. Sensor range 0 .. 100 g rms.
@@ -173,11 +177,11 @@ redline.VT-12.high.ms = 100
 redline.VT-19.high = 40
 redline.VT-19.high.ms = 100
 
-# PT-28 / PT-29: P1/P2 (Pc floor), set. Sensor range 0 .. 30 bar(a).
+# PT-28 / PT-29: P1/P2 (Pc floor), set. Sensor range 0 .. 40 bar(a).
 redline.PT-28.low = 18.2
 redline.PT-28.low.ms = 20
 
-# PT-28 / PT-29: P1/P2 (Pc maximum), PLACEHOLDER. Sensor range 0 .. 30 bar(a).
+# PT-28 / PT-29: P1/P2 (Pc maximum), PLACEHOLDER. Sensor range 0 .. 40 bar(a).
 redline.PT-28.high = 26
 redline.PT-28.high.ms = 10
 

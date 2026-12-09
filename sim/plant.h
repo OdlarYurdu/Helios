@@ -3,7 +3,8 @@
 // sequence runs like the real one (pressures, chill-down, start, burn).
 //
 // Numbers come from HEL1-ELEC-002 §1–§4: Pc 20 bar, 0.52 L/s per side,
-// 46 krpm (pump team), 12S packs, pump rise 23.5 / 28.5 bar.
+// 26 krpm pumps (pump team, Dec 2026), 12S packs, pump rise 23.5 / 28.5 bar
+// at the design speed.
 #pragma once
 
 #include <cstdint>
@@ -48,6 +49,11 @@ public:
     // contactor is open, plus the TvcServoStuck and Vesc1Fault faults.
     void actuatorHealth(uint16_t& bits, uint8_t vescFault[2]) const;
 
+    // Speed the pump impellers are designed for (limits file:
+    // pump.design_krpm). Rise and flow scale from it.
+    void setPumpDesignKrpm(float krpm) { if (krpm > 0) designKrpm_ = krpm; }
+    float pumpDesignKrpm() const { return designKrpm_; }
+
 private:
     float noise(float sd);
     // Pump head rise as a fraction of the design rise (SimFault::PumpRiseLow).
@@ -70,6 +76,7 @@ private:
     float tankLitres_ = 6.6f;
     float loxInletC_ = 15.0f, loxInjC_ = 15.0f;
     float rpm_[2] = {0, 0};                    // krpm
+    float designKrpm_ = SequencerConfig{}.pumpDesignKrpm;
     float overspeed_ = 0;                      // krpm above rpm_[0] (fault)
     float qLox_ = 0, qFuel_ = 0;               // L/s
     float pc_ = 1.013f, pc2_ = 1.013f;         // bar(a)

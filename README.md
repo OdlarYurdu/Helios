@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/OdlarYurdu/Helios?label=release)](https://github.com/OdlarYurdu/Helios/releases/latest)
 
 Software for the HELIOS 1 engine test stand (LOX / 90 % ethanol, electric pumps at
-**46 krpm**).
+**26 krpm**).
 
 **Status (Dec 2026):** there is no hardware yet. The operator console, the link,
 the test sequence and the Teensy 4.1 firmware drivers are written and tested on a
@@ -14,7 +14,7 @@ against fake chips. **The firmware has not run on a real Teensy yet.**
 The newest version is always on [Releases → latest](https://github.com/OdlarYurdu/Helios/releases/latest)
 (the *release* badge above updates by itself). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
-![Ground station during a 10 s simulated burn at 46 krpm](docs/screenshot-mainstage.png)
+![Ground station during a 10 s simulated burn](docs/screenshot-mainstage.png)
 
 ## What is in this repository
 
@@ -124,7 +124,7 @@ with an older PCU.)
    becomes **READY / HOLD**.
 4. Check the **Go / no-go** list. All lamps green → **FIRE** is enabled.
 5. **FIRE** starts the T-10 s count. Ignition at T-1.5 s, fuel main at T0, LOX main at
-   T+0.1 s, pumps ramp to 46 krpm, burn, controlled shutdown (LOX first), purge.
+   T+0.1 s, pumps ramp to 26 krpm, burn, controlled shutdown (LOX first), purge.
 6. When the pumps stop, **SAFE** returns the stand to SAFE. The simulator then refills
    its tanks, so the next run starts full.
 
@@ -192,9 +192,9 @@ way to stop the stand.
 | # | Item | Owner |
 |---|---|---|
 | 1 | Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, tank level, vibration, wall temperatures …). See the **Abort limits** tab, [`common/src/redlines.cpp`](common/src/redlines.cpp) and [docs/SEQUENCE.md](docs/SEQUENCE.md). | P1–P4, S3 |
-| 2 | Pump speeds: LOX pump 46 krpm is fixed; the fuel pump is being redesigned and also runs at 46 krpm until its team answers (each pump has its own set point in the limits file: `pump.lox_krpm`, `pump.fuel_krpm`). Speed limits: underspeed 38 krpm, overspeed still 62 krpm (+35 %). | Pump team, fuel pump team |
+| 2 | Pump speeds: **26 krpm for both pumps** (was 46; set points `pump.lox_krpm`, `pump.fuel_krpm` in the limits file). Speed limits are **PLACEHOLDER**: overspeed 30 krpm (26 × 1.15), underspeed in MAINSTAGE 22 krpm (26 × 0.85), VESC set point clamp 28 krpm (`pump.max_krpm`). | Pump team |
 | 3 | **A 10 s burn does not fit in the 6.6 L tanks.** In the simulator the LOX level limit (5 %) stops it about 8.5 s after T0 (7.5 s of mainstage). The console now warns before **Set** and in READY, but the tank still needs to be bigger, the chill-down shorter, or the burn shorter. The console's estimate uses placeholder tank volumes and flows (`tank.*`, `burn.*` in the limits file). | S3, P3/P4 |
-| 4 | **Pump curve at 46 krpm**: with a 55 krpm impeller the rise drops by 30 % and the simulator shows Pc near 16 bar(a), **under the 18.2 bar floor: every burn would abort**. Needs the real curve (or an impeller sized for 46 krpm). | Pump team |
+| 4 | **Pump team to confirm the outlet pressures at 26 krpm** (LOX ~27 bar, fuel ~32 bar, so Pc reaches 20 bar). The simulator assumes impellers redesigned for 26 krpm (`pump.design_krpm`); if the pumps miss their curve by 30 %, Pc settles near 16 bar(a), **under the 18.2 bar floor: every burn aborts** (simulator fault "Pumps: 30 % less rise"). | Pump team |
 | 5 | **Pin map**: [`firmware/src/pins.h`](firmware/src/pins.h) does not match the pin map in ELEC-002 §6.3 (different SPI split, CAN, I/O boards, and pins 5/6 are DRDY lines instead of WDT_KICK/DO_EN). The watchdog kick is written and tested but sits on placeholder pin 54 until the schematic decides. | EL |
 | 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor) and the TVC hold angle are placeholders. | EL, TVC |
 | 7 | **ADS131M08** is out of stock at DigiKey until June 2027: order early or choose an alternative. | EL |
@@ -225,7 +225,8 @@ vibration channels. The console's channel table shows the chip and bus of every 
 - HEL1-ELEC-002 Rev A (11 Nov 2026) — channels, ranges, DAQ map, outputs, inputs, safety chain, abort table
 - HEL1-ELEC-001 Rev A (5 Nov 2026) — sequencer states, firmware structure, safety layers
 - "Electronics: sensors and communication" (15 Nov 2026) — two-sensor averaging rule
-- Pump team (Dec 2026) — 46 krpm LOX pump set point (fuel pump: placeholder)
+- Pump team (Dec 2026) — 26 krpm set point for both pumps, impellers redesigned for it
+- Team decision (Dec 2026) — PT-28 range 0 .. 40 bar(a), like PT-29
 
 ## Next steps
 

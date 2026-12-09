@@ -14,11 +14,18 @@ namespace helios {
 struct SequencerConfig {
     // Pumps
     // Mainstage speed of each pump, [0] = LOX (PU1), [1] = fuel (PU2).
-    // LOX: 46 krpm, fixed by the pump team (Dec 2026); ELEC-002 §2.2 said
-    // ≤ 55 krpm. Fuel: the pump is being redesigned, 46 krpm is a PLACEHOLDER
-    // until its team answers. Head rise and rpm limits at 46 krpm are still
-    // owed by the pump team: see redlines.cpp.
-    float pumpSetpointKrpm[2] = {46.0f, 46.0f};
+    // 26 krpm for both (pump team, Dec 2026; was 46, and 55 in ELEC-002 §2.2).
+    // The impellers are redesigned for 26 krpm, so the pressure targets stay:
+    // LOX pump out ~27 bar, fuel pump out ~32 bar, Pc 20 bar. The pump team
+    // still has to confirm the outlet pressures and the speed limits at
+    // 26 krpm: see redlines.cpp (ST-12 / ST-19).
+    float pumpSetpointKrpm[2] = {26.0f, 26.0f};
+    // Speed the impellers are designed for. The simulator's pump model uses
+    // it: pump rise = design rise x (n / design)^2 (affinity law).
+    float pumpDesignKrpm = 26.0f;
+    // Highest set point the PCU ever sends to a VESC (the driver clamps).
+    // Above the set point, below the overspeed limit. PLACEHOLDER.
+    float pumpMaxKrpm = 28.0f;
     float pumpsStoppedKrpm = 1.0f;
 
     // Link
@@ -76,7 +83,7 @@ struct SequencerConfig {
     // when the burn time set does not fit the propellant left above the
     // LT-06 / LT-09 low-level limits (which would end the burn with an abort).
     // PLACEHOLDER: from the simulator's tank model until S3 (tanks) and
-    // P3/P4 (flow at 46 krpm) send numbers.
+    // P3/P4 (flow at 26 krpm) send numbers.
     float tankLitres[2] = {6.6f, 6.6f};    // [0] LOX, [1] fuel: volume at 100 % level
     float burnFlowLps[2] = {0.52f, 0.52f}; // flow in mainstage [L/s]
     float chillLoxLitres = 1.3f;           // LOX used by the chill-down (S3) before READY

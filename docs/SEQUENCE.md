@@ -20,7 +20,7 @@ check abort limits → step the state machine → write outputs.
 | S5 | TERMINAL COUNT | + V13 fuel tank outlet, siren | T−1.5 s → S6 | any check goes red → SAFING; **HOLD** → S4 |
 | S6 | IGNITION | spark E1 on, chill valve closes | T0 → S7 | IT-35 below 1 A at T−0.5 s → SAFING (mains never open) |
 | S7 | START | T0 fuel main V15; T+0.1 s LOX main V10; pumps ramp T+0.1 → T+0.8 s; spark off T+0.5 s | Pc ≥ 16 bar at T+1.0 s → S8 | Pc ≤ 2 bar at T+0.3 s, or < 16 bar at T+1.0 s → HOT ABORT |
-| S8 | MAINSTAGE | mains open, pumps 46 krpm, all limits active | burn time reached → S9 | any limit → HOT ABORT |
+| S8 | MAINSTAGE | mains open, pumps 26 krpm, all limits active | burn time reached → S9 | any limit → HOT ABORT |
 | S9 | SHUTDOWN | pumps → 0 in 0.4 s; LOX main closes at once, fuel main 0.2 s later | both pumps < 1 krpm → S10 | 3 s → S10 anyway |
 | S10 | PURGE | vents still closed | 5 s → S11 | — |
 | S11 | SAFING | every valve off (mains closed, vents open, He closed); contactors open once pumps stop | operator **SAFE** | — |
@@ -57,8 +57,8 @@ limit is active in stays fixed in the firmware.
 | PT-18 | below 2.5 bar(a) | MAINSTAGE | 50 ms | PLACEHOLDER — P3 (NPSH) |
 | TT-10 | above −165 °C | MAINSTAGE | 100 ms | PLACEHOLDER — P4 |
 | LT-06, LT-09 | below 5 % | START, MAINSTAGE | 100 ms | PLACEHOLDER — S3 (new, not in ELEC-002) |
-| ST-12, ST-19 | above 62 krpm | always | 10 ms | set — EL |
-| ST-12, ST-19 | below 38 krpm | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 (was 45, scaled with the set point 55 → 46 krpm) |
+| ST-12, ST-19 | above 30 krpm | always | 10 ms | PLACEHOLDER — P3/P4 (26 krpm × 1.15) |
+| ST-12, ST-19 | below 22 krpm | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 (26 krpm × 0.85) |
 | VT-12, VT-19 | above 40 g rms | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 |
 | PT-28 / PT-29 | below 18.2 bar(a) | MAINSTAGE | 20 ms | set — P1/P2 floor |
 | PT-28 / PT-29 | above 26 bar(a) | MAINSTAGE | 10 ms | PLACEHOLDER — P1/P2 |
@@ -91,8 +91,8 @@ These are choices made in the code where the documents do not say:
 2. **Igniter confirmation** = spark-unit current IT-35 ≥ 1 A. The Deputy CE owes the real method (current or ion probe).
 3. **PURGE** has no valve: the ELEC-002 output list has no purge valve. The 5 s state is kept so the sequence is complete; OUT15 is the spare for it.
 4. **Chill-down** must hold for 3 s (like the 5 s tank-pressure hold) so the state does not chatter at the limit.
-5. **Pump set point** 46 krpm for both pumps. LOX pump: fixed by the pump team (Dec 2026; ELEC-002 §2.2 said ≤ 55 krpm). Fuel pump: being redesigned, 46 krpm is a placeholder until its team answers. Head rise at 46 krpm and the over- and underspeed limits are still owed by the pump team.
+5. **Pump set point** 26 krpm for both pumps (pump team, Dec 2026; was 46 krpm, and ELEC-002 §2.2 said ≤ 55 krpm). The impellers are redesigned for 26 krpm so the pressure targets stay (LOX out ~27 bar, fuel out ~32 bar, Pc 20 bar). The over- and underspeed limits (30 / 22 krpm) are placeholders until the pump team confirms them. The pump ramp (T+0.1 s to T+0.8 s) and the Pc checks (T+0.3 s, T+1.0 s) are unchanged: the ramp reaches 26 krpm in the same 0.7 s and the simulator passes both checks.
 6. **Start checks** (Pc > 2 bar at T+0.3 s, ≥ 16 bar at T+1.0 s) are from ELEC-001 and are compared with the chamber pressure channels as read (bar(a)).
 7. **TVC servos** hold a fixed angle (5° each, to confirm) from ARMED until SAFE. FIRE needs both feedback channels ZT-40-1/2 within ±0.5° of the hold angle (go/no-go "TVC servos at hold angle"); a servo that leaves the window during the count aborts like any other failed check. Servo power is assumed to come from 24V_ARM. There is no abort limit on servo position during the burn yet: that would be a new limit and needs team sign-off.
 8. **Propellant for a 10 s burn**: the tanks hold 6.6 L (ELEC-002, LT-06/LT-09 range). In the simulator chill-down and the count use about a third of the LOX, so a 10 s burn does not fit: the new low-level limit (LT-06/LT-09 below 5 %, PLACEHOLDER) stops it after about 7.5 s of mainstage, with a controlled shutdown. Before that limit the simulator burned on with an empty tank. For the limit, LT-06 and LT-09 are now abort channels (ELEC-002 lists them as monitor only), so a broken level sensor also blocks FIRE. S3 owes the real tank volume and the limit.
-9. **Pump head rise at 46 krpm** (from the 8 Dec team report): if the pumps keep an impeller sized for 55 krpm, the rise drops to (46/55)² = 70 %. The simulator fault "Pumps: 30 % less rise" shows the result: Pc settles near 16 bar(a), under the 18.2 bar floor, and every burn aborts. The pump team owes the real curve.
+9. **Pump head rise at 26 krpm**: the simulator scales the pump rise with (n / 26 krpm)² and the flow with n / 26 krpm (`pump.design_krpm`). If the real pumps miss their curve by 30 %, the simulator fault "Pumps: 30 % less rise" shows the result: Pc settles near 16 bar(a), under the 18.2 bar floor, and every burn aborts. The pump team owes the real curve at 26 krpm.

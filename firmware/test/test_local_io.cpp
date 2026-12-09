@@ -80,10 +80,10 @@ TEST(local_pulse_speed) {
     io.fill(0);
     CHECK(io.snap.status[ch::ST12] == st(ChannelStatus::Ok));  // stopped pump reads 0
     CHECK(io.snap.value[ch::ST12] == 0.0f);
-    // 46 krpm at 1 pulse/rev = 766.7 Hz -> 1304 µs period.
-    io.hs[0] = PulseSample{1304, 100, 500};
+    // 26 krpm at 1 pulse/rev = 433.3 Hz -> 2308 µs period.
+    io.hs[0] = PulseSample{2308, 100, 500};
     io.fill(150);
-    CHECK_NEAR(io.snap.value[ch::ST12], 46.0f, 0.05f);
+    CHECK_NEAR(io.snap.value[ch::ST12], 26.0f, 0.05f);
     // No edge for more than 200 ms: stopped.
     io.fill(301);
     CHECK(io.snap.value[ch::ST12] == 0.0f);

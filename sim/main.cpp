@@ -73,6 +73,7 @@ public:
     SimPcu(quint16 listenPort, quint16 groundPort, const QString& logPath, float tankLitres, const Limits& limits)
         : groundPort_(groundPort), limits_(limits), seq_(limits), ring_(256 * kLogSector, 0),
           log_(ring_.data(), ring_.size()), rt_(seq_, *this, logPath.isEmpty() ? nullptr : &log_, simConfig()) {
+        plant_.setPumpDesignKrpm(limits.cfg.pumpDesignKrpm);
         rt_.setObserver(this);
         rt_.setSdOk(true);
         plant_.setTankLitres(tankLitres);

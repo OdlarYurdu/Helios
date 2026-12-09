@@ -224,7 +224,7 @@ TEST(log_round_trip_every_record_type) {
     t.inputs = 0x03FF;
     t.flags = flag::LinkAlive;
     t.checks = check::kAllForFire;
-    t.pumpCmdKrpm[0] = 46.0f;
+    t.pumpCmdKrpm[0] = 26.0f;
     t.pumpCmdKrpm[1] = 45.5f;
     t.tvcCmdDeg[0] = 5.0f;
     t.tvcCmdDeg[1] = -5.0f;
