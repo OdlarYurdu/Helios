@@ -14,53 +14,87 @@ constexpr float kLoopShortMa = 21.0f;
 
 }  // namespace
 
-// PLACEHOLDER scaling until the sensor models are chosen (HEL1-ELEC-002 §5.2):
-//   pressure, level, flow, thrust  4–20 mA transmitter, span = display range,
-//                                  47 Ω 0.1 % shunt (20 mA -> 0.94 V)
-//   battery voltage                divider, 1 V at the top of the display range
-//   battery / igniter current      Hall sensor, 1 V at the top of the range
-//   vibration                      IEPE conditioner, 0.8 V peak-equivalent
-//                                  at the top of the display range (RMS)
+// Scaling by the channel's Signal (sensor list Rev B), with the conditioning
+// values from SequencerConfig (limits file adc.*, hall.*, batt.*, ntc.*).
+// All PLACEHOLDER until the boards are drawn:
+//   Loop4to20mA   56 Ω shunt (20 mA -> 1.12 V), span = range.TAG
+//   Ratiometric   0.5..4.5 V sensor, divider 0.25 to the ADC, span = range.TAG
+//   HallHass400   IT-36 LEM HASS 400-S: 2.5 V at 0 A, 1.5625 mV/A, divider 0.36
+//   HallAcs724    IT-35 ACS724 0-20 A: 0.5 V at 0 A, 200 mV/A, divider 0.25
+//   Divider       ET-36 battery voltage, 1/50
+//   Ntc           TT-37/38/39 10k B3950 NTC, 10k pull-up to 2.5 V, divider 0.45
+//   Iepe / Accel  vibration RMS (D., stage 2)
+//   LoadCell      ADS1220 (L., stage 2): NotFitted
 namespace {
-AnalogCal calFor(uint8_t channel, float min, float max) {
+AnalogCal calFor(uint8_t channel, float min, float max, const SequencerConfig& k) {
     AnalogCal c;
     if (channel >= kChannelCount) return c;
-    const ChannelInfo& info = kChannels[channel];
-    switch (info.unit) {
-        case Unit::Bar:
-        case Unit::BarA:
-        case Unit::Percent:
-        case Unit::Lps:
-        case Unit::KN:
+    switch (kChannels[channel].signal) {
+        case Signal::Loop4to20mA:
             c.kind = Conditioning::Loop4to20mA;
-            c.shuntOhms = 47.0f;
+            c.shuntOhms = k.loopShuntOhms;
             c.lo = min;
             c.hi = max;
             break;
-        case Unit::GRms:
+        case Signal::Ratiometric:
+            c.kind = Conditioning::Ratiometric;
+            c.divider = k.ratioDivider;
+            c.lo = min;
+            c.hi = max;
+            break;
+        case Signal::HallHass400:
+            c.kind = Conditioning::HallOffset;
+            c.zeroV = k.hass400ZeroV;
+            c.vPerUnit = k.hass400VPerA;
+            c.divider = k.hass400Divider;
+            break;
+        case Signal::HallAcs724:
+            c.kind = Conditioning::HallOffset;
+            c.zeroV = k.acs724ZeroV;
+            c.vPerUnit = k.acs724VPerA;
+            c.divider = k.acs724Divider;
+            break;
+        case Signal::Divider:
+            c.kind = Conditioning::Divider;
+            c.divider = k.batteryDivider;
+            break;
+        case Signal::Ntc:
+            c.kind = Conditioning::Ntc;
+            c.r25 = k.ntcR25Ohms;
+            c.beta = k.ntcBeta;
+            c.pullupOhms = k.ntcPullupOhms;
+            c.exciteV = k.ntcExciteV;
+            c.divider = k.ntcDivider;
+            break;
+        case Signal::Iepe:
+        case Signal::Accel:
             c.kind = Conditioning::AccelRms;
             c.scale = max / 0.8f;
             break;
-        case Unit::V:
-        case Unit::A:
         default:
-            c.kind = Conditioning::Linear;
-            c.scale = max / 1.0f;
-            c.offset = 0;
-            break;
+            break;  // NotFitted
     }
     return c;
 }
+
+// Sensor-side health limits.
+constexpr float kRatioBrokenV = 0.25f;
+constexpr float kRatioShortV = 4.75f;
+constexpr float kHallBrokenV = 0.1f;
+constexpr float kHallShortV = 4.9f;
+constexpr float kAdcSaturatedV = 1.19f;     // ADS131M08 full scale is 1.2 V
+constexpr float kNtcOpenFraction = 0.98f;   // node above 98 % of the excitation
+constexpr float kNtcShortFraction = 0.02f;  // node below 2 %
 }  // namespace
 
 AnalogCal defaultCal(uint8_t channel) {
     if (channel >= kChannelCount) return AnalogCal{};
-    return calFor(channel, kChannels[channel].min, kChannels[channel].max);
+    return calFor(channel, kChannels[channel].min, kChannels[channel].max, SequencerConfig{});
 }
 
 AnalogCal defaultCal(uint8_t channel, const Limits& l) {
     if (channel >= kChannelCount) return AnalogCal{};
-    return calFor(channel, l.chan[channel].min, l.chan[channel].max);
+    return calFor(channel, l.chan[channel].min, l.chan[channel].max, l.cfg);
 }
 
 SensorFrontend::Slot SensorFrontend::parseDaq(const char* daq) {
@@ -70,12 +104,13 @@ SensorFrontend::Slot SensorFrontend::parseDaq(const char* daq) {
     if (daq[0] == 'S' && digit(daq[1]) && daq[2] == '.' && digit(daq[3]) && !daq[4]) {
         const int chip = daq[1] - '1';
         const int in = daq[3] - '0';
-        if (chip >= 0 && chip < 3 && in < Ads131m08::kChannels) {
+        if (chip >= 0 && chip < kAdcCount && in < Ads131m08::kChannels) {
             s = {Source::Adc, static_cast<uint8_t>(chip), static_cast<uint8_t>(in)};
         }
-    } else if ((daq[0] == 'F' || daq[0] == 'R' || daq[0] == 'T') && daq[1] == '.' && digit(daq[2]) && !daq[3]) {
+    } else if ((daq[0] == 'D' || daq[0] == 'L' || daq[0] == 'R' || daq[0] == 'T') && daq[1] == '.' &&
+               digit(daq[2]) && !daq[3]) {
         const int in = daq[2] - '0';
-        if (daq[0] == 'F' && in < Ads131m08::kChannels) s = {Source::Adc, 3, static_cast<uint8_t>(in)};
+        if (daq[0] == 'D' || daq[0] == 'L') s = {Source::NoDriver, 0, static_cast<uint8_t>(in)};
         if (daq[0] == 'R' && in < kRtdCount) s = {Source::Rtd, static_cast<uint8_t>(in), 0};
         if (daq[0] == 'T' && in < kTcCount) s = {Source::Tc, static_cast<uint8_t>(in), 0};
     }
@@ -96,7 +131,8 @@ SensorFrontend::SensorFrontend(const Hardware& hw, const FrontendConfig& cfg) : 
             case Source::Adc: adcMap_[s.chip][s.input] = c; break;
             case Source::Rtd: rtdMap_[s.chip] = c; break;
             case Source::Tc: tcMap_[s.chip] = c; break;
-            case Source::None: break;
+            case Source::None:
+            case Source::NoDriver: break;
         }
     }
 }
@@ -148,7 +184,7 @@ void SensorFrontend::beginAdcs(uint32_t nowMs) {
 
 void SensorFrontend::begin(uint32_t nowMs) {
     if (hw_.syncReset && hw_.clock) {
-        // Low for longer than 2048 CLKIN periods = hard reset of all four.
+        // Low for longer than 2048 CLKIN periods = hard reset of all of them.
         hw_.syncReset->write(false);
         hw_.clock->delayMicros(1000);
         hw_.syncReset->write(true);
@@ -252,7 +288,6 @@ void SensorFrontend::readSlow(uint32_t nowMs) {
 
 void SensorFrontend::poll(uint32_t nowMs) {
     if (AdcScheduler* sch = hw_.scheduler) {
-        constexpr int kFast = kAdcCount - 1;  // F
         sch->service(nowMs - lastFastMs_ > 2);
         AdcScheduler::Frame f;
         int32_t raw[Ads131m08::kChannels];
@@ -261,7 +296,7 @@ void SensorFrontend::poll(uint32_t nowMs) {
             if (!adc) continue;
             if (adc->parseFrame(f.bytes, raw)) {
                 useFrame(f.chip, raw, nowMs);
-                if (f.chip == kFast) lastFastMs_ = nowMs;
+                if (f.chip == kFastAdc) lastFastMs_ = nowMs;
             } else {
                 ++adcBadFrames_[f.chip];
             }
@@ -295,11 +330,16 @@ void SensorFrontend::poll(uint32_t nowMs) {
 void SensorFrontend::fill(Snapshot& snap, uint32_t nowMs) {
     for (uint8_t c = 0; c < kChannelCount; ++c) {
         const Source src = source_[c];
-        if (src == Source::None) continue;  // not ours (pulse, Teensy ADC, CAN)
+        if (src == Source::None) continue;  // not ours (pulse, Teensy ADC, CAN, calculated)
         Acc& a = acc_[c];
         const AnalogCal& cal = cal_[c];
 
-        if (src == Source::Adc && cal.kind == Conditioning::NotFitted) {
+        // No driver (stage 2), no chip on this PCU (no chip select), or no
+        // sensor: never a made-up value.
+        const Slot sl = parseDaq(kChannels[c].daq);
+        const bool noChip = src == Source::NoDriver || (src == Source::Adc && !hw_.adc[sl.chip]) ||
+                            (src == Source::Rtd && !hw_.rtd[sl.chip]) || (src == Source::Tc && !hw_.tc[sl.chip]);
+        if (noChip || (src == Source::Adc && cal.kind == Conditioning::NotFitted)) {
             snap.value[c] = 0;
             snap.status[c] = st(ChannelStatus::NotFitted);
             a.sum = 0;
@@ -329,6 +369,42 @@ void SensorFrontend::fill(Snapshot& snap, uint32_t nowMs) {
                 snap.status[c] = st(mA < kLoopBrokenMa  ? ChannelStatus::WireBroken
                                     : mA > kLoopShortMa ? ChannelStatus::Short
                                                         : ChannelStatus::Ok);
+                break;
+            }
+            case Conditioning::Ratiometric: {
+                const float vs = cal.divider > 0 ? volts / cal.divider : 0.0f;
+                snap.value[c] = cal.lo + (vs - 0.5f) / 4.0f * (cal.hi - cal.lo);
+                snap.status[c] = st(vs < kRatioBrokenV  ? ChannelStatus::WireBroken
+                                    : vs > kRatioShortV ? ChannelStatus::Short
+                                                        : ChannelStatus::Ok);
+                break;
+            }
+            case Conditioning::HallOffset: {
+                const float vs = cal.divider > 0 ? volts / cal.divider : 0.0f;
+                snap.value[c] = cal.vPerUnit != 0 ? (vs - cal.zeroV) / cal.vPerUnit : 0.0f;
+                // Above the range the divider drives the ADC into its
+                // full scale before the sensor reaches its 4.9 V rail.
+                snap.status[c] = st(vs < kHallBrokenV                               ? ChannelStatus::WireBroken
+                                    : vs > kHallShortV || volts >= kAdcSaturatedV ? ChannelStatus::Short
+                                                                                  : ChannelStatus::Ok);
+                break;
+            }
+            case Conditioning::Divider:
+                snap.value[c] = cal.divider > 0 ? volts / cal.divider : 0.0f;
+                snap.status[c] = st(ChannelStatus::Ok);
+                break;
+            case Conditioning::Ntc: {
+                const float vn = cal.divider > 0 ? volts / cal.divider : 0.0f;
+                if (vn >= kNtcOpenFraction * cal.exciteV) {
+                    snap.status[c] = st(ChannelStatus::WireBroken);
+                } else if (vn <= kNtcShortFraction * cal.exciteV) {
+                    snap.status[c] = st(ChannelStatus::Short);
+                } else {
+                    const float r = cal.pullupOhms * vn / (cal.exciteV - vn);
+                    const float invT = 1.0f / 298.15f + std::log(r / cal.r25) / cal.beta;
+                    snap.value[c] = 1.0f / invT - 273.15f;
+                    snap.status[c] = st(ChannelStatus::Ok);
+                }
                 break;
             }
             case Conditioning::Linear:

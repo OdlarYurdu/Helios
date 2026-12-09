@@ -46,6 +46,7 @@ const char* eventName(EventCode c) {
         case EventCode::StageSet: return "StageSet";
         case EventCode::OutputSet: return "OutputSet";
         case EventCode::LimitBypassed: return "LimitBypassed";
+        case EventCode::FlowMismatch: return "FlowMismatch";
     }
     return "Unknown";
 }
@@ -68,6 +69,13 @@ std::string eventDetail(const Event& e) {
         case EventCode::LimitBypassed:
             std::snprintf(b, sizeof b, "BYPASS %s: abort limit OFF (limits file: sensor not fitted)",
                           e.channel < kChannelCount ? kChannels[e.channel].tag : "?");
+            break;
+        case EventCode::PairDisagree:
+            std::snprintf(b, sizeof b, "%s: sensors disagree (spread %g)",
+                          e.arg < kGroupCount ? kGroups[e.arg].tag : "?", static_cast<double>(e.value));
+            break;
+        case EventCode::FlowMismatch:
+            std::snprintf(b, sizeof b, "FT-14 vs LT-06 level: %g L/s from the level", static_cast<double>(e.value));
             break;
         default:
             std::snprintf(b, sizeof b, "%s arg=%u value=%g",
@@ -224,7 +232,7 @@ int main(int argc, char** argv) {
                     if (!first) break;  // the CSV columns are already written
                     std::fprintf(samples, "t_s,tick_ms,state,abort_reason,abort_channel,stage_s,t_ms,outputs,inputs,"
                                           "flags,checks,pump1_krpm,pump2_krpm,tvc1_deg,tvc2_deg,"
-                                          "act_health,vesc1_fault,vesc2_fault");
+                                          "act_health,vesc1_fault,vesc2_fault,group_warn,ft14_level_lps");
                     for (uint8_t i = 0; i < h.channelCount; ++i) {
                         char tag[kLogTagSize + 1] = {};
                         std::memcpy(tag, h.tags[i], kLogTagSize);
@@ -249,7 +257,8 @@ int main(int argc, char** argv) {
                                  s.stageSeconds, s.tMs, s.outputs, s.inputs, s.flags, s.checks,
                                  static_cast<double>(s.pumpCmdKrpm[0]), static_cast<double>(s.pumpCmdKrpm[1]),
                                  static_cast<double>(s.tvcCmdDeg[0]), static_cast<double>(s.tvcCmdDeg[1]));
-                    std::fprintf(samples, ",0x%04x,%u,%u", s.actHealth, s.vescFault[0], s.vescFault[1]);
+                    std::fprintf(samples, ",0x%04x,%u,%u,0x%08" PRIx32 ",%g", s.actHealth, s.vescFault[0], s.vescFault[1],
+                                 s.groupWarn, static_cast<double>(s.ft14LevelLps));
                     for (uint8_t i = 0; i < kChannelCount; ++i) std::fprintf(samples, ",%g", static_cast<double>(s.value[i]));
                     for (uint8_t i = 0; i < kChannelCount; ++i) std::fprintf(samples, ",%u", s.status[i]);
                     std::fprintf(samples, "\n");
@@ -285,27 +294,30 @@ int main(int argc, char** argv) {
                     if (!limitsCsv) {
                         limitsCsv = std::fopen((prefix + "_limits.csv").c_str(), "w");
                         if (!limitsCsv) { std::fprintf(stderr, "cannot write %s_limits.csv\n", prefix.c_str()); return 1; }
-                        std::fprintf(limitsCsv, "t_s,limits_crc,channel,pair,low,high,persist_ms,states_mask,placeholder,bypass\n");
+                        std::fprintf(limitsCsv, "t_s,limits_crc,limit,low,high,persist_ms,start_ms,states_mask,placeholder,bypass\n");
                     }
                     for (uint8_t i = 0; i < l.redlineCount; ++i) {
                         const Redline& rl = l.redlines[i];
-                        std::fprintf(limitsCsv, "%.6f,%08" PRIX32 ",%s,%s,%s,%s,%u,0x%04x,%d,%s\n", t, l.info.crc,
-                                     kChannels[rl.channel].tag, rl.pair < kChannelCount ? kChannels[rl.pair].tag : "",
-                                     rl.low > -kNoLimit ? limitNumber(rl.low).c_str() : "",
-                                     rl.high < kNoLimit ? limitNumber(rl.high).c_str() : "", rl.persistMs, rl.states,
+                        std::fprintf(limitsCsv, "%.6f,%08" PRIX32 ",%s,%s,%s,%u,%u,0x%04x,%d,%s\n", t, l.info.crc,
+                                     redlineTag(rl), rl.low > -kNoLimit ? limitNumber(rl.low).c_str() : "",
+                                     rl.high < kNoLimit ? limitNumber(rl.high).c_str() : "", rl.persistMs,
+                                     rl.persistStartMs, rl.states,
                                      rl.placeholder ? 1 : 0, rl.bypassed ? "BYPASS" : "");
                     }
                     if (!rangesCsv) {
                         rangesCsv = std::fopen((prefix + "_ranges.csv").c_str(), "w");
                         if (!rangesCsv) { std::fprintf(stderr, "cannot write %s_ranges.csv\n", prefix.c_str()); return 1; }
-                        std::fprintf(rangesCsv, "t_s,limits_crc,channel,unit,range_min,range_max,nominal_low,nominal_high,nominal_states\n");
+                        std::fprintf(rangesCsv, "t_s,limits_crc,channel,unit,reference,range_min,range_max,nominal_low,nominal_high,nominal_states\n");
                     }
                     for (uint8_t c = 0; c < kChannelCount; ++c) {
                         const ChannelSetup& cs = l.chan[c];
                         char states[120] = "";
                         if (cs.nomStates) formatStates(cs.nomStates, states, sizeof states);
-                        std::fprintf(rangesCsv, "%.6f,%08" PRIX32 ",%s,%s,%s,%s,%s,%s,%s\n", t, l.info.crc, kChannels[c].tag,
-                                     unitText(kChannels[c].unit), limitNumber(cs.min).c_str(), limitNumber(cs.max).c_str(),
+                        const bool pressure = kChannels[c].unit == Unit::Bar || kChannels[c].unit == Unit::BarA;
+                        std::fprintf(rangesCsv, "%.6f,%08" PRIX32 ",%s,%s,%s,%s,%s,%s,%s,%s\n", t, l.info.crc, kChannels[c].tag,
+                                     unitText(kChannels[c].unit),
+                                     !pressure ? "" : cs.reference == PressureRef::Gauge ? "gauge" : "absolute",
+                                     limitNumber(cs.min).c_str(), limitNumber(cs.max).c_str(),
                                      cs.nomStates ? limitNumber(cs.nomLow).c_str() : "",
                                      cs.nomStates ? limitNumber(cs.nomHigh).c_str() : "", states);
                     }

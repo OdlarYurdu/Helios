@@ -195,6 +195,8 @@ bool LogWriter::sample(uint32_t tUs, uint32_t tickMs, const Telemetry& t) {
     w.u16(t.actHealth);
     w.u8(t.vescFault[0]);
     w.u8(t.vescFault[1]);
+    w.u32(t.groupWarn);
+    w.f32(t.ft14LevelLps);
     w.u8(kChannelCount);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.f32(t.value[i]);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.u8(t.status[i]);
@@ -303,7 +305,7 @@ bool logDecodeFileHeader(const LogRecord& r, LogFileHeader& h) {
     h.sessionId = in.u32();
     h.unixTime = in.u32();
     in.bytes(h.firmware, sizeof h.firmware);
-    if (!in.ok() || h.formatVersion < 1 || h.formatVersion > kLogFormatVersion || h.channelCount != kChannelCount)
+    if (!in.ok() || h.formatVersion < kLogFormatMin || h.formatVersion > kLogFormatVersion || h.channelCount != kChannelCount)
         return false;
     for (uint8_t i = 0; i < h.channelCount; ++i) in.bytes(h.tags[i], kLogTagSize);
     return in.ok() && in.atEnd();
@@ -326,16 +328,11 @@ bool logDecodeSample(const LogRecord& r, uint32_t& tickMs, Telemetry& t) {
     t.pumpCmdKrpm[1] = in.f32();
     t.tvcCmdDeg[0] = in.f32();
     t.tvcCmdDeg[1] = in.f32();
-    // Format 1 had no actuator health: 4 bytes shorter.
-    constexpr size_t kV1Len = 4 + 4 + 4 + 8 + 16 + 1 + kChannelCount * 5;
-    if (r.len == kV1Len) {
-        t.actHealth = 0;
-        t.vescFault[0] = t.vescFault[1] = 0;
-    } else {
-        t.actHealth = in.u16();
-        t.vescFault[0] = in.u8();
-        t.vescFault[1] = in.u8();
-    }
+    t.actHealth = in.u16();
+    t.vescFault[0] = in.u8();
+    t.vescFault[1] = in.u8();
+    t.groupWarn = in.u32();
+    t.ft14LevelLps = in.f32();
     if (in.u8() != kChannelCount) return false;
     for (uint8_t i = 0; i < kChannelCount; ++i) t.value[i] = in.f32();
     for (uint8_t i = 0; i < kChannelCount; ++i) t.status[i] = in.u8();

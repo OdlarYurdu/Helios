@@ -127,8 +127,10 @@ pump.speed_pulses_per_rev = 1
 vesc.lox_can_id = 10
 # VESC 2 (fuel pump, CAN2) id, as set in VESC Tool. Allowed 0 .. 253.
 vesc.fuel_can_id = 11
-# FT-21 fuel flow meter K factor [pulses/L]. 0 = not known: FT-21 reads 'not fitted'. Allowed 0 .. 100000.
-flow.ft21_pulses_per_litre = 0
+# FT-21-1 fuel flow meter (LWGY-15) K factor [pulses/L], calibrated with ethanol. 0 = not known: 'not fitted'. Allowed 0 .. 100000.
+flow.ft21_1_pulses_per_litre = 0
+# FT-21-2 fuel flow meter (LWGY-15) K factor [pulses/L]. 0 = not known: 'not fitted'. Allowed 0 .. 100000.
+flow.ft21_2_pulses_per_litre = 0
 # Servo 1 pulse at 0 deg [us]. Allowed 1000 .. 2000.
 tvc.center1_us = 1500
 # Servo 2 pulse at 0 deg [us]. Allowed 1000 .. 2000.
@@ -146,6 +148,60 @@ tvc.fb2_v_minus10 = 0.3
 # ZT-40-2 feedback at +10 deg [V]. Allowed 0 .. 3.3.
 tvc.fb2_v_plus10 = 3
 
+# --- Signal conditioning (sensor list Rev B), PLACEHOLDER until the PCU schematic fixes the resistors ---
+# 4-20 mA transmitters: shunt [ohm] (56: 20 mA -> 1.12 V). Allowed 10 .. 100.
+adc.loop_shunt_ohms = 56
+# 0.5-4.5 V sensors: divider to the ADC (0.25: 4.75 V -> 1.19 V). Allowed 0.05 .. 1.
+adc.ratio_divider = 0.25
+# IT-36 (LEM HASS 400-S) output at 0 A [V]. Allowed 0 .. 5.
+hall.it36_zero_v = 2.5
+# IT-36 sensitivity [V/A] (0.625 V at 400 A). Allowed 0.0001 .. 1.
+hall.it36_v_per_a = 0.0015625
+# IT-36 divider to the ADC. Allowed 0.05 .. 1.
+hall.it36_divider = 0.36
+# IT-35 (ACS724 0-20 A) output at 0 A [V]. Allowed 0 .. 5.
+hall.it35_zero_v = 0.5
+# IT-35 sensitivity [V/A]. Allowed 0.001 .. 1.
+hall.it35_v_per_a = 0.2
+# IT-35 divider to the ADC. Allowed 0.05 .. 1.
+hall.it35_divider = 0.25
+# ET-36 battery voltage divider (0.02: 50.4 V -> 1.008 V). Allowed 0.005 .. 0.1.
+batt.divider = 0.02
+# TT-37/38/39 NTC resistance at 25 degC [ohm]. Allowed 100 .. 1e+06.
+ntc.r25_ohms = 10000
+# NTC B value [K] (B25/85). Allowed 1000 .. 10000.
+ntc.beta = 3950
+# Pull-up from the excitation to the NTC [ohm]. Allowed 100 .. 1e+06.
+ntc.pullup_ohms = 10000
+# NTC excitation voltage [V]. Allowed 0.5 .. 5.
+ntc.excite_v = 2.5
+# NTC node divider to the ADC. Allowed 0.05 .. 1.
+ntc.divider = 0.45
+# LP-06 point level: wet below this on the Teensy ADC [V]. 0 = not fitted (circuit not drawn yet). Allowed 0 .. 3.3.
+lp06.wet_below_v = 0
+
+# --- Redundant sensors (two or three of a kind, voted), PLACEHOLDER ---
+# Two healthy sensors disagree when further apart than this % of their mean ... Allowed 0.5 .. 50.
+vote.tolerance_pct = 5
+# ... and than this % of the sensor range. Allowed 0 .. 20.
+vote.tolerance_span_pct = 1
+# Apart this long -> event and console flag [ms]. Warning only: the limits use the safe side. Allowed 10 .. 10000.
+vote.warn_ms = 200
+
+# --- Pressure reference and calculated flow ---
+# Air pressure [bar(a)]: added to gauge sensors on bar(a) channels (range.TAG.reference). Allowed 0.8 .. 1.1.
+ambient.bar_a = 1.013
+# LOX injector CdA [mm^2] for FT-14 = CdA sqrt(2 dP / rho). PLACEHOLDER until the cold-flow water test. Allowed 0.1 .. 1000.
+ft14.cda_mm2 = 16
+# LOX density [kg/m^3]. PLACEHOLDER. Allowed 500 .. 1500.
+density.lox_kg_m3 = 1140
+# 90 % ethanol density [kg/m^3]. PLACEHOLDER. Allowed 500 .. 1500.
+density.fuel_kg_m3 = 820
+# FT-14 and the LT-06 fall apart by more than this % -> warning event. Allowed 1 .. 100.
+ft14.check_pct = 20
+# LT-06 fall measured over this window [ms]. Allowed 200 .. 10000.
+ft14.check_window_ms = 1000
+
 # --- Network ---
 # PCU address on the fiber link. The UDP ports are fixed: PCU 5005, console 5006.
 net.pcu_ip = 10.10.0.10
@@ -159,28 +215,33 @@ net.pcu_ip = 10.10.0.10
 # redline.TAG.bypass = 1 switches a limit OFF because its sensor is not fitted.
 # Only the pack temperatures TT-37-1..4 allow it. The console and the SD log
 # show every limit that is off. 0 = the limit works (the safe default).
+# redline.TAG.low.start_ms / .high.start_ms (where given) = the time in START
+# instead, 0 = the same as .ms.
+# For redundant sensors TAG is the group (PT-20 = PT-20-1 and PT-20-2): the
+# limit uses their vote (vote.*): both agree -> the average, apart -> the safe
+# side, one failed -> the other; PT-28 = median of PT-28, PT-29-1, PT-29-2.
 
-# PT-04-1 / PT-04-2: S3 (LOX tank MEOP), PLACEHOLDER. Sensor range 0 .. 10 bar.
-redline.PT-04-1.high = 5
-redline.PT-04-1.high.ms = 50
-redline.PT-04-1.high.states = PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN
+# PT-04: S3 (LOX tank MEOP), PLACEHOLDER. Sensor range 0 .. 10 bar.
+redline.PT-04.high = 5
+redline.PT-04.high.ms = 50
+redline.PT-04.high.states = PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN
 
-# PT-07-1 / PT-07-2: S3 (fuel tank MEOP), PLACEHOLDER. Sensor range 0 .. 10 bar.
-redline.PT-07-1.high = 5
-redline.PT-07-1.high.ms = 50
-redline.PT-07-1.high.states = PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN
+# PT-07 (PT-07-1, PT-07-2): S3 (fuel tank MEOP), PLACEHOLDER. Sensor range 0 .. 10 bar.
+redline.PT-07.high = 5
+redline.PT-07.high.ms = 50
+redline.PT-07.high.states = PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN
 
 # PT-11: P4 (LOX NPSH), PLACEHOLDER. Sensor range 0 .. 10 bar(a).
 redline.PT-11.low = 2.5
 redline.PT-11.low.ms = 50
 redline.PT-11.low.states = MAINSTAGE
 
-# PT-18: P3 (fuel NPSH), PLACEHOLDER. Sensor range 0 .. 10 bar(a).
+# PT-18 (PT-18-1, PT-18-2): P3 (fuel NPSH), PLACEHOLDER. Sensor range 0 .. 10 bar(a).
 redline.PT-18.low = 2.5
 redline.PT-18.low.ms = 50
 redline.PT-18.low.states = MAINSTAGE
 
-# TT-10: P4 (LOX too warm), PLACEHOLDER. Sensor range -200 .. 30 °C.
+# TT-10 (TT-10-1, TT-10-2): P4 (LOX too warm), PLACEHOLDER. Sensor range -200 .. 30 °C.
 redline.TT-10.high = -165
 redline.TT-10.high.ms = 100
 redline.TT-10.high.states = MAINSTAGE
@@ -195,358 +256,488 @@ redline.LT-09.low = 5
 redline.LT-09.low.ms = 100
 redline.LT-09.low.states = START MAINSTAGE
 
-# ST-12: P4 (LOX pump overspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+# ST-12 (ST-12-1, ST-12-2): P4 (LOX pump overspeed), PLACEHOLDER. Sensor range 0 .. 40 krpm.
 redline.ST-12.high = 30
 redline.ST-12.high.ms = 10
 redline.ST-12.high.states = ALL
 
-# ST-19: P3 (fuel pump overspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+# ST-19 (ST-19-1, ST-19-2): P3 (fuel pump overspeed), PLACEHOLDER. Sensor range 0 .. 40 krpm.
 redline.ST-19.high = 30
 redline.ST-19.high.ms = 10
 redline.ST-19.high.states = ALL
 
-# ST-12: P4 (LOX pump underspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+# ST-12 (ST-12-1, ST-12-2): P4 (LOX pump underspeed), PLACEHOLDER. Sensor range 0 .. 40 krpm.
 redline.ST-12.low = 22
 redline.ST-12.low.ms = 100
 redline.ST-12.low.states = MAINSTAGE
 
-# ST-19: P3 (fuel pump underspeed), PLACEHOLDER. Sensor range 0 .. 70 krpm.
+# ST-19 (ST-19-1, ST-19-2): P3 (fuel pump underspeed), PLACEHOLDER. Sensor range 0 .. 40 krpm.
 redline.ST-19.low = 22
 redline.ST-19.low.ms = 100
 redline.ST-19.low.states = MAINSTAGE
 
-# VT-12: P4 (pump vibration), PLACEHOLDER. Sensor range 0 .. 100 g rms.
+# VT-12 (VT-12-1, VT-12-2): P4 (pump vibration), PLACEHOLDER. Sensor range 0 .. 70 g rms.
 redline.VT-12.high = 40
 redline.VT-12.high.ms = 100
 redline.VT-12.high.states = MAINSTAGE
 
-# VT-19: P3 (pump vibration), PLACEHOLDER. Sensor range 0 .. 100 g rms.
+# VT-19 (VT-19-1, VT-19-2): P3 (pump vibration), PLACEHOLDER. Sensor range 0 .. 70 g rms.
 redline.VT-19.high = 40
 redline.VT-19.high.ms = 100
 redline.VT-19.high.states = MAINSTAGE
 
-# PT-28 / PT-29: P1/P2 (Pc floor), set. Sensor range 0 .. 40 bar(a).
+# PT-28 (PT-28, PT-29-1, PT-29-2): P1/P2 (Pc floor), set. Sensor range 0 .. 40 bar(a).
 redline.PT-28.low = 18.2
 redline.PT-28.low.ms = 20
 redline.PT-28.low.states = MAINSTAGE
 
-# PT-28 / PT-29: P1/P2 (Pc maximum), PLACEHOLDER. Sensor range 0 .. 40 bar(a).
+# PT-28 (PT-28, PT-29-1, PT-29-2): P1/P2 (Pc maximum), PLACEHOLDER. Sensor range 0 .. 40 bar(a).
 redline.PT-28.high = 26
 redline.PT-28.high.ms = 10
 redline.PT-28.high.states = MAINSTAGE
 
-# TT-26: P1 (jacket outlet), PLACEHOLDER. Sensor range 0 .. 300 °C.
+# TT-26 (TT-26-1, TT-26-2): P1 (jacket outlet), PLACEHOLDER. Sensor range 0 .. 300 °C.
 redline.TT-26.high = 200
 redline.TT-26.high.ms = 50
 redline.TT-26.high.states = MAINSTAGE
 
-# TT-31: P1 (throat wall), PLACEHOLDER. Sensor range 0 .. 900 °C.
+# TT-31 (TT-31-1, TT-31-2): P1 (throat wall), PLACEHOLDER. Sensor range 0 .. 900 °C.
 redline.TT-31.high = 700
 redline.TT-31.high.ms = 50
 redline.TT-31.high.states = MAINSTAGE
 
-# VT-33: P2 (instability), PLACEHOLDER. Sensor range 0 .. 500 g rms.
+# VT-33: P2 (instability), PLACEHOLDER. Sensor range 0 .. 350 g rms.
 redline.VT-33.high = 150
 redline.VT-33.high.ms = 20
 redline.VT-33.high.states = MAINSTAGE
 
-# ET-36-1: EL (battery 1 low), set. Sensor range 0 .. 60 V.
+# ET-36-1 (ET-36-1A, ET-36-1B): EL (battery 1 low), set. Sensor range 0 .. 50.4 V.
 redline.ET-36-1.low = 39.6
 redline.ET-36-1.low.ms = 50
 redline.ET-36-1.low.states = START MAINSTAGE
 
-# ET-36-2: EL (battery 2 low), set. Sensor range 0 .. 60 V.
+# ET-36-2 (ET-36-2A, ET-36-2B): EL (battery 2 low), set. Sensor range 0 .. 50.4 V.
 redline.ET-36-2.low = 39.6
 redline.ET-36-2.low.ms = 50
 redline.ET-36-2.low.states = START MAINSTAGE
 
-# IT-36-1: EL (battery 1 current), set. Sensor range 0 .. 300 A.
-redline.IT-36-1.high = 150
+# IT-36-1 (IT-36-1A, IT-36-1B): EL (battery 1 current), PLACEHOLDER. Sensor range 0 .. 400 A.
+redline.IT-36-1.high = 300
 redline.IT-36-1.high.ms = 50
+redline.IT-36-1.high.start_ms = 300
 redline.IT-36-1.high.states = ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN PURGE SAFING
 
-# IT-36-2: EL (battery 2 current), set. Sensor range 0 .. 300 A.
-redline.IT-36-2.high = 150
+# IT-36-2 (IT-36-2A, IT-36-2B): EL (battery 2 current), PLACEHOLDER. Sensor range 0 .. 400 A.
+redline.IT-36-2.high = 300
 redline.IT-36-2.high.ms = 50
+redline.IT-36-2.high.start_ms = 300
 redline.IT-36-2.high.states = ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN PURGE SAFING
 
-# TT-37-1: EL (pack hot), set. Sensor range 0 .. 80 °C.
+# TT-37-1: EL (pack hot), set. Sensor range -20 .. 80 °C.
 redline.TT-37-1.high = 60
 redline.TT-37-1.high.ms = 500
 redline.TT-37-1.high.states = ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN PURGE SAFING
 # bypass = 1 only while no TT-37-1 sensor is fitted: then this limit is OFF.
 redline.TT-37-1.bypass = 0
 
-# TT-37-2: EL (pack hot), set. Sensor range 0 .. 80 °C.
+# TT-37-2: EL (pack hot), set. Sensor range -20 .. 80 °C.
 redline.TT-37-2.high = 60
 redline.TT-37-2.high.ms = 500
 redline.TT-37-2.high.states = ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN PURGE SAFING
 # bypass = 1 only while no TT-37-2 sensor is fitted: then this limit is OFF.
 redline.TT-37-2.bypass = 0
 
-# TT-37-3: EL (pack hot), set. Sensor range 0 .. 80 °C.
+# TT-37-3: EL (pack hot), set. Sensor range -20 .. 80 °C.
 redline.TT-37-3.high = 60
 redline.TT-37-3.high.ms = 500
 redline.TT-37-3.high.states = ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN PURGE SAFING
 # bypass = 1 only while no TT-37-3 sensor is fitted: then this limit is OFF.
 redline.TT-37-3.bypass = 0
 
-# TT-37-4: EL (pack hot), set. Sensor range 0 .. 80 °C.
+# TT-37-4: EL (pack hot), set. Sensor range -20 .. 80 °C.
 redline.TT-37-4.high = 60
 redline.TT-37-4.high.ms = 500
 redline.TT-37-4.high.states = ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN PURGE SAFING
 # bypass = 1 only while no TT-37-4 sensor is fitted: then this limit is OFF.
 redline.TT-37-4.bypass = 0
 
-# TT-38: EL (controller hot), set. Sensor range 0 .. 120 °C.
+# TT-38 (TT-38-1, TT-38-2): EL (controller hot), set. Sensor range -20 .. 120 °C.
 redline.TT-38.high = 80
 redline.TT-38.high.ms = 500
 redline.TT-38.high.states = ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN PURGE SAFING
 
-# TT-39: EL (controller hot), set. Sensor range 0 .. 120 °C.
+# TT-39 (TT-39-1, TT-39-2): EL (controller hot), set. Sensor range -20 .. 120 °C.
 redline.TT-39.high = 80
 redline.TT-39.high.ms = 500
 redline.TT-39.high.states = ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE SHUTDOWN PURGE SAFING
 
 # --- Channels: sensor range and nominal band ---
-# range.TAG = min .. max: the sensor range. For a 4-20 mA transmitter on the
-# ADS131M08 boards (pressure, level, flow, thrust) the PCU scales with it:
-# min at 4 mA, max at 20 mA. Battery V / A: max at 1 V on the ADC. Vibration:
-# max at 0.8 V rms. Other channels: the range the console draws. Abort limits
-# must lie inside it.
+# range.TAG = min .. max: the sensor range. For a 4-20 mA transmitter (min at
+# 4 mA, max at 20 mA) or a 0.5-4.5 V sensor (min at 0.5 V, max at 4.5 V) the
+# PCU scales with it. Other channels: the range the console draws. Abort
+# limits must lie inside it.
+# range.TAG.reference = gauge | absolute (pressure channels): what the sensor
+# reads against. A gauge sensor on a bar(a) channel gets ambient.bar_a added;
+# an absolute sensor on a bar channel loses it. PLACEHOLDER: check each
+# sensor's datasheet (most cheap 0.5-4.5 V sensors are gauge).
 # nominal.TAG = low .. high (or none): where the value should be in the states
 # of nominal.TAG.states. Outside it the console shows the value in amber and
 # logs it. It never aborts. Built-in bands: PLACEHOLDER from the sensor list.
 
-# PT-01 He bottle pressure [bar], S1.0: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# PT-01 He bottle pressure [bar], 4-20 mA S1.0, ADS131M08 #1 · SPI: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
 range.PT-01 = 0 .. 400
+range.PT-01.reference = gauge
 nominal.PT-01 = 250 .. 330
 nominal.PT-01.states = ARMED PRESSURIZE CHILLDOWN READY
 
-# TT-02 He bottle temperature [°C], R.0: console display range.
-range.TT-02 = -20 .. 80
+# TT-02 He bottle temperature [°C], PT100 R.0, MAX31865 RTD · SPI1: console display range.
+range.TT-02 = -50 .. 150
 nominal.TT-02 = none
 
-# PT-03 Regulator outlet pressure [bar], S1.1: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
-range.PT-03 = 0 .. 10
-nominal.PT-03 = 3.5 .. 4
-nominal.PT-03.states = CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE
+# PT-03-1 Regulator outlet pressure (1) [bar], 0.5-4.5 V S1.1, ADS131M08 #1 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
+range.PT-03-1 = 0 .. 10
+range.PT-03-1.reference = gauge
+nominal.PT-03-1 = 3.5 .. 4
+nominal.PT-03-1.states = CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE
 
-# PT-04-1 LOX tank pressure (A) [bar], S1.2: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
-range.PT-04-1 = 0 .. 10
-nominal.PT-04-1 = 3.5 .. 4
-nominal.PT-04-1.states = CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE
+# PT-03-2 Regulator outlet pressure (2) [bar], 0.5-4.5 V S2.0, ADS131M08 #2 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
+range.PT-03-2 = 0 .. 10
+range.PT-03-2.reference = gauge
+nominal.PT-03-2 = 3.5 .. 4
+nominal.PT-03-2.states = CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE
 
-# PT-04-2 LOX tank pressure (B) [bar], S2.0: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
-range.PT-04-2 = 0 .. 10
-nominal.PT-04-2 = 3.5 .. 4
-nominal.PT-04-2.states = CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE
+# PT-04 LOX tank pressure [bar], 4-20 mA S1.2, ADS131M08 #1 · SPI: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+range.PT-04 = 0 .. 10
+range.PT-04.reference = gauge
+nominal.PT-04 = 3.5 .. 4
+nominal.PT-04.states = CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE
 
-# TT-05 LOX tank temperature [°C], R.1: console display range.
-range.TT-05 = -200 .. 30
+# TT-05 LOX tank temperature [°C], PT100 R.1, MAX31865 RTD · SPI1: console display range.
+range.TT-05 = -200 .. 50
 nominal.TT-05 = none
 
-# LT-06 LOX tank level [%], S3.0: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# LT-06 LOX tank level [%], load cell L.0, ADS1220 load cell · SPI1: full scale (ADS1220).
 range.LT-06 = 0 .. 100
 nominal.LT-06 = none
 
-# PT-07-1 Fuel tank pressure (A) [bar], S1.3: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# LP-06-25 LOX level 25 % point [wet], point level A0, Teensy ADC: console display range.
+range.LP-06-25 = 0 .. 1
+nominal.LP-06-25 = none
+
+# LP-06-50 LOX level 50 % point [wet], point level A1, Teensy ADC: console display range.
+range.LP-06-50 = 0 .. 1
+nominal.LP-06-50 = none
+
+# LP-06-75 LOX level 75 % point [wet], point level A2, Teensy ADC: console display range.
+range.LP-06-75 = 0 .. 1
+nominal.LP-06-75 = none
+
+# LP-06-100 LOX level 100 % point [wet], point level A3, Teensy ADC: console display range.
+range.LP-06-100 = 0 .. 1
+nominal.LP-06-100 = none
+
+# PT-07-1 Fuel tank pressure (1) [bar], 0.5-4.5 V S1.3, ADS131M08 #1 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
 range.PT-07-1 = 0 .. 10
+range.PT-07-1.reference = gauge
 nominal.PT-07-1 = 3.5 .. 4
 nominal.PT-07-1.states = CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE
 
-# PT-07-2 Fuel tank pressure (B) [bar], S2.1: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# PT-07-2 Fuel tank pressure (2) [bar], 0.5-4.5 V S2.1, ADS131M08 #2 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
 range.PT-07-2 = 0 .. 10
+range.PT-07-2.reference = gauge
 nominal.PT-07-2 = 3.5 .. 4
 nominal.PT-07-2.states = CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE
 
-# TT-08 Fuel tank temperature [°C], R.2: console display range.
-range.TT-08 = -10 .. 60
+# TT-08 Fuel tank temperature [°C], PT100 R.2, MAX31865 RTD · SPI1: console display range.
+range.TT-08 = -20 .. 80
 nominal.TT-08 = none
 
-# LT-09 Fuel tank level [%], S3.1: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# LT-09 Fuel tank level [%], load cell L.1, ADS1220 load cell · SPI1: full scale (ADS1220).
 range.LT-09 = 0 .. 100
 nominal.LT-09 = none
 
-# TT-10 LOX pump inlet temperature [°C], R.3: console display range.
-range.TT-10 = -200 .. 30
-nominal.TT-10 = -195 .. -170
-nominal.TT-10.states = READY TERMINAL IGNITION START MAINSTAGE
+# TT-10-1 LOX pump inlet temperature (1) [°C], PT100 R.3, MAX31865 RTD · SPI1: console display range.
+range.TT-10-1 = -200 .. 30
+nominal.TT-10-1 = -195 .. -170
+nominal.TT-10-1.states = READY TERMINAL IGNITION START MAINSTAGE
 
-# PT-11 LOX pump inlet pressure [bar(a)], S1.4: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# TT-10-2 LOX pump inlet temperature (2) [°C], PT100 R.4, MAX31865 RTD · SPI1: console display range.
+range.TT-10-2 = -200 .. 30
+nominal.TT-10-2 = -195 .. -170
+nominal.TT-10-2.states = READY TERMINAL IGNITION START MAINSTAGE
+
+# PT-11 LOX pump inlet pressure [bar(a)], 4-20 mA S1.4, ADS131M08 #1 · SPI: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
 range.PT-11 = 0 .. 10
+range.PT-11.reference = gauge
 nominal.PT-11 = none
 
-# ST-12 LOX pump speed [krpm], HS0: console display range.
-range.ST-12 = 0 .. 70
-nominal.ST-12 = 24.7 .. 27.3
-nominal.ST-12.states = MAINSTAGE
+# ST-12-1 LOX pump speed (1) [krpm], pulse HS0, Pulse input · timer: console display range.
+range.ST-12-1 = 0 .. 40
+nominal.ST-12-1 = 24.7 .. 27.3
+nominal.ST-12-1.states = MAINSTAGE
 
-# VT-12 LOX pump vibration [g rms], F.2: max at 0.8 V rms from the conditioner.
-range.VT-12 = 0 .. 100
-nominal.VT-12 = none
+# ST-12-2 LOX pump speed (2) [krpm], pulse HS3, Pulse input · timer: console display range.
+range.ST-12-2 = 0 .. 40
+nominal.ST-12-2 = 24.7 .. 27.3
+nominal.ST-12-2.states = MAINSTAGE
 
-# PT-13 LOX pump outlet pressure [bar], S1.5: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# VT-12-1 LOX pump vibration (1) [g rms], ADXL1001 D.2, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
+range.VT-12-1 = 0 .. 70
+nominal.VT-12-1 = none
+
+# VT-12-2 LOX pump vibration (2) [g rms], ADXL1001 D.3, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
+range.VT-12-2 = 0 .. 70
+nominal.VT-12-2 = none
+
+# PT-13 LOX pump outlet pressure [bar], 4-20 mA S1.5, ADS131M08 #1 · SPI: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
 range.PT-13 = 0 .. 60
+range.PT-13.reference = gauge
 nominal.PT-13 = 24.3 .. 29.7
 nominal.PT-13.states = MAINSTAGE
 
-# FT-14 LOX flow [L/s], S2.6: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# FT-14 LOX flow (from injector dP) [L/s], calculated CALC, Calculated by the PCU: calculated: console display range.
 range.FT-14 = 0 .. 1
 nominal.FT-14 = 0.47 .. 0.57
 nominal.FT-14.states = MAINSTAGE
 
-# PT-15 LOX injector inlet pressure [bar], S2.2: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# PT-15 LOX injector inlet pressure [bar], 4-20 mA S2.2, ADS131M08 #2 · SPI: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
 range.PT-15 = 0 .. 40
+range.PT-15.reference = gauge
 nominal.PT-15 = 22.5 .. 27.5
 nominal.PT-15.states = MAINSTAGE
 
-# TT-16 LOX injector inlet temperature [°C], R.4: console display range.
+# TT-16 LOX injector inlet temperature [°C], PT100 R.5, MAX31865 RTD · SPI1: console display range.
 range.TT-16 = -200 .. 30
 nominal.TT-16 = -185 .. -165
 nominal.TT-16.states = MAINSTAGE
 
-# TT-17 Fuel pump inlet temperature [°C], R.5: console display range.
-range.TT-17 = -10 .. 60
+# TT-17 Fuel pump inlet temperature [°C], PT100 R.6, MAX31865 RTD · SPI1: console display range.
+range.TT-17 = -20 .. 80
 nominal.TT-17 = none
 
-# PT-18 Fuel pump inlet pressure [bar(a)], S1.6: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
-range.PT-18 = 0 .. 10
-nominal.PT-18 = none
+# PT-18-1 Fuel pump inlet pressure (1) [bar(a)], 0.5-4.5 V S1.6, ADS131M08 #1 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
+range.PT-18-1 = 0 .. 10
+range.PT-18-1.reference = gauge
+nominal.PT-18-1 = none
 
-# ST-19 Fuel pump speed [krpm], HS1: console display range.
-range.ST-19 = 0 .. 70
-nominal.ST-19 = 24.7 .. 27.3
-nominal.ST-19.states = MAINSTAGE
+# PT-18-2 Fuel pump inlet pressure (2) [bar(a)], 0.5-4.5 V S2.3, ADS131M08 #2 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
+range.PT-18-2 = 0 .. 10
+range.PT-18-2.reference = gauge
+nominal.PT-18-2 = none
 
-# VT-19 Fuel pump vibration [g rms], F.3: max at 0.8 V rms from the conditioner.
-range.VT-19 = 0 .. 100
-nominal.VT-19 = none
+# ST-19-1 Fuel pump speed (1) [krpm], pulse HS1, Pulse input · timer: console display range.
+range.ST-19-1 = 0 .. 40
+nominal.ST-19-1 = 24.7 .. 27.3
+nominal.ST-19-1.states = MAINSTAGE
 
-# PT-20 Fuel pump outlet pressure [bar], S1.7: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
-range.PT-20 = 0 .. 60
-nominal.PT-20 = 28.8 .. 35.2
-nominal.PT-20.states = MAINSTAGE
+# ST-19-2 Fuel pump speed (2) [krpm], pulse HS4, Pulse input · timer: console display range.
+range.ST-19-2 = 0 .. 40
+nominal.ST-19-2 = 24.7 .. 27.3
+nominal.ST-19-2.states = MAINSTAGE
 
-# FT-21 Fuel flow [L/s], HS2: console display range.
-range.FT-21 = 0 .. 1
-nominal.FT-21 = 0.47 .. 0.57
-nominal.FT-21.states = MAINSTAGE
+# VT-19-1 Fuel pump vibration (1) [g rms], ADXL1001 D.4, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
+range.VT-19-1 = 0 .. 70
+nominal.VT-19-1 = none
 
-# PT-22 Jacket inlet pressure [bar], S2.3: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# VT-19-2 Fuel pump vibration (2) [g rms], ADXL1001 D.5, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
+range.VT-19-2 = 0 .. 70
+nominal.VT-19-2 = none
+
+# PT-20-1 Fuel pump outlet pressure (1) [bar], 0.5-4.5 V S1.7, ADS131M08 #1 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
+range.PT-20-1 = 0 .. 60
+range.PT-20-1.reference = gauge
+nominal.PT-20-1 = 28.8 .. 35.2
+nominal.PT-20-1.states = MAINSTAGE
+
+# PT-20-2 Fuel pump outlet pressure (2) [bar], 0.5-4.5 V S2.4, ADS131M08 #2 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
+range.PT-20-2 = 0 .. 60
+range.PT-20-2.reference = gauge
+nominal.PT-20-2 = 28.8 .. 35.2
+nominal.PT-20-2.states = MAINSTAGE
+
+# FT-21-1 Fuel flow (1) [L/s], pulse HS2, Pulse input · timer: console display range.
+range.FT-21-1 = 0 .. 1.67
+nominal.FT-21-1 = 0.47 .. 0.57
+nominal.FT-21-1.states = MAINSTAGE
+
+# FT-21-2 Fuel flow (2) [L/s], pulse HS5, Pulse input · timer: console display range.
+range.FT-21-2 = 0 .. 1.67
+nominal.FT-21-2 = 0.47 .. 0.57
+nominal.FT-21-2.states = MAINSTAGE
+
+# PT-22 Jacket inlet pressure [bar], 0.5-4.5 V S2.5, ADS131M08 #2 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
 range.PT-22 = 0 .. 60
+range.PT-22.reference = gauge
 nominal.PT-22 = 27 .. 33
 nominal.PT-22.states = MAINSTAGE
 
-# TT-23 Jacket inlet temperature [°C], T.0: console display range.
-range.TT-23 = -10 .. 80
+# TT-23 Jacket inlet temperature [°C], type K T.0, MAX31856 TC · SPI1: console display range.
+range.TT-23 = 0 .. 300
 nominal.TT-23 = none
 
-# TT-24 Jacket middle temperature [°C], T.1: console display range.
-range.TT-24 = 0 .. 250
+# TT-24 Jacket middle temperature [°C], type K T.1, MAX31856 TC · SPI1: console display range.
+range.TT-24 = 0 .. 300
 nominal.TT-24 = none
 
-# PT-25 Jacket outlet pressure [bar], S2.4: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# PT-25 Jacket outlet pressure [bar], 0.5-4.5 V S2.6, ADS131M08 #2 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
 range.PT-25 = 0 .. 40
+range.PT-25.reference = gauge
 nominal.PT-25 = 22.5 .. 27.5
 nominal.PT-25.states = MAINSTAGE
 
-# TT-26 Jacket outlet temperature [°C], T.2: console display range.
-range.TT-26 = 0 .. 300
-nominal.TT-26 = none
+# TT-26-1 Jacket outlet temperature (1) [°C], type K T.2, MAX31856 TC · SPI1: console display range.
+range.TT-26-1 = 0 .. 300
+nominal.TT-26-1 = none
 
-# PT-27 Fuel injector manifold pressure [bar], S2.5: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# TT-26-2 Jacket outlet temperature (2) [°C], type K T.3, MAX31856 TC · SPI1: console display range.
+range.TT-26-2 = 0 .. 300
+nominal.TT-26-2 = none
+
+# PT-27 Fuel injector manifold pressure [bar], 0.5-4.5 V S2.7, ADS131M08 #2 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
 range.PT-27 = 0 .. 40
+range.PT-27.reference = gauge
 nominal.PT-27 = 22.5 .. 27.5
 nominal.PT-27.states = MAINSTAGE
 
-# PT-28 Chamber pressure 1 (fast) [bar(a)], F.0: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
+# PT-28 Chamber pressure (static) [bar(a)], 4-20 mA S3.0, ADS131M08 #3 · SPI: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
 range.PT-28 = 0 .. 40
+range.PT-28.reference = gauge
 nominal.PT-28 = 19 .. 21
 nominal.PT-28.states = MAINSTAGE
 
-# PT-29 Chamber pressure 2 (backup) [bar(a)], S2.7: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
-range.PT-29 = 0 .. 40
-nominal.PT-29 = 19 .. 21
-nominal.PT-29.states = MAINSTAGE
+# PT-28D Chamber pressure, dynamic (rms) [bar rms], IEPE D.0, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
+range.PT-28D = 0 .. 69
+nominal.PT-28D = none
 
-# TT-30 Chamber wall temperature [°C], T.3: console display range.
-range.TT-30 = 0 .. 900
+# PT-29-1 Chamber pressure backup (1) [bar(a)], 0.5-4.5 V S3.1, ADS131M08 #3 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
+range.PT-29-1 = 0 .. 40
+range.PT-29-1.reference = gauge
+nominal.PT-29-1 = 19 .. 21
+nominal.PT-29-1.states = MAINSTAGE
+
+# PT-29-2 Chamber pressure backup (2) [bar(a)], 0.5-4.5 V S4.0, ADS131M08 #4 · SPI: 0.5-4.5 V sensor: min at 0.5 V, max at 4.5 V.
+range.PT-29-2 = 0 .. 40
+range.PT-29-2.reference = gauge
+nominal.PT-29-2 = 19 .. 21
+nominal.PT-29-2.states = MAINSTAGE
+
+# TT-30 Chamber wall temperature [°C], type K T.4, MAX31856 TC · SPI1: console display range.
+range.TT-30 = 0 .. 600
 nominal.TT-30 = none
 
-# TT-31 Throat wall temperature [°C], T.4: console display range.
-range.TT-31 = 0 .. 900
-nominal.TT-31 = none
+# TT-31-1 Throat wall temperature (1) [°C], type K T.5, MAX31856 TC · SPI1: console display range.
+range.TT-31-1 = 0 .. 900
+nominal.TT-31-1 = none
 
-# TT-32 Nozzle wall temperature [°C], T.5: console display range.
+# TT-31-2 Throat wall temperature (2) [°C], type K T.6, MAX31856 TC · SPI1: console display range.
+range.TT-31-2 = 0 .. 900
+nominal.TT-31-2 = none
+
+# TT-32 Nozzle wall temperature [°C], type K T.7, MAX31856 TC · SPI1: console display range.
 range.TT-32 = 0 .. 900
 nominal.TT-32 = none
 
-# VT-33 Injector head vibration [g rms], F.1: max at 0.8 V rms from the conditioner.
-range.VT-33 = 0 .. 500
+# VT-33 Injector head vibration [g rms], IEPE D.1, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
+range.VT-33 = 0 .. 350
 nominal.VT-33 = none
 
-# WT-34 Thrust [kN], S3.6: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
-range.WT-34 = 0 .. 5
+# WT-34 Thrust [kN], load cell L.2, ADS1220 load cell · SPI1: full scale (ADS1220).
+range.WT-34 = 0 .. 4.9
 nominal.WT-34 = 2 .. 2.5
 nominal.WT-34.states = MAINSTAGE
 
-# IT-35 Igniter current [A], F.4: max at 1 V on the ADC.
-range.IT-35 = 0 .. 20
-nominal.IT-35 = none
+# IT-35-1 Igniter current (1) [A], Hall ACS724 S3.2, ADS131M08 #3 · SPI: console display range.
+range.IT-35-1 = 0 .. 20
+nominal.IT-35-1 = none
 
-# IT-36-1 Battery 1 current (LOX pump) [A], S3.2: max at 1 V on the ADC.
-range.IT-36-1 = 0 .. 300
-nominal.IT-36-1 = none
+# IT-35-2 Igniter current (2) [A], Hall ACS724 S4.1, ADS131M08 #4 · SPI: console display range.
+range.IT-35-2 = 0 .. 20
+nominal.IT-35-2 = none
 
-# IT-36-2 Battery 2 current (fuel pump) [A], S3.3: max at 1 V on the ADC.
-range.IT-36-2 = 0 .. 300
-nominal.IT-36-2 = none
+# IT-36-1A Battery 1 current A (LOX pump) [A], Hall HASS 400-S S3.3, ADS131M08 #3 · SPI: console display range.
+range.IT-36-1A = 0 .. 400
+nominal.IT-36-1A = none
 
-# ET-36-1 Battery 1 voltage (LOX pump) [V], S3.4: max at 1 V on the ADC.
-range.ET-36-1 = 0 .. 60
-nominal.ET-36-1 = none
+# IT-36-1B Battery 1 current B (LOX pump) [A], Hall HASS 400-S S4.2, ADS131M08 #4 · SPI: console display range.
+range.IT-36-1B = 0 .. 400
+nominal.IT-36-1B = none
 
-# ET-36-2 Battery 2 voltage (fuel pump) [V], S3.5: max at 1 V on the ADC.
-range.ET-36-2 = 0 .. 60
-nominal.ET-36-2 = none
+# IT-36-2A Battery 2 current A (fuel pump) [A], Hall HASS 400-S S3.4, ADS131M08 #3 · SPI: console display range.
+range.IT-36-2A = 0 .. 400
+nominal.IT-36-2A = none
 
-# TT-37-1 Pack 1 temperature [°C], A0: console display range.
-range.TT-37-1 = 0 .. 80
+# IT-36-2B Battery 2 current B (fuel pump) [A], Hall HASS 400-S S4.3, ADS131M08 #4 · SPI: console display range.
+range.IT-36-2B = 0 .. 400
+nominal.IT-36-2B = none
+
+# ET-36-1A Battery 1 voltage A (LOX pump) [V], divider S3.5, ADS131M08 #3 · SPI: console display range.
+range.ET-36-1A = 0 .. 50.4
+nominal.ET-36-1A = none
+
+# ET-36-1B Battery 1 voltage B (LOX pump) [V], divider S4.4, ADS131M08 #4 · SPI: console display range.
+range.ET-36-1B = 0 .. 50.4
+nominal.ET-36-1B = none
+
+# ET-36-2A Battery 2 voltage A (fuel pump) [V], divider S3.6, ADS131M08 #3 · SPI: console display range.
+range.ET-36-2A = 0 .. 50.4
+nominal.ET-36-2A = none
+
+# ET-36-2B Battery 2 voltage B (fuel pump) [V], divider S4.5, ADS131M08 #4 · SPI: console display range.
+range.ET-36-2B = 0 .. 50.4
+nominal.ET-36-2B = none
+
+# TT-37-1 Pack 1 temperature [°C], NTC 10k S5.0, ADS131M08 #5 · SPI: console display range.
+range.TT-37-1 = -20 .. 80
 nominal.TT-37-1 = none
 
-# TT-37-2 Pack 2 temperature [°C], A1: console display range.
-range.TT-37-2 = 0 .. 80
+# TT-37-2 Pack 2 temperature [°C], NTC 10k S5.1, ADS131M08 #5 · SPI: console display range.
+range.TT-37-2 = -20 .. 80
 nominal.TT-37-2 = none
 
-# TT-37-3 Pack 3 temperature [°C], A2: console display range.
-range.TT-37-3 = 0 .. 80
+# TT-37-3 Pack 3 temperature [°C], NTC 10k S5.2, ADS131M08 #5 · SPI: console display range.
+range.TT-37-3 = -20 .. 80
 nominal.TT-37-3 = none
 
-# TT-37-4 Pack 4 temperature [°C], A3: console display range.
-range.TT-37-4 = 0 .. 80
+# TT-37-4 Pack 4 temperature [°C], NTC 10k S5.3, ADS131M08 #5 · SPI: console display range.
+range.TT-37-4 = -20 .. 80
 nominal.TT-37-4 = none
 
-# TT-38 LOX motor controller temp [°C], CAN 1: console display range.
-range.TT-38 = 0 .. 120
-nominal.TT-38 = none
+# TT-38-1 LOX motor controller temp (1) [°C], NTC 10k S5.4, ADS131M08 #5 · SPI: console display range.
+range.TT-38-1 = -20 .. 120
+nominal.TT-38-1 = none
 
-# TT-39 Fuel motor controller temp [°C], CAN 2: console display range.
-range.TT-39 = 0 .. 120
-nominal.TT-39 = none
+# TT-38-2 LOX motor controller temp (2) [°C], NTC 10k S4.6, ADS131M08 #4 · SPI: console display range.
+range.TT-38-2 = -20 .. 120
+nominal.TT-38-2 = none
 
-# BUS-1 Controller 1 bus voltage [V], CAN 1: console display range.
+# TT-38-CAN LOX controller temp (VESC) [°C], VESC CAN CAN 1, VESC 1 · CAN1 (isolated): console display range.
+range.TT-38-CAN = -20 .. 120
+nominal.TT-38-CAN = none
+
+# TT-39-1 Fuel motor controller temp (1) [°C], NTC 10k S5.5, ADS131M08 #5 · SPI: console display range.
+range.TT-39-1 = -20 .. 120
+nominal.TT-39-1 = none
+
+# TT-39-2 Fuel motor controller temp (2) [°C], NTC 10k S4.7, ADS131M08 #4 · SPI: console display range.
+range.TT-39-2 = -20 .. 120
+nominal.TT-39-2 = none
+
+# TT-39-CAN Fuel controller temp (VESC) [°C], VESC CAN CAN 2, VESC 2 · CAN2 (isolated): console display range.
+range.TT-39-CAN = -20 .. 120
+nominal.TT-39-CAN = none
+
+# BUS-1 Controller 1 bus voltage [V], VESC CAN CAN 1, VESC 1 · CAN1 (isolated): console display range.
 range.BUS-1 = 0 .. 60
 nominal.BUS-1 = none
 
-# BUS-2 Controller 2 bus voltage [V], CAN 2: console display range.
+# BUS-2 Controller 2 bus voltage [V], VESC CAN CAN 2, VESC 2 · CAN2 (isolated): console display range.
 range.BUS-2 = 0 .. 60
 nominal.BUS-2 = none
 
-# ZT-40-1 TVC servo 1 position [°], A4: console display range.
+# ZT-40-1 TVC servo 1 position [°], pot A4, Teensy ADC: console display range.
 range.ZT-40-1 = -10 .. 10
 nominal.ZT-40-1 = none
 
-# ZT-40-2 TVC servo 2 position [°], A5: console display range.
+# ZT-40-2 TVC servo 2 position [°], pot A5, Teensy ADC: console display range.
 range.ZT-40-2 = -10 .. 10
 nominal.ZT-40-2 = none

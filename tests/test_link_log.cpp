@@ -228,6 +228,8 @@ TEST(log_round_trip_every_record_type) {
     t.pumpCmdKrpm[1] = 45.5f;
     t.tvcCmdDeg[0] = 5.0f;
     t.tvcCmdDeg[1] = -5.0f;
+    t.groupWarn = (1u << grp::PT20) | (1u << grp::PC);
+    t.ft14LevelLps = 0.51f;
     for (uint8_t i = 0; i < kChannelCount; ++i) {
         t.value[i] = 0.25f * i - 3.0f;
         t.status[i] = static_cast<uint8_t>(i % 5);
@@ -273,6 +275,7 @@ TEST(log_round_trip_every_record_type) {
     uint32_t tick = 0;
     Telemetry back;
     CHECK(logDecodeSample(recs[1], tick, back));
+    CHECK(back.groupWarn == t.groupWarn && back.ft14LevelLps == 0.51f);
     CHECK(tick == 77 && recs[1].tUs == 1000);
     CHECK(back.state == State::Mainstage && back.tMs == 4321 && back.outputs == 0x1234);
     CHECK(back.checks == check::kAllForFire && back.tvcCmdDeg[1] == -5.0f && back.pumpCmdKrpm[1] == 45.5f);
@@ -299,8 +302,11 @@ TEST(log_round_trip_every_record_type) {
     CHECK(lb.rxGood == 10 && lb.maxHeartbeatGapMs == 61);
 }
 
+// Sample payload: 49 bytes of state and commands, then 5 per channel.
+constexpr size_t kSamplePayload = 49 + kChannelCount * 5;
+
 TEST(log_full_ring_drops_and_reports_overrun) {
-    std::vector<uint8_t> ring(4 * kLogSector);
+    std::vector<uint8_t> ring(8 * kLogSector);
     LogWriter w(ring.data(), ring.size());
     Card card;
     w.begin(makeHeader(42), 0);
@@ -311,7 +317,7 @@ TEST(log_full_ring_drops_and_reports_overrun) {
     }
     CHECK(written >= 3 && dropped > 0);
     CHECK(w.droppedRecords() == static_cast<uint32_t>(dropped));
-    CHECK(w.freeBytes() < kLogRecordHeader + 301 + kLogRecordCrc);
+    CHECK(w.freeBytes() < kLogRecordHeader + kSamplePayload + kLogRecordCrc);
     card.drain(w);  // the card catches up
     CHECK(w.sample(100, 100, t));
     card.close(w);
@@ -338,7 +344,7 @@ TEST(log_reader_skips_corrupt_record_and_resyncs) {
     }
     card.close(w);
     // Break the 4th sample (header + 3 samples before it).
-    const size_t sampleSize = kLogRecordHeader + 301 + kLogRecordCrc;
+    const size_t sampleSize = kLogRecordHeader + kSamplePayload + kLogRecordCrc;
     const size_t headerSize = kLogRecordHeader + 2 + 1 + 1 + 4 + 4 + 16 + kChannelCount * kLogTagSize + kLogRecordCrc;
     card.bytes[headerSize + 3 * sampleSize + 40] ^= 0x5A;
     std::vector<int32_t> ticks;
@@ -585,13 +591,13 @@ bool sameLimits(const Limits& a, const Limits& b) {
         const ChannelSetup& x = a.chan[c];
         const ChannelSetup& y = b.chan[c];
         if (x.min != y.min || x.max != y.max || x.nomLow != y.nomLow || x.nomHigh != y.nomHigh ||
-            x.nomStates != y.nomStates)
+            x.nomStates != y.nomStates || x.reference != y.reference)
             return false;
     }
     for (uint8_t i = 0; i < a.redlineCount; ++i) {
         const Redline& x = a.redlines[i];
         const Redline& y = b.redlines[i];
-        if (x.channel != y.channel || x.pair != y.pair || x.low != y.low || x.high != y.high || x.states != y.states ||
+        if (x.channel != y.channel || x.persistStartMs != y.persistStartMs || x.low != y.low || x.high != y.high || x.states != y.states ||
             x.persistMs != y.persistMs || x.placeholder != y.placeholder || x.bypassed != y.bypassed)
             return false;
     }
@@ -609,7 +615,7 @@ TEST(limits_pages_fit_a_packet_and_put_the_limits_back_together) {
     LimitsAssembler a;
     bool done = false;
     // Out of order, with a repeat: the set is only complete once.
-    const uint8_t order[] = {5, 2, 0, 0, 4, 1, 3};
+    const uint8_t order[] = {5, 2, 0, 0, 6, 4, 1, 3};
     int completions = 0;
     for (uint8_t pg : order) {
         if (pg >= pages) continue;
@@ -739,39 +745,28 @@ TEST(simulated_vesc_and_servo_faults_are_reported) {
     CHECK(fault[0] == 5);
 }
 
-// A log written by firmware before v0.6 (format 1: no actuator health in
-// the sample) must still decode.
-TEST(log_reader_reads_format_1_samples) {
-    const uint32_t session = 0x0F0F1234u;
-    std::vector<uint8_t> payload;
-    auto u8 = [&](uint8_t v) { payload.push_back(v); };
-    auto u16 = [&](uint16_t v) { u8(static_cast<uint8_t>(v)); u8(static_cast<uint8_t>(v >> 8)); };
-    auto u32 = [&](uint32_t v) { u16(static_cast<uint16_t>(v)); u16(static_cast<uint16_t>(v >> 16)); };
-    auto f32 = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); u32(u); };
-    u32(123);                                   // tick
-    u8(static_cast<uint8_t>(State::Armed)); u8(0); u8(kNoChannel); u8(3);
-    u32(static_cast<uint32_t>(-50));            // tMs
-    u16(0x0101); u16(0x00C0); u16(flag::LinkAlive); u16(check::Link);
-    f32(1); f32(2); f32(3); f32(4);
-    u8(kChannelCount);
-    for (uint8_t i = 0; i < kChannelCount; ++i) f32(static_cast<float>(i));
-    for (uint8_t i = 0; i < kChannelCount; ++i) u8(0);
-    std::vector<uint8_t> rec = {0x48, 0x4C, static_cast<uint8_t>(LogType::Sample), 0,
-                                static_cast<uint8_t>(payload.size()), static_cast<uint8_t>(payload.size() >> 8),
-                                10, 0, 0, 0};
-    rec.insert(rec.end(), payload.begin(), payload.end());
-    const uint32_t c = crc32(rec.data(), rec.size(), session);
-    for (int i = 0; i < 4; ++i) rec.push_back(static_cast<uint8_t>(c >> (8 * i)));
-    LogRecord r;
-    size_t pos = 0;
-    CHECK(logNextRecord(rec.data(), rec.size(), &pos, session, r, true));
-    uint32_t tick = 0;
-    Telemetry t;
-    t.actHealth = 0xFFFF;
-    CHECK(logDecodeSample(r, tick, t));
-    CHECK(tick == 123 && t.state == State::Armed && t.stageSeconds == 3 && t.tMs == -50);
-    CHECK(t.actHealth == 0 && t.vescFault[0] == 0);
-    CHECK(t.value[10] == 10.0f && t.tvcCmdDeg[1] == 4.0f);
+// Rev B changed the channel table: a log of another format (or another
+// channel count) is refused, not read with the channels shifted.
+TEST(log_reader_refuses_other_formats) {
+    for (uint16_t format : {uint16_t{3}, uint16_t{kLogFormatVersion + 1}}) {
+        std::vector<uint8_t> ring(16 * kLogSector);
+        LogWriter w(ring.data(), ring.size());
+        Card card;
+        LogFileHeader h = makeHeader(0x0F0F1234u);
+        h.formatVersion = format;
+        w.begin(h, 0);
+        card.close(w);
+        const auto recs = card.records();
+        LogFileHeader back;
+        CHECK(!recs.empty() && !logDecodeFileHeader(recs[0], back));
+    }
+    std::vector<uint8_t> ring(16 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x0F0F1234u), 0);
+    card.close(w);
+    LogFileHeader back;
+    CHECK(logDecodeFileHeader(card.records()[0], back) && back.formatVersion == 4);
 }
 
 int main() {

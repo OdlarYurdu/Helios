@@ -64,9 +64,24 @@ struct Stand {
     // When the mains closed during the last shutdown.
     int32_t loxMainClosedAt = -1, fuelMainClosedAt = -1;
 
+    // What the PCU sees: the transmitters, then Sequencer::condition()
+    // (gauge/absolute, FT-14 calculated), as PcuRuntime::tick does.
+    uint8_t broken = kNoChannel;  // a channel whose wire is cut
+    int events[32] = {};          // per EventCode
+    // Raw sensor readings changed by a test before Sequencer::condition().
+    std::function<void(Snapshot&, State)> tweak;
+    void read() {
+        plant.read(snap);
+        if (tweak) tweak(snap, seq.state());
+        if (broken < kChannelCount) {
+            snap.value[broken] = 0;
+            snap.status[broken] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+        }
+        seq.condition(snap, ms);
+    }
     void step() {
         ++ms;
-        plant.read(snap);
+        read();
         const uint16_t before = seq.outputs();
         seq.step(ms, snap, heartbeat);
         const uint16_t now = seq.outputs();
@@ -82,8 +97,7 @@ struct Stand {
             ++mainstageMs;
         }
         Event e;
-        while (seq.popEvent(e)) {
-        }
+        while (seq.popEvent(e)) ++events[static_cast<int>(e.code) & 31];
     }
     void run(uint32_t n) {
         for (uint32_t i = 0; i < n; ++i) step();
@@ -96,7 +110,7 @@ struct Stand {
         return seq.state() == s;
     }
     AckResult cmd(Cmd c, uint32_t arg = 0) {
-        plant.read(snap);
+        read();
         return seq.command(Command{c, arg}, ms, snap);
     }
     // SAFE -> READY, checking each step on the way.
@@ -203,26 +217,102 @@ TEST(every_channel_has_a_bus) {
     CHECK(std::strcmp(busText("CAN 1"), "VESC 1 · CAN1 (isolated)") == 0);
 }
 
-TEST(pair_voting_rules) {
+TEST(two_sensor_group_voting) {
     float v[kChannelCount] = {};
     uint8_t st[kChannelCount] = {};
-    v[ch::PT04_1] = 3.80f;
-    v[ch::PT04_2] = 3.84f;
-    Reading r = readPair(v, st, ch::PT04_1, ch::PT04_2, true);
-    CHECK(r.valid && !r.disagree && std::fabs(r.value - 3.82f) < 1e-4f);
+    const VoteTolerance tol;  // 5 % of the mean and 1 % of the range
+    v[ch::PT07_1] = 3.80f;
+    v[ch::PT07_2] = 3.84f;
+    Reading r = readGroup(v, st, grp::PT07, true, tol);
+    CHECK(r.valid && !r.disagree && r.used == 2 && std::fabs(r.value - 3.82f) < 1e-4f);
 
-    v[ch::PT04_2] = 4.6f;  // 19 % apart
-    r = readPair(v, st, ch::PT04_1, ch::PT04_2, true);
+    v[ch::PT07_2] = 4.6f;  // 19 % apart
+    r = readGroup(v, st, grp::PT07, true, tol);
     CHECK(r.valid && r.disagree && r.value == 4.6f);  // high limit: take the higher
-    r = readPair(v, st, ch::PT04_1, ch::PT04_2, false);
+    CHECK(std::fabs(r.spread - 0.8f) < 1e-4f);
+    r = readGroup(v, st, grp::PT07, false, tol);
     CHECK(r.value == 3.80f);                          // low limit: take the lower
 
-    st[ch::PT04_1] = static_cast<uint8_t>(ChannelStatus::WireBroken);
-    r = readPair(v, st, ch::PT04_1, ch::PT04_2, true);
-    CHECK(r.valid && !r.disagree && r.value == 4.6f);  // broken one is ignored
+    st[ch::PT07_1] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+    r = readGroup(v, st, grp::PT07, true, tol);
+    CHECK(r.valid && !r.disagree && r.used == 1 && r.value == 4.6f);  // broken one is ignored
 
-    st[ch::PT04_2] = static_cast<uint8_t>(ChannelStatus::Short);
-    CHECK(!readPair(v, st, ch::PT04_1, ch::PT04_2, true).valid);
+    st[ch::PT07_2] = static_cast<uint8_t>(ChannelStatus::Short);
+    CHECK(!readGroup(v, st, grp::PT07, true, tol).valid);
+
+    // readVoted: a group member gives the group; a single sensor itself.
+    st[ch::PT07_1] = st[ch::PT07_2] = 0;
+    v[ch::PT07_2] = 3.84f;
+    CHECK(std::fabs(readVoted(v, st, ch::PT07_2, true, tol).value - 3.82f) < 1e-4f);
+    v[ch::PT04] = 3.7f;
+    r = readVoted(v, st, ch::PT04, true, tol);
+    CHECK(r.valid && r.used == 1 && r.value == 3.7f);
+}
+
+// Small values: 5 % of a near-zero mean is nothing, so the second tolerance
+// (1 % of the sensor range) keeps two idle sensors from "disagreeing".
+TEST(vote_tolerance_has_a_range_floor) {
+    float v[kChannelCount] = {};
+    uint8_t st[kChannelCount] = {};
+    v[ch::PT07_1] = 0.02f;
+    v[ch::PT07_2] = 0.08f;  // 0.06 bar apart, under 1 % of 0..10 bar
+    CHECK(!readGroup(v, st, grp::PT07, true, VoteTolerance{}).disagree);
+    CHECK(readGroup(v, st, grp::PT07, true, VoteTolerance{5.0f, 0.1f}).disagree);
+}
+
+// Chamber pressure: PT-28, PT-29-1, PT-29-2, 2 out of 3 by the median.
+TEST(chamber_pressure_is_the_median_of_three) {
+    float v[kChannelCount] = {};
+    uint8_t st[kChannelCount] = {};
+    const VoteTolerance tol;
+    CHECK(kGroups[grp::PC].count == 3);
+    v[ch::PT28] = 20.0f;
+    v[ch::PT29_1] = 20.1f;
+    v[ch::PT29_2] = 19.9f;
+    Reading r = readGroup(v, st, grp::PC, false, tol);
+    CHECK(r.valid && !r.disagree && r.used == 3 && r.value == 20.0f);
+
+    // One sensor reads 0 (drifted, or a stuck transmitter): the median
+    // ignores it and the floor does not trip; the group warns.
+    v[ch::PT29_2] = 0.0f;
+    r = readGroup(v, st, grp::PC, false, tol);
+    CHECK(r.valid && r.disagree && r.value == 20.0f);
+    // One reads high: the same, either way.
+    v[ch::PT29_2] = 35.0f;
+    r = readGroup(v, st, grp::PC, true, tol);
+    CHECK(r.valid && r.disagree && r.value == 20.1f);
+
+    // One failed: the two left vote like a pair.
+    st[ch::PT29_2] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+    r = readGroup(v, st, grp::PC, false, tol);
+    CHECK(r.valid && !r.disagree && r.used == 2 && std::fabs(r.value - 20.05f) < 1e-4f);
+    // Two failed: the last one alone.
+    st[ch::PT29_1] = static_cast<uint8_t>(ChannelStatus::Stale);
+    r = readGroup(v, st, grp::PC, false, tol);
+    CHECK(r.valid && r.used == 1 && r.value == 20.0f);
+    // All failed: no reading -> "no healthy sensor" abort in MAINSTAGE.
+    st[ch::PT28] = static_cast<uint8_t>(ChannelStatus::Short);
+    CHECK(!readGroup(v, st, grp::PC, false, tol).valid);
+}
+
+TEST(groups_are_consistent) {
+    for (uint8_t g = 0; g < kGroupCount; ++g) {
+        const SensorGroup& sg = kGroups[g];
+        CHECK(sg.count >= 2 && sg.count <= kMaxGroupSize);
+        for (uint8_t m = 0; m < sg.count; ++m) {
+            CHECK(sg.member[m] < kChannelCount);
+            CHECK(groupOf(sg.member[m]) == g);
+            CHECK(kChannels[sg.member[m]].unit == kChannels[sg.member[0]].unit);
+        }
+        CHECK(findGroup(sg.tag) == g);
+    }
+    CHECK(groupOf(ch::PT04) == kNoGroup);
+    CHECK(findGroup("PT-04") == kNoGroup);
+    // Every redline names the first member of its group.
+    for (size_t i = 0; i < kRedlineCount; ++i) {
+        const uint8_t g = groupOf(kRedlines[i].channel);
+        if (g != kNoGroup) CHECK(kGroups[g].member[0] == kRedlines[i].channel);
+    }
 }
 
 // ------------------------------------------------------------- sequencer --
@@ -256,10 +346,10 @@ TEST(plant_refill_restores_tanks) {
     CHECK(s.toReady());
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(s.runUntil(State::Safing, 30000));
-    s.plant.read(s.snap);
+    s.read();
     CHECK(s.snap.value[ch::LT06] < 80.0f);
     s.plant.refill();
-    s.plant.read(s.snap);
+    s.read();
     CHECK(s.snap.value[ch::LT06] > 91.0f && s.snap.value[ch::LT09] > 91.0f);
 }
 
@@ -278,7 +368,7 @@ TEST(nominal_hot_fire_10s) {
     CHECK(s.mainstageMs >= 9000 && s.mainstageMs <= 10000);
     CHECK(s.maxPc > 18.2f && s.maxPc < 26.0f);
     CHECK(s.loxMainClosedAt > 0 && s.fuelMainClosedAt - s.loxMainClosedAt == 200);
-    s.plant.read(s.snap);
+    s.read();
     CHECK(s.snap.value[ch::LT06] > 5.0f && s.snap.value[ch::LT09] > 5.0f);
 }
 
@@ -294,13 +384,13 @@ TEST(pumps_at_26_krpm_reach_the_design_pressures) {
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(s.runUntil(State::Mainstage, 20000));
     s.run(1500);
-    s.plant.read(s.snap);
-    CHECK(std::fabs(s.snap.value[ch::ST12] - 26.0f) < 0.5f && std::fabs(s.snap.value[ch::ST19] - 26.0f) < 0.5f);
+    s.read();
+    CHECK(std::fabs(s.snap.value[ch::ST12_1] - 26.0f) < 0.5f && std::fabs(s.snap.value[ch::ST19_1] - 26.0f) < 0.5f);
     CHECK(std::fabs(s.snap.value[ch::PT13] - 27.0f) < 1.5f);
-    CHECK(std::fabs(s.snap.value[ch::PT20] - 32.0f) < 1.5f);
+    CHECK(std::fabs(s.snap.value[ch::PT20_1] - 32.0f) < 1.5f);
     CHECK(std::fabs(s.snap.value[ch::PT28] - 20.0f) < 1.0f);
     std::printf("    (26 krpm: LOX out %.1f bar, fuel out %.1f bar, Pc %.1f bar(a))\n", s.snap.value[ch::PT13],
-                s.snap.value[ch::PT20], s.snap.value[ch::PT28]);
+                s.snap.value[ch::PT20_1], s.snap.value[ch::PT28]);
 }
 
 // The pump model scales from the design speed (affinity law): the same pumps
@@ -355,9 +445,9 @@ TEST(pumps_with_30_percent_less_rise_cannot_reach_pc) {
     CHECK(s.runUntil(State::Safing, 40000));
     const AbortReason why = s.seq.abortReason();
     CHECK(why == AbortReason::StartPcLow ||
-          (why == AbortReason::Redline && (s.seq.abortChannel() == ch::PT28 || s.seq.abortChannel() == ch::PT29)));
+          (why == AbortReason::Redline && s.seq.abortChannel() == ch::PT28));
     CHECK(s.mainstageMs < 500);
-    s.plant.read(s.snap);
+    s.read();
     std::printf("    (30 %% less rise: %s, max Pc in mainstage %.1f bar(a))\n", abortReasonText(why), s.maxPc);
 }
 
@@ -433,7 +523,7 @@ TEST(pump_overspeed_trips) {
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(s.runUntil(State::Shutdown, 20000));
     CHECK(s.seq.abortReason() == AbortReason::Redline);
-    CHECK(s.seq.abortChannel() == ch::ST12);
+    CHECK(s.seq.abortChannel() == ch::ST12_1);
 }
 
 // The LOX and fuel pumps can run at different speeds (one set point each in
@@ -460,9 +550,9 @@ TEST(pump_speed_limits_clear_set_point) {
     int found = 0;
     for (size_t i = 0; i < kRedlineCount; ++i) {
         const Redline& r = kRedlines[i];
-        if (r.channel != ch::ST12 && r.channel != ch::ST19) continue;
+        if (r.channel != ch::ST12_1 && r.channel != ch::ST19_1) continue;
         ++found;
-        const float sp = cfg.pumpSetpointKrpm[r.channel == ch::ST12 ? 0 : 1];
+        const float sp = cfg.pumpSetpointKrpm[r.channel == ch::ST12_1 ? 0 : 1];
         if (r.low > -kNoLimit) CHECK(r.low <= 0.9f * sp);
         if (r.high < kNoLimit) CHECK(r.high >= 1.1f * sp);
     }
@@ -478,16 +568,182 @@ TEST(lox_tank_overpressure_aborts_cold) {
     CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
     CHECK(s.runUntil(State::Safing, 60000));
     CHECK(s.seq.abortReason() == AbortReason::Redline);
-    CHECK(s.seq.abortChannel() == ch::PT04_1);
+    CHECK(s.seq.abortChannel() == ch::PT04);
     CHECK(!(s.seq.outputs() & bit(out::V4_LOX_VENT)));  // vent de-energised = open
 }
 
-TEST(broken_wire_blocks_fire_but_pair_still_works) {
+// PT-04 is one sensor in Rev B: no backup, so when it fails with the tanks
+// pressurised the run stops ("no healthy sensor").
+TEST(pt04_failure_aborts_no_healthy_sensor) {
     Stand s;
-    s.plant.setFault(SimFault::BrokenWirePT04A, true);
-    CHECK(s.toReady());  // tank band uses PT-04-2 alone
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+    s.run(2000);
+    s.plant.setFault(SimFault::PT04Fails, true);
+    CHECK(s.runUntil(State::Safing, 1000));
+    CHECK(s.seq.abortReason() == AbortReason::NoHealthySensor);
+    CHECK(s.seq.abortChannel() == ch::PT04);
+}
+
+// A broken wire on one of a pair: the pair keeps working on the other one,
+// but FIRE needs every abort sensor healthy.
+TEST(broken_wire_blocks_fire_but_group_still_works) {
+    Stand s;
+    s.broken = ch::PT07_1;
+    CHECK(s.toReady());  // fuel tank band uses PT-07-2 alone
     CHECK(!(s.seq.checks() & check::SensorsOk));
     CHECK(s.cmd(Cmd::Fire) == AckResult::Interlock);
+}
+
+// PT-20-2 drifts away from PT-20-1: after vote.warn_ms the PCU raises the
+// group warning (event + telemetry bit); nothing aborts.
+TEST(drifting_pair_member_warns_once) {
+    Stand s;
+    s.run(10);
+    s.plant.setFault(SimFault::PairDrift, true);
+    // Pumps stopped: PT-20 reads ~tank pressure; the drift alone (3 bar) is
+    // far apart at that level.
+    int events = 0;
+    for (int i = 0; i < 15000; ++i) {
+        ++s.ms;
+        s.read();
+        s.seq.step(s.ms, s.snap, true);
+        const float pumps[2] = {0, 0};
+        s.plant.step(1, s.seq.outputs(), pumps);
+        Event e;
+        while (s.seq.popEvent(e)) {
+            if (e.code == EventCode::PairDisagree) {
+                ++events;
+                CHECK(e.arg == grp::PT20 && e.channel == ch::PT20_1);
+                CHECK(e.value > 0.5f);  // the spread when it was raised
+            }
+        }
+    }
+    CHECK(events == 1);
+    CHECK(s.seq.pairWarning());
+    CHECK((s.seq.groupWarnings() >> grp::PT20) & 1u);
+    CHECK(s.seq.state() == State::Safe);
+    Telemetry t;
+    s.seq.fillTelemetry(t);
+    CHECK((t.groupWarn >> grp::PT20) & 1u);
+    CHECK(t.flags & flag::PairWarning);
+}
+
+// IT-36 battery current, Rev B: > 250 A while the pumps spin up, so the
+// 300 A limit holds for 300 ms in START (redline.IT-36-1.high.start_ms) and
+// 50 ms after it.
+TEST(it36_current_limit_has_a_start_allowance) {
+    const SequencerConfig cfg;
+    bool found = false;
+    for (size_t i = 0; i < kRedlineCount; ++i) {
+        const Redline& r = kRedlines[i];
+        if (r.channel != ch::IT36_1A && r.channel != ch::IT36_2A) continue;
+        found = true;
+        CHECK(r.high == 300.0f && r.persistMs == 50 && r.persistStartMs == 300 && r.placeholder);
+        CHECK(std::strncmp(r.owner, "EL", 2) == 0);
+    }
+    CHECK(found);
+
+    // 320 A on both sensors of battery 1 for 250 ms of START: no abort.
+    Stand s;
+    uint32_t startAt = 0;
+    s.tweak = [&](Snapshot& sn, State st) {
+        if (st != State::Start) return;
+        if (!startAt) startAt = s.ms;
+        if (s.ms - startAt < 250) sn.value[ch::IT36_1A] = sn.value[ch::IT36_1B] = 320.0f;
+    };
+    CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 30000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+
+    // Held past 300 ms in START: abort on IT-36-1.
+    Stand b;
+    b.tweak = [&](Snapshot& sn, State st) {
+        if (st == State::Start) sn.value[ch::IT36_1A] = sn.value[ch::IT36_1B] = 320.0f;
+    };
+    CHECK(b.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(b.toReady());
+    CHECK(b.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(b.runUntil(State::Start, 20000));
+    b.run(280);
+    CHECK(b.seq.state() == State::Start);
+    CHECK(b.runUntil(State::Shutdown, 100));
+    CHECK(b.seq.abortReason() == AbortReason::Redline && b.seq.abortChannel() == ch::IT36_1A);
+
+    // In MAINSTAGE the plain 50 ms.
+    Stand m;
+    m.tweak = [&](Snapshot& sn, State st) {
+        if (st == State::Mainstage) sn.value[ch::IT36_2A] = sn.value[ch::IT36_2B] = 320.0f;
+    };
+    CHECK(m.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(m.toReady());
+    CHECK(m.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(m.runUntil(State::Mainstage, 20000));
+    m.run(45);
+    CHECK(m.seq.state() == State::Mainstage);
+    CHECK(m.runUntil(State::Shutdown, 20));
+    CHECK(m.seq.abortChannel() == ch::IT36_2A);
+}
+
+// FT-14 is calculated from the LOX injector drop (PT-15 + ambient - Pc):
+// 0.52 L/s at the design point with CdA 16 mm^2, and it agrees with the
+// LT-06 level fall (no FlowMismatch warning).
+TEST(ft14_is_calculated_and_cross_checked) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(2500);
+    s.read();
+    CHECK(s.snap.status[ch::FT14] == static_cast<uint8_t>(ChannelStatus::Ok));
+    CHECK(std::fabs(s.snap.value[ch::FT14] - 0.52f) < 0.05f);
+    CHECK(std::fabs(s.seq.ft14LevelLps() - 0.52f) < 0.1f);
+    std::printf("    (FT-14 %.3f L/s from dP, %.3f L/s from the LT-06 fall)\n", s.snap.value[ch::FT14],
+                s.seq.ft14LevelLps());
+    CHECK(s.runUntil(State::Safing, 20000));
+    CHECK(s.events[static_cast<int>(EventCode::FlowMismatch)] == 0);
+
+    // A wrong CdA (twice the area) reads ~2x: the cross-check warns, no abort.
+    SequencerConfig cfg;
+    cfg.ft14CdAmm2 = 32.0f;
+    Stand w;
+    w.seq = Sequencer(cfg);
+    CHECK(w.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    CHECK(w.toReady());
+    CHECK(w.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(w.runUntil(State::Safing, 30000));
+    CHECK(w.events[static_cast<int>(EventCode::FlowMismatch)] >= 1);
+    CHECK(w.seq.abortReason() == AbortReason::None);
+
+    // No Pc sensor left: FT-14 cannot be calculated -> Stale, not a number.
+    Snapshot sn;
+    for (auto& st : sn.status) st = 0;
+    sn.status[ch::PT28] = sn.status[ch::PT29_1] = sn.status[ch::PT29_2] =
+        static_cast<uint8_t>(ChannelStatus::WireBroken);
+    Sequencer q;
+    q.condition(sn, 1);
+    CHECK(sn.status[ch::FT14] == static_cast<uint8_t>(ChannelStatus::Stale));
+}
+
+// A gauge transmitter set as "absolute" reads 1 atm low: PT-04 never gets
+// into its band, so pressurisation times out (the safe failure).
+TEST(gauge_sensor_set_as_absolute_reads_low) {
+    Stand s;
+    s.plant.setFault(SimFault::GaugeAsAbsolute, true);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+    s.run(15000);
+    CHECK(s.snap.value[ch::PT04] < 3.0f);
+    CHECK(s.snap.value[ch::PT07_1] > 3.5f);
+    CHECK(s.runUntil(State::Safing, 120000));
+    CHECK(s.seq.abortReason() == AbortReason::PressurizeTimeout);
 }
 
 TEST(slow_precharge_fails) {

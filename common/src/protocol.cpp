@@ -109,6 +109,7 @@ void writeLimitsBody(Writer& w, const LimitsPage& p) {
             w.f32(c.nomLow);
             w.f32(c.nomHigh);
             w.u16(c.nomStates);
+            w.u8(static_cast<uint8_t>(c.reference));
         }
     } else if (p.kind == LimitsPageKind::Keys) {
         const uint8_t n = p.keyCount <= kLimitsMaxKeys ? p.keyCount : kLimitsMaxKeys;
@@ -122,11 +123,11 @@ void writeLimitsBody(Writer& w, const LimitsPage& p) {
         for (uint8_t i = 0; i < n; ++i) {
             const Redline& r = p.redline[i];
             w.u8(r.channel);
-            w.u8(r.pair);
             w.f32(r.low);
             w.f32(r.high);
             w.u16(r.states);
             w.u16(r.persistMs);
+            w.u16(r.persistStartMs);
             w.u8(static_cast<uint8_t>((r.placeholder ? kRlPlaceholder : 0) | (r.bypassed ? kRlBypassed : 0)));
         }
     }
@@ -283,6 +284,9 @@ bool decodeLimitsPage(const uint8_t* p, size_t n, LimitsPage& out) {
             c.nomLow = r.f32();
             c.nomHigh = r.f32();
             c.nomStates = r.u16();
+            const uint8_t ref = r.u8();
+            if (ref > static_cast<uint8_t>(PressureRef::Gauge)) return false;
+            c.reference = static_cast<PressureRef>(ref);
         }
     } else if (out.kind == LimitsPageKind::Keys) {
         out.keyCount = r.u8();
@@ -296,16 +300,16 @@ bool decodeLimitsPage(const uint8_t* p, size_t n, LimitsPage& out) {
         for (uint8_t i = 0; i < out.count; ++i) {
             Redline& rl = out.redline[i];
             rl.channel = r.u8();
-            rl.pair = r.u8();
             rl.low = r.f32();
             rl.high = r.f32();
             rl.states = r.u16();
             rl.persistMs = r.u16();
+            rl.persistStartMs = r.u16();
             const uint8_t f = r.u8();
             rl.placeholder = (f & kRlPlaceholder) != 0;
             rl.bypassed = (f & kRlBypassed) != 0;
             rl.owner = nullptr;
-            if (rl.channel >= kChannelCount || (rl.pair != kNoChannel && rl.pair >= kChannelCount)) return false;
+            if (rl.channel >= kChannelCount) return false;
         }
     }
     return r.ok() && r.atEnd() && out.pageCount > 0 && out.page < out.pageCount;
@@ -337,6 +341,8 @@ size_t encodeTelemetry(const Header& hdr, const Telemetry& t, uint8_t* buf, size
     w.u16(t.actHealth);
     w.u8(t.vescFault[0]);
     w.u8(t.vescFault[1]);
+    w.u32(t.groupWarn);
+    w.f32(t.ft14LevelLps);
     w.u8(kChannelCount);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.f32(t.value[i]);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.u8(t.status[i]);
@@ -428,6 +434,8 @@ bool decodeTelemetry(const uint8_t* p, size_t n, Telemetry& t) {
     t.actHealth = r.u16();
     t.vescFault[0] = r.u8();
     t.vescFault[1] = r.u8();
+    t.groupWarn = r.u32();
+    t.ft14LevelLps = r.f32();
     if (r.u8() != kChannelCount) return false;  // channel table out of step
     for (uint8_t i = 0; i < kChannelCount; ++i) t.value[i] = r.f32();
     for (uint8_t i = 0; i < kChannelCount; ++i) t.status[i] = r.u8();

@@ -82,15 +82,22 @@ struct LimitsInfo {
     bool ok() const { return error == LimitsError::None; }
 };
 
-// Per channel: the sensor range and the nominal band.
+// What a pressure sensor measures against (range.TAG.reference).
+enum class PressureRef : uint8_t { Absolute = 0, Gauge = 1 };
+
+// Per channel: the sensor range, the pressure reference and the nominal band.
 struct ChannelSetup {
-    // Sensor range. For a 4-20 mA transmitter on an ADS131M08 (pressure,
-    // level, flow, thrust) this IS the calibration: min at 4 mA, max at 20 mA.
-    // Battery volts / amps: max at 1 V on the ADC; vibration: max at 0.8 V rms.
-    // Other channels: the range the console draws. Abort limits must lie
-    // inside it.
+    // Sensor range. For a 4-20 mA transmitter (min at 4 mA, max at 20 mA) or
+    // a 0.5-4.5 V sensor (min at 0.5 V, max at 4.5 V) this IS the
+    // calibration. Other channels: the range the console draws. Abort limits
+    // must lie inside it.
     float min = 0;
     float max = 0;
+    // Pressure channels: the sensor reads against vacuum or the air around
+    // it. On a bar(a) channel the PCU adds ambient.bar_a to a gauge sensor;
+    // on a bar channel it takes it off an absolute sensor. Not used for
+    // other units.
+    PressureRef reference = PressureRef::Gauge;
     // Nominal band: where the value should be in the states in nomStates.
     // Console only (amber value, a log line): it never aborts.
     // nomStates == 0: no band.

@@ -20,6 +20,8 @@ QString value(int channel, float v) {
         case Unit::KN: decimals = 2; break;
         case Unit::V: decimals = 1; break;
         case Unit::Deg: decimals = 2; break;
+        case Unit::BarRms: decimals = 2; break;
+        case Unit::Wet: return v > 0.5f ? QStringLiteral("wet") : QStringLiteral("dry");
         default: decimals = 1; break;
     }
     return QStringLiteral("%1 %2").arg(static_cast<double>(v), 0, 'f', decimals).arg(QString::fromUtf8(unitText(c.unit)));
@@ -80,7 +82,14 @@ QString event(const Event& e) {
         case EventCode::SensorRecovered:
             return QStringLiteral("Sensor OK again: %1").arg(channelLabel(e.channel));
         case EventCode::PairDisagree:
-            return QStringLiteral("Warning: the two sensors of %1 differ by more than 5 %").arg(channelLabel(e.channel));
+            return QStringLiteral("Warning: the redundant sensors of %1 disagree (spread %2); the PCU uses the safe value")
+                .arg(e.arg < kGroupCount ? QStringLiteral("%1 %2").arg(QString::fromUtf8(kGroups[e.arg].tag),
+                                                                         QString::fromUtf8(kGroups[e.arg].label))
+                                         : channelLabel(e.channel))
+                .arg(value(e.channel, e.value));
+        case EventCode::FlowMismatch:
+            return QStringLiteral("Warning: FT-14 (from injector dP) does not match the LOX level drop: %1 L/s from LT-06")
+                .arg(static_cast<double>(e.value), 0, 'f', 3);
         case EventCode::PrechargeDone:
             return QStringLiteral("Pre-charge done, motor channel %1 (bus %2 V)").arg(e.arg).arg(static_cast<double>(e.value), 0, 'f', 1);
         case EventCode::HeartbeatLost: return QStringLiteral("PCU lost our heartbeat");
@@ -95,6 +104,49 @@ QString event(const Event& e) {
                 .arg(channelLabel(e.channel));
     }
     return QStringLiteral("Event %1").arg(static_cast<int>(e.code));
+}
+
+bool groupSafeHigh(int group) {
+    if (group < 0 || group >= kGroupCount) return true;
+    bool high = false, any = false;
+    for (size_t i = 0; i < kRedlineCount; ++i) {
+        if (groupOf(kRedlines[i].channel) != group) continue;
+        any = true;
+        high |= kRedlines[i].high < kNoLimit;
+    }
+    return !any || high;
+}
+
+Reading groupReading(int group, const Telemetry& t, const VoteTolerance& tol) {
+    return readGroup(t.value, t.status, static_cast<uint8_t>(group), groupSafeHigh(group), tol);
+}
+
+QString groupText(int group, const Telemetry& t, const VoteTolerance& tol) {
+    if (group < 0 || group >= kGroupCount) return {};
+    const SensorGroup& g = kGroups[group];
+    const Reading r = groupReading(group, t, tol);
+    QStringList members;
+    for (uint8_t m = 0; m < g.count; ++m) {
+        const uint8_t c = g.member[m];
+        members << (t.status[c] == static_cast<uint8_t>(ChannelStatus::Ok)
+                        ? value(c, t.value[c]).section(QLatin1Char(' '), 0, 0)
+                        : QString::fromUtf8(statusText(static_cast<ChannelStatus>(t.status[c]))));
+    }
+    if (!r.valid) return QStringLiteral("%1: no healthy sensor (%2)").arg(QString::fromUtf8(g.tag), members.join(QStringLiteral(" / ")));
+    const QString how = r.disagree ? QStringLiteral("APART, using %1 side").arg(groupSafeHigh(group) ? QStringLiteral("high")
+                                                                                                       : QStringLiteral("low"))
+                        : r.used == 3 ? QStringLiteral("median")
+                        : r.used == 2 ? QStringLiteral("mean")
+                                      : QStringLiteral("one sensor");
+    return QStringLiteral("%1 %2 %3 (%4)").arg(QString::fromUtf8(g.tag), how, value(g.member[0], r.value),
+                                               members.join(QStringLiteral(" / ")));
+}
+
+QString referenceText(int channel, const ChannelSetup& setup) {
+    if (channel < 0 || channel >= kChannelCount) return {};
+    const Unit u = kChannels[channel].unit;
+    if (u != Unit::Bar && u != Unit::BarA) return {};
+    return setup.reference == PressureRef::Gauge ? QStringLiteral("gauge") : QStringLiteral("absolute");
 }
 
 }  // namespace fmt

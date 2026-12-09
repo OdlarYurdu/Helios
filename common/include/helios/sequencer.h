@@ -43,12 +43,21 @@ public:
     uint8_t redlineCount() const { return redlineCount_; }
     // Copy of the limits in use (owner texts point into kRedlines).
     Limits limits() const;
-    // Bit per channel whose abort limit the limits file switched off.
-    uint64_t bypassedChannels() const { return bypassedCh_; }
+    // A channel whose abort limit the limits file switched off.
+    bool channelBypassed(uint8_t c) const { return c < kChannelCount && bypassed_[c]; }
+    bool anyBypassed() const { return anyBypassed_; }
 
     // Call once per millisecond. heartbeatOk = a ground-station heartbeat
     // arrived within cfg.heartbeatTimeoutMs.
     void step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk);
+
+    // Before step(), on the raw snapshot from the sensors (PcuRuntime does
+    // it): gauge sensors on bar(a) channels get ambient.bar_a added (and
+    // absolute sensors on gauge channels lose it), and the calculated FT-14
+    // is filled in. Telemetry and the log carry the result.
+    void condition(Snapshot& s, uint32_t nowMs);
+    // LOX flow from the LT-06 fall over ft14.check_window_ms [L/s] (0 until known).
+    float ft14LevelLps() const { return ft14LevelLps_; }
 
     // Operator command from the ground station.
     AckResult command(const Command& c, uint32_t nowMs, const Snapshot& s);
@@ -64,7 +73,10 @@ public:
     uint8_t abortChannel() const { return abortChannel_; }
     uint8_t stageSeconds() const { return stageSeconds_; }
     uint16_t checks() const { return checks_; }
-    bool pairWarning() const { return pairWarning_; }
+    // Redundant sensors that disagree (vote.warn_ms): any group, and a bit per group.
+    bool pairWarning() const { return groupWarn_ != 0; }
+    uint32_t groupWarnings() const { return groupWarn_; }
+    VoteTolerance voteTolerance() const { return VoteTolerance{cfg_.votePct, cfg_.voteSpanPct}; }
     bool prechargeDone() const { return precharge_[0].done && precharge_[1].done; }
     const SequencerConfig& config() const { return cfg_; }
 
@@ -104,7 +116,8 @@ private:
     // Sensor ranges and nominal bands: not used here, kept so that limits()
     // gives the ground station and the log the whole file.
     ChannelSetup chan_[kChannelCount] = {};
-    uint64_t bypassedCh_ = 0;
+    bool bypassed_[kChannelCount] = {};
+    bool anyBypassed_ = false;
     LimitsInfo limitsInfo_;
     State state_ = State::Safe;
     uint32_t enteredAt_ = 0;
@@ -132,9 +145,16 @@ private:
     uint16_t persist_[kMaxRedlines] = {};
     uint8_t lastStatus_[kChannelCount] = {};
     bool heartbeatOk_ = false;
-    bool pairWarning_ = false;
-    static constexpr uint16_t kPairWarnMs = 200;
-    uint16_t pairDisagreeMs_ = 0;
+    uint32_t groupWarn_ = 0;                 // bit per group (grp::)
+    uint32_t groupApartMs_[kGroupCount] = {};  // consecutive ms apart
+    uint32_t groupAgreeMs_[kGroupCount] = {};  // consecutive ms together (clears the warning)
+    // FT-14 cross-check: LT-06 level a window ago.
+    float ft14LevelLps_ = 0;                 // LOX flow from the LT-06 fall [L/s]
+    float lt06WindowStart_ = 0;
+    uint32_t lt06WindowStartMs_ = 0;
+    bool lt06WindowValid_ = false;
+    bool ft14Mismatch_ = false;
+    uint32_t ft14MismatchSinceMs_ = 0;
     uint16_t checks_ = 0;
     uint8_t stageSeconds_ = 1;
 

@@ -2,7 +2,7 @@
 // for the tests. It is NOT a design tool: first-order lags tuned so the
 // sequence runs like the real one (pressures, chill-down, start, burn).
 //
-// Numbers come from HEL1-ELEC-002 §1–§4: Pc 20 bar, 0.52 L/s per side,
+// Numbers come from HEL1-ELEC-002 §1–§4 and sensor list Rev B: Pc 20 bar, 0.52 L/s per side,
 // 26 krpm pumps (pump team, Dec 2026), 12S packs, pump rise 23.5 / 28.5 bar
 // at the design speed.
 #pragma once
@@ -54,6 +54,13 @@ public:
     void setPumpDesignKrpm(float krpm) { if (krpm > 0) designKrpm_ = krpm; }
     float pumpDesignKrpm() const { return designKrpm_; }
 
+    // Gauge or absolute transmitter on each pressure channel (limits file:
+    // range.TAG.reference). The plant reads what that transmitter would.
+    void setReference(uint8_t c, PressureRef r) { if (c < kChannelCount) ref_[c] = r; }
+    void setReferences(const Limits& l) {
+        for (uint8_t c = 0; c < kChannelCount; ++c) ref_[c] = l.chan[c].reference;
+    }
+
 private:
     float noise(float sd);
     // Pump head rise as a fraction of the design rise (SimFault::PumpRiseLow).
@@ -91,6 +98,8 @@ private:
     float igniterA_ = 0;
     float tvcCmd_[2] = {0, 0};
     float tvcDeg_[2] = {0, 0};
+    float drift_ = 0;                          // bar, PT-20-2 (SimFault::PairDrift)
+    PressureRef ref_[kChannelCount];           // all Gauge until setReferences()
 };
 
 }  // namespace helios::sim

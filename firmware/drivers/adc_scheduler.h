@@ -1,8 +1,9 @@
-// HELIOS 1 PCU — interrupt + DMA reading of the four ADS131M08 at full rate.
+// HELIOS 1 PCU — interrupt + DMA reading of the five ADS131M08 at full rate.
 //
-// The F board runs at 32 kSPS (one frame every 31.25 µs). Polling from
-// loop() cannot keep up with that, so once the chips are configured the main
-// SPI bus belongs to this scheduler:
+// The fast board (F below; S3 with the chamber pressure since sensor list
+// Rev B, 8 kSPS; the scheduler also runs it at 32 kSPS) paces the bus.
+// Polling from loop() does not keep up with that, so once the chips are
+// configured the main SPI bus belongs to this scheduler:
 //
 //   F DRDY falling edge (interrupt) -> onFastDrdy() -> DMA reads F's frame
 //   DMA done (interrupt)            -> onDone(): frame into the ring buffer,
@@ -11,7 +12,7 @@
 //
 // A 30-byte frame at 20 MHz takes ~12 µs, so one F frame plus one S frame
 // fit in each 31.25 µs F period. The S boards (2 kSPS) keep DRDY low for
-// 500 µs, so all three are read long before their next sample.
+// 500 µs, so all four are read long before their next sample.
 //
 // If the F board is not running (missing, re-configured, or its DRDY line is
 // broken), service() from loop() reads the S boards instead, so they never
@@ -32,7 +33,7 @@ namespace helios::fw {
 
 class AdcScheduler {
 public:
-    static constexpr int kChips = 4;
+    static constexpr int kChips = 5;
     static constexpr int kRingSize = 512;  // ~14 ms of F + S frames
 
     struct Frame {

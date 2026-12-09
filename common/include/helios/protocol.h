@@ -31,13 +31,15 @@ namespace helios {
 
 // 2: TVC servo commands + ZT-40 channels; 3: limits file status;
 // 4: actuator health in Telemetry, Limits message, limit bypass;
-// 5: Limits pages carry a kind and the channel ranges / nominal bands, more keys.
-constexpr uint8_t kProtocolVersion = 5;
+// 5: Limits pages carry a kind and the channel ranges / nominal bands, more keys;
+// 6: sensor list Rev B: 78 channels, sensor groups, redlines without a pair and with
+//    a START hold time, channel pressure reference, group warnings, FT-14 cross-check.
+constexpr uint8_t kProtocolVersion = 6;
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;
 constexpr size_t kCrcSize = 4;
-constexpr size_t kMaxPacket = 512;
+constexpr size_t kMaxPacket = 1024;
 
 enum class MsgType : uint8_t {
     Telemetry = 1,  // PCU -> ground, 50 Hz
@@ -77,6 +79,10 @@ struct Telemetry {
     // fault codes (0 = none). Reports only, they never abort.
     uint16_t actHealth = 0;
     uint8_t vescFault[2] = {0, 0};
+    // Redundant sensors that disagree for vote.warn_ms: bit per group (grp::).
+    uint32_t groupWarn = 0;
+    // LOX flow from the LT-06 level fall (cross-check of the calculated FT-14).
+    float ft14LevelLps = 0;
     float value[kChannelCount] = {};
     uint8_t status[kChannelCount] = {};  // ChannelStatus
 };
@@ -108,7 +114,7 @@ struct Ack {
 // console only puts together pages of the same limits.
 constexpr uint8_t kLimitsPerPage = 16;
 constexpr uint8_t kChannelsPerPage = 20;
-constexpr uint8_t kLimitsMaxKeys = 96;
+constexpr uint8_t kLimitsMaxKeys = 128;
 
 enum class LimitsPageKind : uint8_t { Keys = 0, Redlines = 1, Channels = 2 };
 

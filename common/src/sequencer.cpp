@@ -6,7 +6,7 @@
 
 namespace helios {
 
-static_assert(kChannelCount <= 64, "Sequencer::bypassedCh_ has a bit per channel");
+static_assert(kGroupCount <= 32, "Sequencer::groupWarn_ has a bit per group");
 
 namespace {
 
@@ -37,9 +37,13 @@ bool Sequencer::setLimits(const Limits& limits) {
     for (int c = 0; c < kChannelCount; ++c) chan_[c] = limits.chan[c];
     for (auto& p : persist_) p = 0;
     limitsInfo_ = limits.info;
-    bypassedCh_ = 0;
+    for (bool& b : bypassed_) b = false;
+    anyBypassed_ = false;
     for (uint8_t i = 0; i < redlineCount_; ++i) {
-        if (redlines_[i].bypassed) bypassedCh_ |= uint64_t{1} << redlines_[i].channel;
+        if (!redlines_[i].bypassed) continue;
+        anyBypassed_ = true;
+        for (uint8_t c = 0; c < kChannelCount; ++c)
+            if (redlineCovers(redlines_[i], c)) bypassed_[c] = true;
     }
     reportBypass();
     return true;
@@ -64,6 +68,57 @@ void Sequencer::reportBypass() {
 }
 
 // ---------------------------------------------------------------- step ----
+
+void Sequencer::condition(Snapshot& s, uint32_t nowMs) {
+    const uint8_t ok = static_cast<uint8_t>(ChannelStatus::Ok);
+    // Gauge / absolute pressure.
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        if (s.status[c] != ok) continue;
+        const Unit u = kChannels[c].unit;
+        const PressureRef ref = chan_[c].reference;
+        if (u == Unit::BarA && ref == PressureRef::Gauge) s.value[c] += cfg_.ambientBarA;
+        if (u == Unit::Bar && ref == PressureRef::Absolute) s.value[c] -= cfg_.ambientBarA;
+    }
+
+    // FT-14 LOX flow from the injector pressure drop.
+    const Reading pc = readGroup(s.value, s.status, grp::PC, false, voteTolerance());
+    const Reading inj = readChannel(s.value, s.status, ch::PT15);
+    if (pc.valid && inj.valid && cfg_.loxDensityKgM3 > 0) {
+        const float dpPa = (inj.value + cfg_.ambientBarA - pc.value) * 1.0e5f;
+        const float speed = dpPa > 0 ? std::sqrt(2.0f * dpPa / cfg_.loxDensityKgM3) : 0.0f;  // m/s
+        s.value[ch::FT14] = cfg_.ft14CdAmm2 * 1.0e-6f * speed * 1000.0f;                       // L/s
+        s.status[ch::FT14] = ok;
+    } else {
+        s.value[ch::FT14] = 0;
+        s.status[ch::FT14] = static_cast<uint8_t>(ChannelStatus::Stale);
+    }
+
+    // Slow cross-check in MAINSTAGE: the LOX the LT-06 level says has gone.
+    const Reading level = readChannel(s.value, s.status, ch::LT06);
+    if (state_ != State::Mainstage || !level.valid) {
+        lt06WindowValid_ = false;
+        ft14Mismatch_ = false;
+        ft14LevelLps_ = 0;
+        return;
+    }
+    if (!lt06WindowValid_) {
+        lt06WindowValid_ = true;
+        lt06WindowStart_ = level.value;
+        lt06WindowStartMs_ = nowMs;
+        return;
+    }
+    const uint32_t window = cfg_.ft14CheckWindowMs ? cfg_.ft14CheckWindowMs : 1000;
+    if (nowMs - lt06WindowStartMs_ < window) return;
+    const float litres = (lt06WindowStart_ - level.value) / 100.0f * cfg_.tankLitres[0];
+    ft14LevelLps_ = litres / (static_cast<float>(nowMs - lt06WindowStartMs_) / 1000.0f);
+    lt06WindowStart_ = level.value;
+    lt06WindowStartMs_ = nowMs;
+    const float calc = s.status[ch::FT14] == ok ? s.value[ch::FT14] : 0.0f;
+    const float ref = std::fmax(std::fabs(ft14LevelLps_), 0.05f);
+    const bool mismatch = std::fabs(calc - ft14LevelLps_) > cfg_.ft14CheckPct / 100.0f * ref;
+    if (mismatch && !ft14Mismatch_) push(EventCode::FlowMismatch, ch::FT14, 0, ft14LevelLps_);
+    ft14Mismatch_ = mismatch;
+}
 
 void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
     now_ = nowMs;
@@ -281,26 +336,26 @@ void Sequencer::watchSwitches(const Snapshot& s, uint32_t now) {
 }
 
 void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
-    // Warning only: a redundant pair that disagrees.
-    bool disagree = false;
-    uint8_t firstBad = kNoChannel;
-    const uint8_t pairs[3][2] = {{ch::PT04_1, ch::PT04_2}, {ch::PT07_1, ch::PT07_2}, {ch::PT28, ch::PT29}};
-    for (const auto& p : pairs) {
-        if (readPair(s.value, s.status, p[0], p[1], true).disagree) {
-            disagree = true;
-            if (firstBad == kNoChannel) firstBad = p[0];
+    // Warning only: redundant sensors that disagree. Raised per group once it
+    // stays apart for vote.warn_ms, and cleared once it stays together as
+    // long: during a fast transient (start, shutdown) two sensors with
+    // different response times disagree for a few milliseconds, and noise
+    // at the tolerance edge must not raise the warning again and again.
+    const VoteTolerance tol = voteTolerance();
+    for (uint8_t g = 0; g < kGroupCount; ++g) {
+        const uint32_t bit = uint32_t{1} << g;
+        const Reading rd = readGroup(s.value, s.status, g, true, tol);
+        if (!rd.disagree) {
+            groupApartMs_[g] = 0;
+            if (groupAgreeMs_[g] < 0xFFFFFFFFu) ++groupAgreeMs_[g];
+            if (groupAgreeMs_[g] >= cfg_.voteWarnMs) groupWarn_ &= ~bit;
+            continue;
         }
-    }
-    // Raise the warning only if the pair stays apart for 200 ms: during a
-    // fast transient (start, shutdown) two sensors with different response
-    // times disagree for a few milliseconds, and that is not a fault.
-    if (!disagree) {
-        pairDisagreeMs_ = 0;
-        pairWarning_ = false;
-    } else if (pairDisagreeMs_ < kPairWarnMs) {
-        if (++pairDisagreeMs_ == kPairWarnMs) {
-            pairWarning_ = true;
-            push(EventCode::PairDisagree, firstBad, 0, 0);
+        groupAgreeMs_[g] = 0;
+        if (groupApartMs_[g] < 0xFFFFFFFFu) ++groupApartMs_[g];
+        if (!(groupWarn_ & bit) && groupApartMs_[g] >= cfg_.voteWarnMs) {
+            groupWarn_ |= bit;
+            push(EventCode::PairDisagree, kGroups[g].member[0], g, rd.spread);
         }
     }
 
@@ -313,12 +368,12 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
         bool tripped = false;
         AbortReason why = AbortReason::Redline;
         if (r.low > -kNoLimit) {
-            const Reading rd = readPair(s.value, s.status, r.channel, r.pair, false);
+            const Reading rd = readVoted(s.value, s.status, r.channel, false, tol);
             if (!rd.valid) { tripped = true; why = AbortReason::NoHealthySensor; }
             else if (rd.value < r.low) tripped = true;
         }
         if (!tripped && r.high < kNoLimit) {
-            const Reading rd = readPair(s.value, s.status, r.channel, r.pair, true);
+            const Reading rd = readVoted(s.value, s.status, r.channel, true, tol);
             if (!rd.valid) { tripped = true; why = AbortReason::NoHealthySensor; }
             else if (rd.value > r.high) tripped = true;
         }
@@ -327,7 +382,8 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
             continue;
         }
         if (persist_[i] < 0xFFFF) ++persist_[i];
-        if (persist_[i] >= r.persistMs) {
+        const uint16_t need = state_ == State::Start && r.persistStartMs ? r.persistStartMs : r.persistMs;
+        if (persist_[i] >= need) {
             persist_[i] = 0;
             abort(why, r.channel, now);
             return;
@@ -342,7 +398,7 @@ void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
         Precharge& p = precharge_[i];
         const uint8_t busCh = static_cast<uint8_t>(ch::BUS1 + i);
         const Reading bus = readChannel(s.value, s.status, busCh);
-        const Reading pack = readChannel(s.value, s.status, static_cast<uint8_t>(ch::ET36_1 + i));
+        const Reading pack = readGroup(s.value, s.status, static_cast<uint8_t>(grp::ET36_1 + i), false, voteTolerance());
         const bool packOk = pack.valid && pack.value >= cfg_.minPackVoltage;
 
         switch (p.phase) {
@@ -423,7 +479,7 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             } else {
                 inBand_ = false;
             }
-            if (el >= cfg_.pressurizeTimeoutMs) abort(AbortReason::PressurizeTimeout, ch::PT04_1, now);
+            if (el >= cfg_.pressurizeTimeoutMs) abort(AbortReason::PressurizeTimeout, ch::PT04, now);
             break;
 
         case State::Chilldown:
@@ -439,7 +495,7 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             } else {
                 inBand_ = false;
             }
-            if (el >= cfg_.chilldownTimeoutMs) abort(AbortReason::ChilldownTimeout, ch::TT10, now);
+            if (el >= cfg_.chilldownTimeoutMs) abort(AbortReason::ChilldownTimeout, ch::TT10_1, now);
             break;
 
         case State::Ready:
@@ -459,10 +515,10 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
 
         case State::Ignition: {
             o = feeding | bit(E1_IGNITER) | bit(HA1_SIREN);  // chill valve closes
-            const Reading ign = readChannel(s.value, s.status, ch::IT35);
+            const Reading ign = readGroup(s.value, s.status, grp::IT35, false, voteTolerance());
             if (ign.valid && ign.value >= cfg_.igniterConfirmA) igniterConfirmed_ = true;
             if (t >= cfg_.igniterConfirmByMs && !igniterConfirmed_) {
-                abort(AbortReason::IgniterNoConfirm, ch::IT35, now);
+                abort(AbortReason::IgniterNoConfirm, ch::IT35_1, now);
             } else if (t >= 0) {
                 enter(State::Start, now);
             }
@@ -582,7 +638,7 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
     bool sensorsOk = true;
     for (uint8_t i = 0; i < kChannelCount; ++i) {
         const Role r = kChannels[i].role;
-        if (bypassedCh_ & (uint64_t{1} << i)) continue;  // its limit is off: not needed for FIRE
+        if (bypassed_[i]) continue;  // its limit is off: not needed for FIRE
         if ((r == Role::Abort || r == Role::ControlAbort) &&
             s.status[i] != static_cast<uint8_t>(ChannelStatus::Ok)) {
             sensorsOk = false;
@@ -594,8 +650,8 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
 }
 
 bool Sequencer::tanksInBand(const Snapshot& s) const {
-    const Reading lox = readPair(s.value, s.status, ch::PT04_1, ch::PT04_2, true);
-    const Reading fuel = readPair(s.value, s.status, ch::PT07_1, ch::PT07_2, true);
+    const Reading lox = readChannel(s.value, s.status, ch::PT04);  // one sensor (Rev B)
+    const Reading fuel = readGroup(s.value, s.status, grp::PT07, true, voteTolerance());
     auto ok = [&](const Reading& r) {
         return r.valid && r.value >= cfg_.tankBandLowBar && r.value <= cfg_.tankBandHighBar;
     };
@@ -603,19 +659,19 @@ bool Sequencer::tanksInBand(const Snapshot& s) const {
 }
 
 bool Sequencer::loxChilled(const Snapshot& s) const {
-    const Reading temp = readChannel(s.value, s.status, ch::TT10);
+    const Reading temp = readGroup(s.value, s.status, grp::TT10, true, voteTolerance());
     const Reading inlet = readChannel(s.value, s.status, ch::PT11);
     return temp.valid && inlet.valid && temp.value <= cfg_.chillTempC && inlet.value >= cfg_.npshMinBarA;
 }
 
 bool Sequencer::pumpsStopped(const Snapshot& s) const {
-    const Reading a = readChannel(s.value, s.status, ch::ST12);
-    const Reading b = readChannel(s.value, s.status, ch::ST19);
+    const Reading a = readGroup(s.value, s.status, grp::ST12, true, voteTolerance());
+    const Reading b = readGroup(s.value, s.status, grp::ST19, true, voteTolerance());
     return a.valid && b.valid && a.value < cfg_.pumpsStoppedKrpm && b.value < cfg_.pumpsStoppedKrpm;
 }
 
 float Sequencer::chamberPressure(const Snapshot& s) const {
-    const Reading pc = readPair(s.value, s.status, ch::PT28, ch::PT29, false);
+    const Reading pc = readGroup(s.value, s.status, grp::PC, false, voteTolerance());
     return pc.valid ? pc.value : 0.0f;
 }
 
@@ -636,16 +692,18 @@ void Sequencer::fillTelemetry(Telemetry& t) const {
     uint16_t f = 0;
     if (heartbeatOk_) f |= flag::LinkAlive;
     if (state_ != State::Safe) f |= flag::ConfigLocked;
-    if (pairWarning_) f |= flag::PairWarning;
+    if (groupWarn_) f |= flag::PairWarning;
     if (countdown_) f |= flag::CountdownActive;
     if (limitsInfo_.ok()) f |= flag::LimitsOk;
-    if (bypassedCh_) f |= flag::LimitBypass;
+    if (anyBypassed_) f |= flag::LimitBypass;
     t.flags = static_cast<uint16_t>((t.flags & (flag::SimMode | flag::SdOk)) | f);
     t.limitsSource = static_cast<uint8_t>(limitsInfo_.source);
     t.limitsError = static_cast<uint8_t>(limitsInfo_.error);
     t.limitsVersion = limitsInfo_.version;
     t.limitsLine = limitsInfo_.line;
     t.limitsCrc = limitsInfo_.crc;
+    t.groupWarn = groupWarn_;
+    t.ft14LevelLps = ft14LevelLps_;
 }
 
 void Sequencer::push(EventCode code, uint8_t channel, uint16_t arg, float value) {

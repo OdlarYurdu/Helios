@@ -45,6 +45,7 @@ float flowAtRise(float riseBar, float scale) {
 
 Plant::Plant(uint32_t seed) : rng_(seed) {
     switches_ = bit(in::SAFE_CHAIN) | bit(in::ARM_KEY) | bit(in::VALVES_SW) | bit(in::IGNITER_SW);
+    for (auto& r : ref_) r = PressureRef::Gauge;
 }
 
 float Plant::noise(float sd) { return sd * gauss_(rng_); }
@@ -88,6 +89,10 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], cons
         const bool stuck = i == 0 && fault(SimFault::TvcServoStuck);
         if (servoPower && !stuck) lag(tvcDeg_[i], tvcCmd_[i], 0.15f, dt);
     }
+
+    // PT-20-2 drifts high at 0.3 bar/s up to +3 bar (SimFault::PairDrift).
+    if (fault(SimFault::PairDrift)) drift_ = std::min(3.0f, drift_ + 0.3f * dt);
+    else drift_ = 0.0f;
 
     // Tanks: He through the regulator when V1 is open and the vent is shut.
     const bool heOpen = on(o, V1_HE_ISOLATION) && heBar_ > 10.0f;
@@ -186,8 +191,15 @@ void Plant::read(Snapshot& s) {
     s.inputs = in;
 
     float* v = s.value;
-    auto pr = [&](uint8_t c, float x) {  // pressure with 0.1 % of span noise
-        v[c] = x + noise(0.001f * (kChannels[c].max - kChannels[c].min));
+    // Pressure with 0.1 % of span noise. The model works in bar(g) for Bar
+    // channels and bar(a) for BarA channels; the transmitter sends what its
+    // own reference says (range.TAG.reference), and Sequencer::condition()
+    // turns it back into the channel's unit.
+    auto pr = [&](uint8_t c, float x) {
+        float g = kChannels[c].unit == Unit::BarA ? x - kAtm : x;  // gauge
+        if (c == ch::PT04 && fault(SimFault::GaugeAsAbsolute)) g -= kAtm;
+        const float sensor = ref_[c] == PressureRef::Absolute ? g + kAtm : g;
+        v[c] = sensor + noise(0.001f * (kChannels[c].max - kChannels[c].min));
     };
     const float loxInletA = kAtm + loxTank_ + 0.10f - 0.4f * (qLox_ / kNominalFlow) * (qLox_ / kNominalFlow);
     const float fuelInletA = kAtm + fuelTank_ + 0.08f - 0.4f * (qFuel_ / kNominalFlow) * (qFuel_ / kNominalFlow);
@@ -196,62 +208,85 @@ void Plant::read(Snapshot& s) {
     const float loxOut = loxInletA - kAtm + rs * kLoxRiseBar * r0 * r0 * (loxMainPos_ < 0.5f ? 1.1f : 1.0f);
     const float fuelOut = fuelInletA - kAtm + rs * kFuelRiseBar * r1 * r1 * (fuelMainPos_ < 0.5f ? 1.1f : 1.0f);
     const float ql = qLox_ / kNominalFlow, qf = qFuel_ / kNominalFlow;
+    const float regulator = loxTank_ > 0.5f || fuelTank_ > 0.5f ? kRegulatorBar : 0.0f;
 
     pr(ch::PT01, heBar_);
     v[ch::TT02] = 22.0f + noise(0.05f);
-    pr(ch::PT03, loxTank_ > 0.5f || fuelTank_ > 0.5f ? kRegulatorBar : 0.0f);
-    pr(ch::PT04_1, loxTank_);
-    pr(ch::PT04_2, loxTank_ + 0.02f);
+    pr(ch::PT03_1, regulator);
+    pr(ch::PT03_2, regulator);
+    pr(ch::PT04, loxTank_);
     v[ch::TT05] = -183.0f + noise(0.1f);
     v[ch::LT06] = loxLevel_ + noise(0.1f);
+    const float points[4] = {25, 50, 75, 100};
+    for (int i = 0; i < 4; ++i) v[ch::LP06_25 + i] = loxLevel_ >= points[i] - 0.5f ? 1.0f : 0.0f;
     pr(ch::PT07_1, fuelTank_);
     pr(ch::PT07_2, fuelTank_ - 0.02f);
     v[ch::TT08] = 18.0f + noise(0.05f);
     v[ch::LT09] = fuelLevel_ + noise(0.1f);
-    v[ch::TT10] = loxInletC_ + noise(0.1f);
+    v[ch::TT10_1] = loxInletC_ + noise(0.1f);
+    v[ch::TT10_2] = loxInletC_ + 0.3f + noise(0.1f);
     pr(ch::PT11, loxInletA);
-    v[ch::ST12] = rpm_[0] + overspeed_;
-    v[ch::VT12] = 1.5f + 12.0f * r0 * r0 + std::fabs(noise(0.3f));
+    v[ch::ST12_1] = rpm_[0] + overspeed_ + noise(0.01f);
+    v[ch::ST12_2] = rpm_[0] + overspeed_ + noise(0.01f);
+    for (int i = 0; i < 2; ++i) v[ch::VT12_1 + i] = 1.5f + 12.0f * r0 * r0 + std::fabs(noise(0.3f));
     pr(ch::PT13, loxOut);
-    v[ch::FT14] = qLox_ + noise(0.003f);
+    v[ch::FT14] = 0.0f;  // calculated by the PCU (Sequencer::condition), not measured
     pr(ch::PT15, std::max(0.0f, loxOut - 2.0f * ql * ql));
     v[ch::TT16] = loxInjC_ + noise(0.1f);
     v[ch::TT17] = 18.0f + noise(0.05f);
-    pr(ch::PT18, fuelInletA);
-    v[ch::ST19] = rpm_[1];
-    v[ch::VT19] = 1.5f + 13.0f * r1 * r1 + std::fabs(noise(0.3f));
-    pr(ch::PT20, fuelOut);
-    v[ch::FT21] = qFuel_;
+    pr(ch::PT18_1, fuelInletA);
+    pr(ch::PT18_2, fuelInletA);
+    v[ch::ST19_1] = rpm_[1] + noise(0.01f);
+    v[ch::ST19_2] = rpm_[1] + noise(0.01f);
+    for (int i = 0; i < 2; ++i) v[ch::VT19_1 + i] = 1.5f + 13.0f * r1 * r1 + std::fabs(noise(0.3f));
+    pr(ch::PT20_1, fuelOut);
+    pr(ch::PT20_2, fuelOut + drift_);
+    v[ch::FT21_1] = qFuel_ + noise(0.002f);
+    v[ch::FT21_2] = qFuel_ + noise(0.002f);
     pr(ch::PT22, std::max(0.0f, fuelOut - 2.0f * qf * qf));
     v[ch::TT23] = 19.0f + noise(0.2f);
     v[ch::TT24] = jacketMidC_ + noise(0.3f);
     pr(ch::PT25, std::max(0.0f, fuelOut - 7.0f * qf * qf));
-    v[ch::TT26] = jacketOutC_ + noise(0.3f);
+    v[ch::TT26_1] = jacketOutC_ + noise(0.3f);
+    v[ch::TT26_2] = jacketOutC_ + noise(0.3f);
     pr(ch::PT27, std::max(0.0f, fuelOut - 7.0f * qf * qf));
     pr(ch::PT28, pc_);
-    pr(ch::PT29, pc2_ + 0.05f);
+    v[ch::PT28D] = (burning_ ? 0.3f : 0.0f) + std::fabs(noise(burning_ ? 0.05f : 0.005f));
+    pr(ch::PT29_1, pc2_ + 0.05f);
+    pr(ch::PT29_2, pc2_ - 0.03f);
     v[ch::TT30] = wallC_[0] + noise(0.5f);
-    v[ch::TT31] = wallC_[1] + noise(0.5f);
+    v[ch::TT31_1] = wallC_[1] + noise(0.5f);
+    v[ch::TT31_2] = wallC_[1] + noise(0.5f);
     v[ch::TT32] = wallC_[2] + noise(0.5f);
     v[ch::VT33] = (burning_ ? 25.0f : 0.5f) + std::fabs(noise(burning_ ? 2.0f : 0.1f));
     v[ch::WT34] = std::max(0.0f, 2.2f * (pc_ - kAtm) / kPcRiseBar) + noise(0.005f);
-    v[ch::IT35] = std::max(0.0f, igniterA_ + noise(0.02f));
-    v[ch::IT36_1] = std::max(0.0f, packI_[0] + noise(0.3f));
-    v[ch::IT36_2] = std::max(0.0f, packI_[1] + noise(0.3f));
-    v[ch::ZT40_1] = tvcDeg_[0] + noise(0.02f);
-    v[ch::ZT40_2] = tvcDeg_[1] + noise(0.02f);
-    v[ch::ET36_1] = packVoc_[0] - packI_[0] * kPackOhm + noise(0.02f);
-    v[ch::ET36_2] = packVoc_[1] - packI_[1] * kPackOhm + noise(0.02f);
+    v[ch::IT35_1] = std::max(0.0f, igniterA_ + noise(0.02f));
+    v[ch::IT35_2] = std::max(0.0f, igniterA_ + noise(0.02f));
+    for (int i = 0; i < 2; ++i) {
+        const uint8_t it = i == 0 ? ch::IT36_1A : ch::IT36_2A;
+        const uint8_t et = i == 0 ? ch::ET36_1A : ch::ET36_2A;
+        const float volts = packVoc_[i] - packI_[i] * kPackOhm;
+        v[it] = std::max(0.0f, packI_[i] + noise(0.3f));
+        v[it + 1] = std::max(0.0f, packI_[i] + noise(0.3f));
+        v[et] = volts + noise(0.02f);
+        v[et + 1] = volts + noise(0.02f);
+    }
     for (int i = 0; i < 4; ++i) v[ch::TT37_1 + i] = packC_[i] + noise(0.05f);
-    v[ch::TT38] = escC_[0];
-    v[ch::TT39] = escC_[1];
+    v[ch::TT38_1] = escC_[0] + noise(0.1f);
+    v[ch::TT38_2] = escC_[0] + noise(0.1f);
+    v[ch::TT38_CAN] = escC_[0];
+    v[ch::TT39_1] = escC_[1] + noise(0.1f);
+    v[ch::TT39_2] = escC_[1] + noise(0.1f);
+    v[ch::TT39_CAN] = escC_[1];
     v[ch::BUS1] = bus_[0];
     v[ch::BUS2] = bus_[1];
+    v[ch::ZT40_1] = tvcDeg_[0] + noise(0.02f);
+    v[ch::ZT40_2] = tvcDeg_[1] + noise(0.02f);
 
     for (uint8_t i = 0; i < kChannelCount; ++i) s.status[i] = static_cast<uint8_t>(ChannelStatus::Ok);
-    if (fault(SimFault::BrokenWirePT04A)) {
-        v[ch::PT04_1] = 0.0f;
-        s.status[ch::PT04_1] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+    if (fault(SimFault::PT04Fails)) {
+        v[ch::PT04] = 0.0f;
+        s.status[ch::PT04] = static_cast<uint8_t>(ChannelStatus::WireBroken);
     }
     if (fault(SimFault::PackTempsNotFitted)) {
         for (int i = 0; i < 4; ++i) {
