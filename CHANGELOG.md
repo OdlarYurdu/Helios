@@ -2,6 +2,45 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## v0.7.0 — 9 Dec — one settings file for everything, pumps at 26 krpm
+
+Protocol **v5** and SD log format **3**: flash the PCU and install the console
+from the same release (a mismatch is named in the event log). Copy the new
+`config/helios1-limits.txt` to the SD card (an old file still reads: keys it
+leaves out keep their built-in values).
+
+- **Every setting in one text file.** `helios1-limits.txt` (SD card; the
+  simulator and the console with `--limits`) now also holds:
+  - the states each abort limit is active in (`redline.TAG.low.states = MAINSTAGE`, or `ALL`),
+  - every sensor range (`range.PT-28 = 0 .. 40`): the PCU scales the 4-20 mA
+    transmitters with it, and every abort limit must lie inside it,
+  - a nominal band per sensor (`nominal.PT-13 = 24.3 .. 29.7`,
+    `nominal.PT-13.states = MAINSTAGE`, or `none`),
+  - PCU hardware constants: motor pole pairs, speed pulses per rev, VESC CAN
+    ids, FT-21 K factor, TVC servo centres and µs/° (negative = mirrored),
+    ZT-40 feedback calibration,
+  - the PCU's IP address (`net.pcu_ip`).
+  New error *not a state name*, new cross-checks (see docs/LIMITS.md). The
+  file may be 32 kB (was 16 kB). The firmware builds its drivers from the file
+  at boot instead of from constants.
+- **Nominal bands on the console.** New *Nominal* column in **All channels**.
+  Outside its band for 0.5 s (not in the first 2 s after a state change) a
+  value turns amber, the header shows `⚠ PT-13 off nominal` and the event log
+  gets a warning line. Never an abort. Built-in bands are PLACEHOLDERS (±10 %,
+  pumps ±5 %).
+- **Pumps 26 krpm** for both pumps (was 46). One value per pump in the file
+  (`pump.lox_krpm`, `pump.fuel_krpm`); new `pump.design_krpm` (simulator pump
+  model: head × (n / 26 krpm)², so the outlet pressures stay LOX ~27 bar, fuel
+  ~32 bar, Pc 20 bar) and `pump.max_krpm` (VESC clamp, 28). Overspeed limit
+  30 krpm, underspeed in MAINSTAGE 22 krpm: PLACEHOLDER until the pump team
+  confirms. The "55 krpm impeller at 46 krpm" model is gone.
+- **PT-28 range 0 .. 40 bar(a)** (was 0 .. 30), like PT-29.
+- The PCU sends the whole file to the console (6 pages, one every 100 ms) and
+  logs it; `helios1-logdecode` writes `_ranges.csv`. Format 2 logs still
+  decode, their Limits records are skipped.
+- `helios1-ground --limits <file>` without `--pcu` connects to `net.pcu_ip`.
+- 9 new tests (149).
+
 ## v0.6.0 — 9 Dec — before the hot fire: TT-37 bypass, actuator health, limits on the console
 
 Protocol **v4** and SD log format **2**: flash the PCU and install the console

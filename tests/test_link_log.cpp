@@ -224,7 +224,7 @@ TEST(log_round_trip_every_record_type) {
     t.inputs = 0x03FF;
     t.flags = flag::LinkAlive;
     t.checks = check::kAllForFire;
-    t.pumpCmdKrpm[0] = 46.0f;
+    t.pumpCmdKrpm[0] = 26.0f;
     t.pumpCmdKrpm[1] = 45.5f;
     t.tvcCmdDeg[0] = 5.0f;
     t.tvcCmdDeg[1] = -5.0f;
@@ -562,6 +562,12 @@ Limits oddLimits() {
     l.cfg.tankLitres[0] = 9.5f;
     l.redlines[3].high = 4.25f;
     l.redlines[5].persistMs = 333;
+    l.redlines[7].states = stateBit(State::Mainstage) | stateBit(State::Start);
+    l.chan[ch::PT28].max = 45.0f;
+    l.chan[ch::TT24].nomLow = 40.0f;
+    l.chan[ch::TT24].nomHigh = 90.0f;
+    l.chan[ch::TT24].nomStates = stateBit(State::Mainstage);
+    l.chan[ch::ZT40_2].min = -12.0f;  // the last page
     for (uint8_t i = 0; i < l.redlineCount; ++i)
         if (l.redlines[i].channel == ch::TT37_2) l.redlines[i].bypassed = true;
     l.info.source = LimitsSource::File;
@@ -575,6 +581,13 @@ bool sameLimits(const Limits& a, const Limits& b) {
     if (a.info.source != b.info.source || a.info.error != b.info.error || a.info.version != b.info.version ||
         a.info.crc != b.info.crc)
         return false;
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        const ChannelSetup& x = a.chan[c];
+        const ChannelSetup& y = b.chan[c];
+        if (x.min != y.min || x.max != y.max || x.nomLow != y.nomLow || x.nomHigh != y.nomHigh ||
+            x.nomStates != y.nomStates)
+            return false;
+    }
     for (uint8_t i = 0; i < a.redlineCount; ++i) {
         const Redline& x = a.redlines[i];
         const Redline& y = b.redlines[i];
@@ -590,12 +603,13 @@ bool sameLimits(const Limits& a, const Limits& b) {
 TEST(limits_pages_fit_a_packet_and_put_the_limits_back_together) {
     const Limits l = oddLimits();
     const uint8_t pages = limitsPageCount(l);
-    CHECK(pages == 1 + (l.redlineCount + kLimitsPerPage - 1) / kLimitsPerPage);
+    CHECK(pages == 1 + (l.redlineCount + kLimitsPerPage - 1) / kLimitsPerPage +
+                       (kChannelCount + kChannelsPerPage - 1) / kChannelsPerPage);
     CHECK(limitsKeyCount() <= kLimitsMaxKeys);
     LimitsAssembler a;
     bool done = false;
     // Out of order, with a repeat: the set is only complete once.
-    const uint8_t order[] = {2, 0, 0, 1};
+    const uint8_t order[] = {5, 2, 0, 0, 4, 1, 3};
     int completions = 0;
     for (uint8_t pg : order) {
         if (pg >= pages) continue;

@@ -4,7 +4,7 @@
 [![release](https://img.shields.io/github/v/release/OdlarYurdu/Helios?label=release)](https://github.com/OdlarYurdu/Helios/releases/latest)
 
 Software for the HELIOS 1 engine test stand (LOX / 90 % ethanol, electric pumps at
-**46 krpm**).
+**26 krpm**).
 
 **Status (Dec 2026):** there is no hardware yet. The operator console, the link,
 the test sequence and the Teensy 4.1 firmware drivers are written and tested on a
@@ -14,7 +14,7 @@ against fake chips. **The firmware has not run on a real Teensy yet.**
 The newest version is always on [Releases → latest](https://github.com/OdlarYurdu/Helios/releases/latest)
 (the *release* badge above updates by itself). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
-![Ground station during a 10 s simulated burn at 46 krpm](docs/screenshot-mainstage.png)
+![Ground station during a 10 s simulated burn](docs/screenshot-mainstage.png)
 
 ## What is in this repository
 
@@ -25,10 +25,10 @@ The newest version is always on [Releases → latest](https://github.com/OdlarYu
 | **Simulator** | `sim/` | `helios1-sim` pretends to be the PCU: the real sequencer and `PcuRuntime` at 1 kHz against a simple model of the stand, over real UDP. |
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). |
-| **Limits file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt) goes on the PCU's SD card: abort limits, timings, pump speeds. No good file → no ARM. See [limits](docs/LIMITS.md). |
-| **Tests** | `tests/`, `firmware/test/` | 140 tests in 8 programs: protocol, sensor voting, 3 s and 10 s burns, every abort path, tank size and pump rise, the burn-time estimate, the limits file and its TT-37 bypass, the limits and actuator health sent to the console and the SD log, link, the watchdog kick, the bench shell, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
+| **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file**, read at startup by the PCU (from its SD card), the simulator and the console: abort limits and the states they work in, timings, pump speeds, sensor ranges, nominal bands, hardware constants (VESC ids, pole pairs, servo centres, feedback calibration, K factors) and the PCU's IP address. No good file → no ARM. See [settings file](docs/LIMITS.md). |
+| **Tests** | `tests/`, `firmware/test/` | 149 tests in 8 programs: protocol, sensor voting, 3 s and 10 s burns, every abort path, tank size and pump rise at 26 krpm, the burn-time estimate, the settings file (every key, ranges, nominal bands, limit states) and its TT-37 bypass, the limits and actuator health sent to the console and the SD log, link, the watchdog kick, the bench shell, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
 | **Windows build** | `packaging/windows/` | Ready-to-run zip (no Qt install needed), built by GitHub Actions. See [Windows](#windows-no-build-needed). |
-| **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md), [limits file](docs/LIMITS.md). |
+| **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md), [settings file](docs/LIMITS.md). |
 
 ## Windows: no build needed
 
@@ -109,10 +109,11 @@ A purple **SIMULATOR** badge shows that the data is not from the stand. Next to 
 which limits the PCU uses (`Limits: file v1 · CRC …`, or in red why ARM is refused) and whether the
 SD card is writing.
 
-The PCU sends the limit values it uses to the console within a second of the link coming up
-(protocol v4), so the limit lines, the near-limit colours and the **Abort limits** tab always show the
-PCU's own numbers. (`--limits my-limits.txt` still works: it is used until the PCU's values arrive, or
-with an older PCU.)
+The PCU sends all the settings it uses to the console within a second of the link coming up
+(protocol v5), so the limit lines, the near-limit colours, the sensor ranges, the nominal bands and the
+**Abort limits** tab always show the PCU's own numbers. (`--limits my-limits.txt` still works: it is
+used until the PCU's values arrive. It also sets the PCU address from `net.pcu_ip`, so with the
+simulator add `--pcu 127.0.0.1`.)
 
 ### A full test, step by step
 
@@ -124,7 +125,7 @@ with an older PCU.)
    becomes **READY / HOLD**.
 4. Check the **Go / no-go** list. All lamps green → **FIRE** is enabled.
 5. **FIRE** starts the T-10 s count. Ignition at T-1.5 s, fuel main at T0, LOX main at
-   T+0.1 s, pumps ramp to 46 krpm, burn, controlled shutdown (LOX first), purge.
+   T+0.1 s, pumps ramp to 26 krpm, burn, controlled shutdown (LOX first), purge.
 6. When the pumps stop, **SAFE** returns the stand to SAFE. The simulator then refills
    its tanks, so the next run starts full.
 
@@ -152,6 +153,7 @@ Use it to see every abort path before the real stand exists.
 | **Event log** | Aborts in white on red, errors red, warnings amber, commands blue. **Show** filters to warnings or errors only. Warnings that arrive while another tab is open are counted on the **Event log** tab. |
 | **A limit switched off** | Orange **BYPASS TT-37-1,2** in the header (tooltip: the full list), a warning line in the event log at link-up and at every ARM, and "BYPASS" in the **Abort limits** tab. Only the pack temperatures can be bypassed ([docs/LIMITS.md](docs/LIMITS.md)). |
 | **Actuators** | Amber in the header, e.g. `⚠ VESC 1: FET over temperature` (tooltip: all of them), and a log line each time one appears or clears: VESC offline or fault code, TVC servo off its command or without feedback, main valve switches against the command. These are reports: the PCU does not abort on them. |
+| **Off nominal** | Each channel can have a nominal band in the settings file (`nominal.PT-13 = 24.3 .. 29.7`, in MAINSTAGE). Outside it for 0.5 s: the value turns amber in the **All channels** tab (column *Nominal*), the header shows `⚠ PT-13 off nominal`, and the event log gets a warning line, another when it is back. Not checked in the first 2 s after a state change. A warning only: **never an abort**. The built-in bands are placeholders. |
 | **Burn time vs propellant** | Under **Test stage**: `Propellant for about 8.2 s of burn`. If the burn time does not fit, it turns amber (`expect an LT-06 abort near T+8 s`), **Set** needs a second click, and the READY hint repeats it. From the limits file (`tank.*`, `burn.*`) and the tank levels now. |
 
 Every test is recorded to `~/helios1-recordings/helios1_<date>_<time>.csv`
@@ -170,7 +172,10 @@ Fixed addresses, no DHCP:
 
 ```bash
 ./build/helios1-ground --pcu 10.10.0.10
+./build/helios1-ground --limits config/helios1-limits.txt   # the same: address from net.pcu_ip
 ```
+
+The PCU's address is `net.pcu_ip` in the settings file (gateway: .1 of the same /24); the UDP ports are fixed.
 
 ## Safety: what this software does and does not do
 
@@ -192,17 +197,19 @@ way to stop the stand.
 | # | Item | Owner |
 |---|---|---|
 | 1 | Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, tank level, vibration, wall temperatures …). See the **Abort limits** tab, [`common/src/redlines.cpp`](common/src/redlines.cpp) and [docs/SEQUENCE.md](docs/SEQUENCE.md). | P1–P4, S3 |
-| 2 | Pump speeds: LOX pump 46 krpm is fixed; the fuel pump is being redesigned and also runs at 46 krpm until its team answers (each pump has its own set point in the limits file: `pump.lox_krpm`, `pump.fuel_krpm`). Speed limits: underspeed 38 krpm, overspeed still 62 krpm (+35 %). | Pump team, fuel pump team |
+| 2 | Pump speeds: **26 krpm for both pumps** (was 46; set points `pump.lox_krpm`, `pump.fuel_krpm` in the limits file). Speed limits are **PLACEHOLDER**: overspeed 30 krpm (26 × 1.15), underspeed in MAINSTAGE 22 krpm (26 × 0.85), VESC set point clamp 28 krpm (`pump.max_krpm`). | Pump team |
 | 3 | **A 10 s burn does not fit in the 6.6 L tanks.** In the simulator the LOX level limit (5 %) stops it about 8.5 s after T0 (7.5 s of mainstage). The console now warns before **Set** and in READY, but the tank still needs to be bigger, the chill-down shorter, or the burn shorter. The console's estimate uses placeholder tank volumes and flows (`tank.*`, `burn.*` in the limits file). | S3, P3/P4 |
-| 4 | **Pump curve at 46 krpm**: with a 55 krpm impeller the rise drops by 30 % and the simulator shows Pc near 16 bar(a), **under the 18.2 bar floor: every burn would abort**. Needs the real curve (or an impeller sized for 46 krpm). | Pump team |
+| 4 | **Pump team to confirm the outlet pressures at 26 krpm** (LOX ~27 bar, fuel ~32 bar, so Pc reaches 20 bar). The simulator assumes impellers redesigned for 26 krpm (`pump.design_krpm`); if the pumps miss their curve by 30 %, Pc settles near 16 bar(a), **under the 18.2 bar floor: every burn aborts** (simulator fault "Pumps: 30 % less rise"). | Pump team |
 | 5 | **Pin map**: [`firmware/src/pins.h`](firmware/src/pins.h) does not match the pin map in ELEC-002 §6.3 (different SPI split, CAN, I/O boards, and pins 5/6 are DRDY lines instead of WDT_KICK/DO_EN). The watchdog kick is written and tested but sits on placeholder pin 54 until the schematic decides. | EL |
-| 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor) and the TVC hold angle are placeholders. | EL, TVC |
+| 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor), servo centres and direction, VESC ids and pole pairs, and the TVC hold angle are placeholders. They are all in the settings file now (`pump.*`, `vesc.*`, `flow.*`, `tvc.*`): set them from the parts and measurements, no firmware change needed. | EL, TVC |
 | 7 | **ADS131M08** is out of stock at DigiKey until June 2027: order early or choose an alternative. | EL |
 | 8 | **Pack temperatures TT-37-1..4 have no sensor chosen yet**, so the firmware reports them as "not fitted". With the default limits file **every ARM aborts after 0.5 s** ("no healthy sensor"). Until the sensor is chosen, `redline.TT-37-N.bypass = 1` in the limits file switches off that one limit; the console, the event log and the SD log show it as **BYPASS** ([docs/LIMITS.md](docs/LIMITS.md)). The pack then has **no over-temperature abort**: watch it another way, and choose the sensor and its scaling before a hot fire. | EL |
+| 9 | **Nominal bands** in the settings file are placeholders (±10 % of the design point, pumps ±5 %), and the ranges of the 4-20 mA transmitters must match the parts that are fitted: the PCU scales with `range.TAG` (PT-28 is now 0 .. 40 bar(a)). | P1–P4, EL |
 
-The PCU reads limits, timings and pump speeds from the SD card file ([docs/LIMITS.md](docs/LIMITS.md));
-the built-in values are in [`common/include/helios/config.h`](common/include/helios/config.h) and
-[`common/src/redlines.cpp`](common/src/redlines.cpp).
+The PCU reads every setting from the SD card file ([docs/LIMITS.md](docs/LIMITS.md)); the built-in
+values are in [`common/include/helios/config.h`](common/include/helios/config.h),
+[`common/src/redlines.cpp`](common/src/redlines.cpp), [`common/src/channels.cpp`](common/src/channels.cpp)
+(ranges) and [`common/src/limits.cpp`](common/src/limits.cpp) (nominal bands).
 
 ## PCU buses (proposed, Dec 2026)
 
@@ -225,7 +232,8 @@ vibration channels. The console's channel table shows the chip and bus of every 
 - HEL1-ELEC-002 Rev A (11 Nov 2026) — channels, ranges, DAQ map, outputs, inputs, safety chain, abort table
 - HEL1-ELEC-001 Rev A (5 Nov 2026) — sequencer states, firmware structure, safety layers
 - "Electronics: sensors and communication" (15 Nov 2026) — two-sensor averaging rule
-- Pump team (Dec 2026) — 46 krpm LOX pump set point (fuel pump: placeholder)
+- Pump team (Dec 2026) — 26 krpm set point for both pumps, impellers redesigned for it
+- Team decision (Dec 2026) — PT-28 range 0 .. 40 bar(a), like PT-29
 
 ## Next steps
 

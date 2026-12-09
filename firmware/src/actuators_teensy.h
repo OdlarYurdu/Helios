@@ -13,11 +13,17 @@
 namespace helios {
 class Sequencer;
 struct Snapshot;
+struct Limits;
 namespace fw {
 class Actuators;
 struct ActuatorCommand;
 
+// Shift chain (every output off), CAN buses, pulse inputs, ADC.
 void actuatorsBegin();
+// Once, after the limits file is read: builds the VESC, servo and local
+// input drivers with the hardware settings of the file (pump.*, vesc.*,
+// tvc.*, flow.*). Until then nothing is driven and nothing is read.
+void actuatorsConfigure(const Limits& limits);
 // Once per millisecond, before the sequencer step: VESC channels (TT-38/39,
 // BUS-1/2), pulse speeds (ST-12/19, FT-21), Teensy ADC (A0-A5) and the 10
 // discrete inputs into the snapshot. Leaves the SPI channels alone.

@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 
 #include "helios/channels.h"
 #include "helios/crc32.h"
@@ -16,7 +17,7 @@ namespace {
 
 // ------------------------------------------------------------ key table ----
 
-enum class Kind : uint8_t { F32, U32, I32 };
+enum class Kind : uint8_t { F32, U32, I32, IP4 };
 
 struct Key {
     const char* section;  // starts a new block in the written file, or nullptr
@@ -33,12 +34,16 @@ constexpr size_t kF = sizeof(float);
 
 // clang-format off
 const Key kKeys[] = {
-    // Max 50: the VESC driver clamps every set point at 50 krpm
-    // (firmware/drivers/vesc_can.h, VescConfig::maxKrpm).
-    {"Pumps (VESC set points)", "pump.lox_krpm", Kind::F32, OFF(pumpSetpointKrpm), 5, 50,
-     "LOX pump (PU1) mainstage speed [krpm]. 46 fixed by the pump team."},
-    {nullptr, "pump.fuel_krpm", Kind::F32, OFF(pumpSetpointKrpm) + kF, 5, 50,
-     "Fuel pump (PU2) mainstage speed [krpm]. PLACEHOLDER: pump being redesigned."},
+    // The set points must stay at or below pump.max_krpm (cross-check), the
+    // clamp the VESC driver applies to every set point it sends.
+    {"Pumps (VESC set points)", "pump.lox_krpm", Kind::F32, OFF(pumpSetpointKrpm), 5, 60,
+     "LOX pump (PU1) mainstage speed [krpm]. 26 from the pump team."},
+    {nullptr, "pump.fuel_krpm", Kind::F32, OFF(pumpSetpointKrpm) + kF, 5, 60,
+     "Fuel pump (PU2) mainstage speed [krpm]. 26 from the pump team."},
+    {nullptr, "pump.design_krpm", Kind::F32, OFF(pumpDesignKrpm), 5, 60,
+     "Speed the impellers are designed for [krpm]. Simulator pump model only."},
+    {nullptr, "pump.max_krpm", Kind::F32, OFF(pumpMaxKrpm), 5, 60,
+     "Highest set point sent to a VESC [krpm]. PLACEHOLDER."},
     {nullptr, "pump.stopped_krpm", Kind::F32, OFF(pumpsStoppedKrpm), 0.1f, 5,
      "Below this a pump counts as stopped [krpm]."},
 
@@ -108,6 +113,30 @@ const Key kKeys[] = {
      "LOX used by the chill-down, before READY [L]."},
     {nullptr, "burn.start_litres", Kind::F32, OFF(startLitres), 0, 20,
      "Used per tank from FIRE until mainstage (count and start) [L]."},
+
+    // The PCU firmware drivers take these at boot (firmware/drivers/hw_config.h).
+    {"PCU hardware (firmware drivers), PLACEHOLDER until the parts are chosen and measured",
+     "pump.pole_pairs", Kind::U32, OFF(pumpPolePairs), 1, 50, "Pump motor pole pairs (VESC ERPM = rpm x pole pairs)."},
+    {nullptr, "pump.speed_pulses_per_rev", Kind::F32, OFF(speedPulsesPerRev), 0.1f, 100,
+     "ST-12 / ST-19 speed pickup pulses per revolution."},
+    {nullptr, "vesc.lox_can_id", Kind::U32, OFF(vescCanId), 0, 253, "VESC 1 (LOX pump, CAN1) id, as set in VESC Tool."},
+    {nullptr, "vesc.fuel_can_id", Kind::U32, OFF(vescCanId) + 4, 0, 253, "VESC 2 (fuel pump, CAN2) id, as set in VESC Tool."},
+    {nullptr, "flow.ft21_pulses_per_litre", Kind::F32, OFF(ft21PulsesPerLitre), 0, 100000,
+     "FT-21 fuel flow meter K factor [pulses/L]. 0 = not known: FT-21 reads 'not fitted'."},
+    {nullptr, "tvc.center1_us", Kind::U32, OFF(tvcCenterUs), 1000, 2000, "Servo 1 pulse at 0 deg [us]."},
+    {nullptr, "tvc.center2_us", Kind::U32, OFF(tvcCenterUs) + 4, 1000, 2000, "Servo 2 pulse at 0 deg [us]."},
+    {nullptr, "tvc.us_per_deg1", Kind::F32, OFF(tvcUsPerDeg), -100, 100,
+     "Servo 1 pulse change per degree [us/deg]; negative = servo mirrored."},
+    {nullptr, "tvc.us_per_deg2", Kind::F32, OFF(tvcUsPerDeg) + kF, -100, 100,
+     "Servo 2 pulse change per degree [us/deg]; negative = servo mirrored."},
+    {nullptr, "tvc.fb1_v_minus10", Kind::F32, OFF(tvcFbVoltsAtMinus10), 0, 3.3f, "ZT-40-1 feedback at -10 deg [V]."},
+    {nullptr, "tvc.fb1_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10), 0, 3.3f, "ZT-40-1 feedback at +10 deg [V]."},
+    {nullptr, "tvc.fb2_v_minus10", Kind::F32, OFF(tvcFbVoltsAtMinus10) + kF, 0, 3.3f, "ZT-40-2 feedback at -10 deg [V]."},
+    {nullptr, "tvc.fb2_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10) + kF, 0, 3.3f, "ZT-40-2 feedback at +10 deg [V]."},
+
+    // The console sends to this address when started with --limits and no --pcu.
+    {"Network", "net.pcu_ip", Kind::IP4, OFF(pcuIp), 0, 0,
+     "PCU address on the fiber link. The UDP ports are fixed: PCU 5005, console 5006."},
 };
 // clang-format on
 #undef OFF
@@ -122,7 +151,8 @@ double readField(const SequencerConfig& c, const Key& k) {
     const void* p = field(c, k);
     switch (k.kind) {
         case Kind::F32: { float v; std::memcpy(&v, p, sizeof v); return static_cast<double>(v); }
-        case Kind::U32: { uint32_t v; std::memcpy(&v, p, sizeof v); return static_cast<double>(v); }
+        case Kind::U32:
+        case Kind::IP4: { uint32_t v; std::memcpy(&v, p, sizeof v); return static_cast<double>(v); }
         case Kind::I32: { int32_t v; std::memcpy(&v, p, sizeof v); return static_cast<double>(v); }
     }
     return 0;
@@ -238,6 +268,41 @@ void fail(LimitsResult& res, LimitsError e, uint16_t line, const char* key) {
     std::snprintf(res.key, sizeof res.key, "%s", key ? key : "");
 }
 
+// "a .. b" -> lo, hi. 0 = ok, 1 = not "a .. b" / not numbers.
+int parseRange(const char* value, float& lo, float& hi) {
+    const char* dots = std::strstr(value, "..");
+    if (dots == nullptr) return 1;
+    char a[64], b[64];
+    const size_t na = static_cast<size_t>(dots - value);
+    if (na >= sizeof a || std::strlen(dots + 2) >= sizeof b) return 1;
+    std::memcpy(a, value, na);
+    a[na] = '\0';
+    std::snprintf(b, sizeof b, "%s", dots + 2);
+    return parseFloat(trim(a), lo) && parseFloat(trim(b), hi) ? 0 : 1;
+}
+
+constexpr float kMaxRangeAbs = 1e6f;
+
+// What a channel's range means for the PCU (same rule as
+// firmware/drivers/sensor_frontend.cpp, defaultCal).
+const char* rangeUse(uint8_t channel) {
+    const ChannelInfo& c = kChannels[channel];
+    const bool adc = c.daq && (c.daq[0] == 'S' || c.daq[0] == 'F') && c.daq[1] != '\0' &&
+                     (c.daq[1] == '.' || (c.daq[1] >= '1' && c.daq[1] <= '3'));
+    if (!adc) return "console display range";
+    switch (c.unit) {
+        case Unit::Bar:
+        case Unit::BarA:
+        case Unit::Percent:
+        case Unit::Lps:
+        case Unit::KN: return "4-20 mA transmitter: min at 4 mA, max at 20 mA";
+        case Unit::GRms: return "max at 0.8 V rms from the conditioner";
+        case Unit::V:
+        case Unit::A: return "max at 1 V on the ADC";
+        default: return "console display range";
+    }
+}
+
 // Values that are each in range but do not fit together.
 const char* crossCheck(const Limits& l) {
     const SequencerConfig& c = l.cfg;
@@ -265,15 +330,27 @@ const char* crossCheck(const Limits& l) {
         if (under && !(under->low < set)) return p ? "redline.ST-19.low < pump.fuel_krpm" : "redline.ST-12.low < pump.lox_krpm";
         if (over && !(set < over->high)) return p ? "pump.fuel_krpm < redline.ST-19.high" : "pump.lox_krpm < redline.ST-12.high";
         if (!(c.pumpsStoppedKrpm < set)) return "pump.stopped_krpm < pump set points";
+        if (!(set <= c.pumpMaxKrpm)) return p ? "pump.fuel_krpm <= pump.max_krpm" : "pump.lox_krpm <= pump.max_krpm";
+        if (over && !(c.pumpMaxKrpm < over->high))
+            return p ? "pump.max_krpm < redline.ST-19.high" : "pump.max_krpm < redline.ST-12.high";
     }
     // FIRE needs each servo within the tolerance of its hold angle, read on
     // ZT-40-1/2: the whole window must be inside what the sensor can read.
     const uint8_t tvcCh[2] = {ch::ZT40_1, ch::ZT40_2};
     for (int i = 0; i < 2; ++i) {
-        const ChannelInfo& z = kChannels[tvcCh[i]];
+        const ChannelSetup& z = l.chan[tvcCh[i]];
         if (!(c.tvcHoldDeg[i] - c.tvcToleranceDeg >= z.min && c.tvcHoldDeg[i] + c.tvcToleranceDeg <= z.max))
             return i ? "tvc.hold2_deg +- tolerance inside ZT-40-2" : "tvc.hold1_deg +- tolerance inside ZT-40-1";
+        if (!(std::fabs(c.tvcUsPerDeg[i]) >= 1.0f)) return i ? "tvc.us_per_deg2 at least 1 (or -1)" : "tvc.us_per_deg1 at least 1 (or -1)";
+        // The servo driver clamps pulses to 1000 .. 2000 us: the hold angle
+        // must not be clamped, or FIRE would never see it.
+        const float us = static_cast<float>(c.tvcCenterUs[i]) + c.tvcHoldDeg[i] * c.tvcUsPerDeg[i];
+        if (!(us >= 1000.0f && us <= 2000.0f)) return i ? "tvc.hold2_deg pulse inside 1000 .. 2000 us" : "tvc.hold1_deg pulse inside 1000 .. 2000 us";
+        if (!(std::fabs(c.tvcFbVoltsAtPlus10[i] - c.tvcFbVoltsAtMinus10[i]) >= 0.1f))
+            return i ? "tvc.fb2_v_plus10 and fb2_v_minus10 at least 0.1 V apart" : "tvc.fb1_v_plus10 and fb1_v_minus10 at least 0.1 V apart";
     }
+    for (uint32_t id : c.vescCanId)
+        if (id == 100) return "vesc.*_can_id is not 100 (the PCU's own CAN id)";
     return nullptr;
 }
 
@@ -294,14 +371,181 @@ const char* limitsErrorText(LimitsError e) {
         case LimitsError::MissingVersion: return "no 'version = N' line";
         case LimitsError::CrossCheck: return "values do not fit together";
         case LimitsError::NotBypassable: return "this limit cannot be switched off";
+        case LimitsError::BadState: return "not a state name";
         case LimitsError::COUNT: break;
     }
     return "?";
 }
 
+// ------------------------------------------------------- nominal bands ----
+
+namespace {
+constexpr uint16_t sb(State s) { return stateBit(s); }
+// Tanks at their regulated pressure, after PRESSURIZE has reached the band.
+constexpr uint16_t kTanksUp = sb(State::Chilldown) | sb(State::Ready) | sb(State::Terminal) | sb(State::Ignition) |
+                              sb(State::Start) | sb(State::Mainstage);
+constexpr uint16_t kCold = sb(State::Ready) | sb(State::Terminal) | sb(State::Ignition) | sb(State::Start) |
+                           sb(State::Mainstage);
+constexpr uint16_t kMainOnly = sb(State::Mainstage);
+constexpr uint16_t kBottleFull = sb(State::Armed) | sb(State::Pressurize) | sb(State::Chilldown) | sb(State::Ready);
+}  // namespace
+
+// From the sensor list (Helios1SensorList.xlsx, "Expected operating value")
+// and the working numbers: Pc 20 bar (floor 18.2), O/F 1.4, 0.52 L/s per
+// side, pumps at 26 krpm (LOX out ~27 bar, fuel out ~32 bar), tanks 3.5-4 bar,
+// injector drop ~5 bar. A single expected value gets +-10 % (pump speed
+// +-5 %). PLACEHOLDER: console warnings only, never an abort.
+// clang-format off
+const NominalBand kNominalBands[] = {
+    {ch::PT01,   250.0f,  330.0f,  kBottleFull},  // He bottle ~300 bar full
+    {ch::PT03,     3.5f,    4.0f,  kTanksUp},     // regulator outlet
+    {ch::PT04_1,   3.5f,    4.0f,  kTanksUp},     // LOX tank
+    {ch::PT04_2,   3.5f,    4.0f,  kTanksUp},
+    {ch::PT07_1,   3.5f,    4.0f,  kTanksUp},     // fuel tank
+    {ch::PT07_2,   3.5f,    4.0f,  kTanksUp},
+    {ch::TT10,  -195.0f, -170.0f,  kCold},        // LOX pump inlet, chilled (chill.temp_c)
+    {ch::ST12,    24.7f,   27.3f,  kMainOnly},    // 26 krpm +-5 %
+    {ch::ST19,    24.7f,   27.3f,  kMainOnly},
+    {ch::PT13,    24.3f,   29.7f,  kMainOnly},    // LOX pump outlet ~27 bar
+    {ch::PT20,    28.8f,   35.2f,  kMainOnly},    // fuel pump outlet ~32 bar
+    {ch::FT14,    0.47f,   0.57f,  kMainOnly},    // 0.52 L/s
+    {ch::FT21,    0.47f,   0.57f,  kMainOnly},
+    {ch::PT15,    22.5f,   27.5f,  kMainOnly},    // LOX injector inlet ~25 bar
+    {ch::TT16,  -185.0f, -165.0f,  kMainOnly},    // LOX injector inlet -170 .. -183 degC
+    {ch::PT22,    27.0f,   33.0f,  kMainOnly},    // jacket inlet ~30 bar
+    {ch::PT25,    22.5f,   27.5f,  kMainOnly},    // jacket outlet ~25 bar
+    {ch::PT27,    22.5f,   27.5f,  kMainOnly},    // fuel injector manifold ~25 bar
+    {ch::PT28,    18.2f,   22.0f,  kMainOnly},    // Pc 20 bar(a), floor 18.2
+    {ch::PT29,    18.2f,   22.0f,  kMainOnly},
+    {ch::WT34,     2.0f,    2.5f,  kMainOnly},    // thrust 2.2 kN (RPA: 2.31 kN at sea level)
+};
+// clang-format on
+const size_t kNominalBandCount = sizeof(kNominalBands) / sizeof(kNominalBands[0]);
+
+ChannelSetup builtInChannel(uint8_t channel) {
+    ChannelSetup c;
+    if (channel >= kChannelCount) return c;
+    c.min = kChannels[channel].min;
+    c.max = kChannels[channel].max;
+    for (size_t i = 0; i < kNominalBandCount; ++i) {
+        if (kNominalBands[i].channel != channel) continue;
+        c.nomLow = kNominalBands[i].low;
+        c.nomHigh = kNominalBands[i].high;
+        c.nomStates = kNominalBands[i].states;
+    }
+    return c;
+}
+
+// --------------------------------------------------------- state names ----
+
+const char* stateFileName(State s) {
+    switch (s) {
+        case State::Safe: return "SAFE";
+        case State::Armed: return "ARMED";
+        case State::Pressurize: return "PRESSURIZE";
+        case State::Chilldown: return "CHILLDOWN";
+        case State::Ready: return "READY";
+        case State::Terminal: return "TERMINAL";
+        case State::Ignition: return "IGNITION";
+        case State::Start: return "START";
+        case State::Mainstage: return "MAINSTAGE";
+        case State::Shutdown: return "SHUTDOWN";
+        case State::Purge: return "PURGE";
+        case State::Safing: return "SAFING";
+        case State::COUNT: break;
+    }
+    return "?";
+}
+
+namespace {
+constexpr uint16_t kAllStates = static_cast<uint16_t>((1u << static_cast<unsigned>(State::COUNT)) - 1u);
+}
+
+size_t formatStates(uint16_t mask, char* buf, size_t cap) {
+    if (cap == 0) return 0;
+    buf[0] = '\0';
+    size_t n = 0;
+    auto put = [&](const char* s) {
+        if (n && n + 1 < cap) buf[n++] = ' ';
+        while (*s && n + 1 < cap) buf[n++] = *s++;
+        buf[n] = '\0';
+    };
+    if ((mask & kAllStates) == kAllStates) {
+        put("ALL");
+        return n;
+    }
+    for (uint8_t i = 0; i < static_cast<uint8_t>(State::COUNT); ++i)
+        if (mask & (1u << i)) put(stateFileName(static_cast<State>(i)));
+    return n;
+}
+
+bool parseStates(const char* text, uint16_t& mask) {
+    uint16_t m = 0;
+    const char* p = text;
+    while (*p) {
+        while (*p == ' ' || *p == '\t' || *p == ',') ++p;
+        if (!*p) break;
+        char word[24];
+        size_t n = 0;
+        while (*p && *p != ' ' && *p != '\t' && *p != ',') {
+            if (n + 1 >= sizeof word) return false;
+            char c = *p++;
+            if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+            word[n++] = c;
+        }
+        word[n] = '\0';
+        if (std::strcmp(word, "ALL") == 0) {
+            m = static_cast<uint16_t>(m | kAllStates);
+            continue;
+        }
+        bool found = false;
+        for (uint8_t i = 0; i < static_cast<uint8_t>(State::COUNT) && !found; ++i) {
+            if (std::strcmp(word, stateFileName(static_cast<State>(i))) == 0) {
+                m = static_cast<uint16_t>(m | (1u << i));
+                found = true;
+            }
+        }
+        if (!found) return false;
+    }
+    if (m == 0) return false;
+    mask = m;
+    return true;
+}
+
+bool parseIp4(const char* text, uint32_t& ip) {
+    uint32_t v = 0;
+    const char* p = text;
+    for (int part = 0; part < 4; ++part) {
+        if (*p < '0' || *p > '9') return false;
+        uint32_t x = 0;
+        int digits = 0;
+        while (*p >= '0' && *p <= '9') {
+            x = x * 10 + static_cast<uint32_t>(*p++ - '0');
+            if (++digits > 3) return false;
+        }
+        if (x > 255) return false;
+        v = (v << 8) | x;
+        if (part < 3) {
+            if (*p != '.') return false;
+            ++p;
+        }
+    }
+    if (*p != '\0') return false;
+    ip = v;
+    return true;
+}
+
+size_t formatIp4(uint32_t ip, char* buf, size_t cap) {
+    const int n = std::snprintf(buf, cap, "%u.%u.%u.%u", static_cast<unsigned>((ip >> 24) & 0xFF),
+                                static_cast<unsigned>((ip >> 16) & 0xFF), static_cast<unsigned>((ip >> 8) & 0xFF),
+                                static_cast<unsigned>(ip & 0xFF));
+    return n > 0 ? static_cast<size_t>(n) : 0;
+}
+
 Limits builtInLimits() {
     Limits l;
     l.cfg = SequencerConfig{};
+    for (uint8_t c = 0; c < kChannelCount; ++c) l.chan[c] = builtInChannel(c);
     static_assert(kMaxRedlines <= 255, "redlineCount is a uint8_t");
     const size_t n = kRedlineCount < kMaxRedlines ? kRedlineCount : kMaxRedlines;
     for (size_t i = 0; i < n; ++i) l.redlines[i] = kRedlines[i];
@@ -326,6 +570,12 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
     bool seenKey[kKeyCount] = {};
     bool seenRedline[kMaxRedlines][2] = {};  // [i][0] limit, [i][1] ms
     bool seenBypass[kMaxRedlines] = {};
+    bool seenRlStates[kMaxRedlines] = {};
+    uint16_t rlLine[kMaxRedlines] = {};      // line of the limit value, 0 = built-in
+    bool seenRange[kChannelCount] = {};
+    bool seenNom[kChannelCount] = {};
+    bool seenNomStates[kChannelCount] = {};
+    bool nomNone[kChannelCount] = {};
     bool seenFormat = false;
     bool seenVersion = false;
     uint16_t version = 0;
@@ -396,6 +646,59 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
             continue;
         }
 
+        if (std::strncmp(key, "range.", 6) == 0 || std::strncmp(key, "nominal.", 8) == 0) {
+            const bool isRange = key[0] == 'r';
+            char tag[48];
+            std::snprintf(tag, sizeof tag, "%s", key + (isRange ? 6 : 8));
+            const bool states = !isRange && endsWith(tag, ".states");
+            if (states) tag[std::strlen(tag) - 7] = '\0';
+            const int c = findChannel(tag);
+            if (c < 0) { fail(res, LimitsError::UnknownKey, lineNo, key); return done(); }
+            bool& seen = isRange ? seenRange[c] : (states ? seenNomStates[c] : seenNom[c]);
+            if (seen) { fail(res, LimitsError::Duplicate, lineNo, key); return done(); }
+            seen = true;
+            ChannelSetup& cs = l.chan[c];
+            if (states) {
+                uint16_t m = 0;
+                if (!parseStates(value, m)) { fail(res, LimitsError::BadState, lineNo, key); return done(); }
+                cs.nomStates = m;
+                continue;
+            }
+            if (!isRange && std::strcmp(value, "none") == 0) {
+                nomNone[c] = true;
+                continue;
+            }
+            float lo = 0, hi = 0;
+            if (parseRange(value, lo, hi) != 0) { fail(res, LimitsError::BadNumber, lineNo, key); return done(); }
+            if (!(lo < hi) || std::fabs(lo) > kMaxRangeAbs || std::fabs(hi) > kMaxRangeAbs) {
+                fail(res, LimitsError::OutOfRange, lineNo, key);
+                return done();
+            }
+            if (isRange) {
+                cs.min = lo;
+                cs.max = hi;
+            } else {
+                cs.nomLow = lo;
+                cs.nomHigh = hi;
+            }
+            continue;
+        }
+
+        if (std::strncmp(key, "redline.", 8) == 0 && endsWith(key, ".states")) {
+            char name[48];
+            std::snprintf(name, sizeof name, "%s", key + 8);
+            name[std::strlen(name) - 7] = '\0';
+            bool high = false, ms = false;
+            const int i = findRedline(l, name, high, ms);
+            if (i < 0 || ms) { fail(res, LimitsError::UnknownKey, lineNo, key); return done(); }
+            if (seenRlStates[i]) { fail(res, LimitsError::Duplicate, lineNo, key); return done(); }
+            seenRlStates[i] = true;
+            uint16_t m = 0;
+            if (!parseStates(value, m)) { fail(res, LimitsError::BadState, lineNo, key); return done(); }
+            l.redlines[i].states = m;
+            continue;
+        }
+
         if (std::strncmp(key, "redline.", 8) == 0 && endsWith(key, ".bypass")) {
             char tag[48];
             std::snprintf(tag, sizeof tag, "%s", key + 8);
@@ -432,9 +735,9 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
             } else {
                 float v = 0;
                 if (!parseFloat(value, v)) { fail(res, LimitsError::BadNumber, lineNo, key); return done(); }
-                // A limit outside the sensor's range could never trip (or always would).
-                const ChannelInfo& c = kChannels[r.channel];
-                if (v < c.min || v > c.max) { fail(res, LimitsError::OutOfRange, lineNo, key); return done(); }
+                // Inside the sensor range: checked after the whole file is
+                // read, since a range.* line may come later.
+                rlLine[i] = lineNo;
                 (high ? r.high : r.low) = v;
             }
             continue;
@@ -447,7 +750,11 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
         seenKey[k] = true;
         const Key& d = kKeys[k];
         void* p = field(l.cfg, d);
-        if (d.kind == Kind::F32) {
+        if (d.kind == Kind::IP4) {
+            uint32_t ip = 0;
+            if (!parseIp4(value, ip)) { fail(res, LimitsError::BadNumber, lineNo, key); return done(); }
+            std::memcpy(p, &ip, sizeof ip);
+        } else if (d.kind == Kind::F32) {
             float v = 0;
             if (!parseFloat(value, v)) { fail(res, LimitsError::BadNumber, lineNo, key); return done(); }
             if (v < d.min || v > d.max) { fail(res, LimitsError::OutOfRange, lineNo, key); return done(); }
@@ -471,6 +778,44 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
 
     if (!seenFormat) { fail(res, LimitsError::MissingFormat, 0, "format"); return done(); }
     if (!seenVersion) { fail(res, LimitsError::MissingVersion, 0, "version"); return done(); }
+
+    // A limit outside its sensor's range could never trip (or always would).
+    for (uint8_t i = 0; i < l.redlineCount; ++i) {
+        const Redline& r = l.redlines[i];
+        const bool high = hasHigh(r);
+        const float v = high ? r.high : r.low;
+        bool inside = true;
+        for (uint8_t chn : {r.channel, r.pair}) {
+            if (chn == kNoChannel) continue;
+            if (v < l.chan[chn].min || v > l.chan[chn].max) inside = false;
+        }
+        if (inside) continue;
+        char key[48];
+        if (rlLine[i]) {
+            std::snprintf(key, sizeof key, "redline.%s.%s", kChannels[r.channel].tag, high ? "high" : "low");
+            fail(res, LimitsError::OutOfRange, rlLine[i], key);
+        } else {
+            std::snprintf(key, sizeof key, "redline.%s.%s inside range.%s", kChannels[r.channel].tag,
+                          high ? "high" : "low", kChannels[r.channel].tag);
+            fail(res, LimitsError::CrossCheck, 0, key);
+        }
+        return done();
+    }
+    // A nominal band needs both its values and its states.
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        ChannelSetup& cs = l.chan[c];
+        if (nomNone[c]) {
+            cs.nomStates = 0;
+            continue;
+        }
+        const bool band = cs.nomLow < cs.nomHigh;
+        if (band != (cs.nomStates != 0)) {
+            char key[48];
+            std::snprintf(key, sizeof key, band ? "nominal.%s.states" : "nominal.%s = low .. high", kChannels[c].tag);
+            fail(res, LimitsError::CrossCheck, 0, key);
+            return done();
+        }
+    }
     if (const char* bad = crossCheck(l)) { fail(res, LimitsError::CrossCheck, 0, bad); return done(); }
     return done();
 }
@@ -526,19 +871,26 @@ void setLimitsKeyRaw(SequencerConfig& c, size_t i, uint32_t raw) {
 
 size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
     Out o(buf, cap);
-    o.printf("# HELIOS 1 - PCU limits file. Copy to the SD card as %s.\n", kLimitsFileName);
-    o.printf("# The PCU reads it once at power-on and keeps it until the next restart.\n");
-    o.printf("# Any error in this file (or no file) -> the PCU refuses ARM.\n");
-    o.printf("# Change a value, raise 'version', restart the PCU. Format: docs/LIMITS.md.\n");
-    o.printf("# A key you leave out keeps the built-in value.\n\n");
+    o.printf("# HELIOS 1 - settings file: every setting of the stand in one place.\n");
+    o.printf("# Copy it to the PCU's SD card as %s. The PCU reads it once at\n", kLimitsFileName);
+    o.printf("# power-on and keeps it until the next restart. Any error in this file (or no\n");
+    o.printf("# file) -> the PCU refuses ARM. The simulator and the console read the same\n");
+    o.printf("# file with --limits. Change a value, raise 'version', restart the PCU.\n");
+    o.printf("# A key you leave out keeps the built-in value. Format: docs/LIMITS.md.\n\n");
     o.printf("format = 1\n");
     o.printf("version = %u\n", static_cast<unsigned>(version));
 
     for (size_t k = 0; k < kKeyCount; ++k) {
         const Key& d = kKeys[k];
         if (d.section) o.printf("\n# --- %s ---\n", d.section);
-        o.printf("# %s Allowed %s .. %s.\n", d.help, Num(d.min).s, Num(d.max).s);
         const double v = readField(l.cfg, d);
+        if (d.kind == Kind::IP4) {
+            char ip[20];
+            formatIp4(static_cast<uint32_t>(v), ip, sizeof ip);
+            o.printf("# %s\n%s = %s\n", d.help, d.name, ip);
+            continue;
+        }
+        o.printf("# %s Allowed %s .. %s.\n", d.help, Num(d.min).s, Num(d.max).s);
         if (d.kind == Kind::F32) o.printf("%s = %s\n", d.name, Num(v).s);
         else o.printf("%s = %ld\n", d.name, static_cast<long>(v));
     }
@@ -546,7 +898,9 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
     o.printf("\n# --- Abort limits (redlines), checked 1000 times a second ---\n");
     o.printf("# redline.TAG.low / .high = the limit, inside the sensor range.\n");
     o.printf("# redline.TAG.low.ms / .high.ms = must be out of limits this long [ms], 1 .. %ld.\n", kMaxPersistMs);
-    o.printf("# The states a limit is active in are fixed in the firmware (docs/SEQUENCE.md).\n");
+    o.printf("# redline.TAG.low.states / .high.states = the states the limit is active in:\n");
+    o.printf("# SAFE ARMED PRESSURIZE CHILLDOWN READY TERMINAL IGNITION START MAINSTAGE\n");
+    o.printf("# SHUTDOWN PURGE SAFING, or ALL (docs/SEQUENCE.md).\n");
     o.printf("# redline.TAG.bypass = 1 switches a limit OFF because its sensor is not fitted.\n");
     o.printf("# Only the pack temperatures TT-37-1..4 allow it. The console and the SD log\n");
     o.printf("# show every limit that is off. 0 = the limit works (the safe default).\n");
@@ -555,13 +909,41 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
         const ChannelInfo& c = kChannels[r.channel];
         const bool high = hasHigh(r);
         o.printf("\n# %s%s%s: %s, %s. Sensor range %s .. %s %s.\n", c.tag, r.pair != kNoChannel ? " / " : "",
-                 r.pair != kNoChannel ? kChannels[r.pair].tag : "", r.owner, r.placeholder ? "PLACEHOLDER" : "set",
-                 Num(c.min).s, Num(c.max).s, unitText(c.unit));
+                 r.pair != kNoChannel ? kChannels[r.pair].tag : "", r.owner ? r.owner : "",
+                 r.placeholder ? "PLACEHOLDER" : "set", Num(l.chan[r.channel].min).s, Num(l.chan[r.channel].max).s,
+                 unitText(c.unit));
         o.printf("redline.%s.%s = %s\n", c.tag, high ? "high" : "low", Num(high ? r.high : r.low).s);
         o.printf("redline.%s.%s.ms = %u\n", c.tag, high ? "high" : "low", static_cast<unsigned>(r.persistMs));
+        char states[120];
+        formatStates(r.states, states, sizeof states);
+        o.printf("redline.%s.%s.states = %s\n", c.tag, high ? "high" : "low", states);
         if (redlineBypassAllowed(r.channel)) {
             o.printf("# bypass = 1 only while no %s sensor is fitted: then this limit is OFF.\n", c.tag);
             o.printf("redline.%s.bypass = %d\n", c.tag, r.bypassed ? 1 : 0);
+        }
+    }
+
+    o.printf("\n# --- Channels: sensor range and nominal band ---\n");
+    o.printf("# range.TAG = min .. max: the sensor range. For a 4-20 mA transmitter on the\n");
+    o.printf("# ADS131M08 boards (pressure, level, flow, thrust) the PCU scales with it:\n");
+    o.printf("# min at 4 mA, max at 20 mA. Battery V / A: max at 1 V on the ADC. Vibration:\n");
+    o.printf("# max at 0.8 V rms. Other channels: the range the console draws. Abort limits\n");
+    o.printf("# must lie inside it.\n");
+    o.printf("# nominal.TAG = low .. high (or none): where the value should be in the states\n");
+    o.printf("# of nominal.TAG.states. Outside it the console shows the value in amber and\n");
+    o.printf("# logs it. It never aborts. Built-in bands: PLACEHOLDER from the sensor list.\n");
+    for (uint8_t i = 0; i < kChannelCount; ++i) {
+        const ChannelInfo& c = kChannels[i];
+        const ChannelSetup& s = l.chan[i];
+        o.printf("\n# %s %s [%s], %s: %s.\n", c.tag, c.name, unitText(c.unit), c.daq, rangeUse(i));
+        o.printf("range.%s = %s .. %s\n", c.tag, Num(s.min).s, Num(s.max).s);
+        if (s.nomStates == 0) {
+            o.printf("nominal.%s = none\n", c.tag);
+        } else {
+            char states[120];
+            formatStates(s.nomStates, states, sizeof states);
+            o.printf("nominal.%s = %s .. %s\n", c.tag, Num(s.nomLow).s, Num(s.nomHigh).s);
+            o.printf("nominal.%s.states = %s\n", c.tag, states);
         }
     }
     return o.result();

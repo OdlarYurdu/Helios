@@ -64,7 +64,7 @@ struct PcuRuntimeConfig {
     uint32_t safeLogPeriodMs = 20;       // SD log rate while SAFE (saves card space)
     uint32_t fullRateHoldMs = 10000;     // keep 1 kHz logging this long after returning to SAFE
     uint32_t linkStatsPeriodMs = 1000;   // Link record in the log
-    uint32_t limitsPagePeriodMs = 200;   // one MsgType::Limits page to the ground station
+    uint32_t limitsPagePeriodMs = 100;   // one MsgType::Limits page to the ground station
     uint32_t limitsLogPeriodMs = 60000;  // all Limits pages again in the log (and at boot, and on a change)
     bool simMode = false;                // set the SIM flag in telemetry
 };

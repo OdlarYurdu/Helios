@@ -4,7 +4,8 @@
 
 namespace helios {
 
-// Ranges and DAQ slots: HEL1-ELEC-002 Rev A §5.2.
+// Ranges and DAQ slots: HEL1-ELEC-002 Rev A §5.2, except PT-28: 0 .. 40 bar(a)
+// like PT-29 (team decision, Dec 2026).
 // Vibration channels carry the RMS over one telemetry window, so their
 // range starts at 0.
 const ChannelInfo kChannels[kChannelCount] = {
@@ -39,7 +40,7 @@ const ChannelInfo kChannels[kChannelCount] = {
     {"PT-25",   "Jacket outlet pressure",         Unit::Bar,     0,  40, Role::Monitor,      "S2.4"},
     {"TT-26",   "Jacket outlet temperature",      Unit::DegC,    0, 300, Role::Abort,        "T.2"},
     {"PT-27",   "Fuel injector manifold pressure",Unit::Bar,     0,  40, Role::Monitor,      "S2.5"},
-    {"PT-28",   "Chamber pressure 1 (fast)",      Unit::BarA,    0,  30, Role::ControlAbort, "F.0"},
+    {"PT-28",   "Chamber pressure 1 (fast)",      Unit::BarA,    0,  40, Role::ControlAbort, "F.0"},
     {"PT-29",   "Chamber pressure 2 (backup)",    Unit::BarA,    0,  40, Role::ControlAbort, "S2.7"},
     {"TT-30",   "Chamber wall temperature",       Unit::DegC,    0, 900, Role::Monitor,      "T.3"},
     {"TT-31",   "Throat wall temperature",        Unit::DegC,    0, 900, Role::Abort,        "T.4"},

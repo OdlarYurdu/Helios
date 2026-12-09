@@ -162,6 +162,13 @@ void sensorsBegin() {
     g_frontend.begin(millis());  // configures the chips, then starts the scheduler
 }
 
+void sensorsConfigure(const Limits& limits) {
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        if (SensorFrontend::parseDaq(kChannels[c].daq).source == SensorFrontend::Source::Adc)
+            g_frontend.setCal(c, defaultCal(c, limits));
+    }
+}
+
 void sensorsPoll() { g_frontend.poll(millis()); }
 
 void sensorsRead(Snapshot& snap, uint32_t nowMs) { g_frontend.fill(snap, nowMs); }

@@ -29,10 +29,12 @@ const Redline kRedlines[] = {
     {ch::TT10,    kNoChannel,   -N,     -165.f, kMain,         100, true,  "P4 (LOX too warm)"},
     {ch::LT06,    kNoChannel,   5.0f,   N,      kHotRun,       100, true,  "S3 (LOX tank low level)"},
     {ch::LT09,    kNoChannel,   5.0f,   N,      kHotRun,       100, true,  "S3 (fuel tank low level)"},
-    {ch::ST12,    kNoChannel,   -N,     62.0f,  kAll,           10, false, "EL (overspeed)"},
-    {ch::ST19,    kNoChannel,   -N,     62.0f,  kAll,           10, false, "EL (overspeed)"},
-    {ch::ST12,    kNoChannel,   38.0f,  N,      kMain,         100, true,  "P3/P4 (underspeed)"},
-    {ch::ST19,    kNoChannel,   38.0f,  N,      kMain,         100, true,  "P3/P4 (underspeed)"},
+    // Pump speed: set point 26 krpm; overspeed 26 x 1.15 = 30, underspeed
+    // 26 x 0.85 = 22. PLACEHOLDER until the pump team confirms them.
+    {ch::ST12,    kNoChannel,   -N,     30.0f,  kAll,           10, true,  "P4 (LOX pump overspeed)"},
+    {ch::ST19,    kNoChannel,   -N,     30.0f,  kAll,           10, true,  "P3 (fuel pump overspeed)"},
+    {ch::ST12,    kNoChannel,   22.0f,  N,      kMain,         100, true,  "P4 (LOX pump underspeed)"},
+    {ch::ST19,    kNoChannel,   22.0f,  N,      kMain,         100, true,  "P3 (fuel pump underspeed)"},
     {ch::VT12,    kNoChannel,   -N,     40.0f,  kMain,         100, true,  "P4 (pump vibration)"},
     {ch::VT19,    kNoChannel,   -N,     40.0f,  kMain,         100, true,  "P3 (pump vibration)"},
     {ch::PT28,    ch::PT29,     18.2f,  N,      kMain,          20, false, "P1/P2 (Pc floor)"},

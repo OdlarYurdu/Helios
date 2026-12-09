@@ -32,6 +32,7 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& li
     schematic_ = new SchematicWidget;
     schematic_->setLevels(levels_);
     channels_.setLevels(levels_);
+    channels_.setNominal(nom_);
     panel_ = new CommandPanel;
     abortPanel_ = new AbortPanel;
     connect(abortPanel_, &AbortPanel::acknowledgedNow, this, [this] {
@@ -457,9 +458,11 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
         updateLimitLines(l);
         fillRedlineTable(l);
         panel_->setLimits(l);
+        channels_.setLimits(l);
     }
     checkActuators(t, first);
     for (int c = 0; c < kChannelCount; ++c) levels_[c] = l ? LimitView::level(*l, t, c) : 0;
+    checkNominal(t, l);
 
     // A new abort: the reason appears (it is cleared by the next ARM). Not on
     // the first packet: that abort is older than this ground station.
@@ -480,6 +483,61 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     if (!first && t.state == State::Safe && before != State::Safe && recorder_.isRecording()) {
         log(QStringLiteral("Recording saved: %1").arg(recorder_.fileName()), QStringLiteral("#80cbc4"));
         recorder_.stop();
+    }
+}
+
+void MainWindow::checkNominal(const Telemetry& t, const Limits* l) {
+    const qint64 now = clock_.elapsed();
+    if (!nomStateSet_ || t.state != nomState_) {
+        nomState_ = t.state;
+        nomStateSet_ = true;
+        stateSinceMs_ = now;
+    }
+    const bool settled = now - stateSinceMs_ >= static_cast<qint64>(kNominalSettleMs);
+    offNominal_.clear();
+    for (int c = 0; c < kChannelCount; ++c) {
+        const uint8_t was = nom_[c];
+        uint8_t next = ChannelModel::NomNone;
+        const bool warnedBefore = was == ChannelModel::NomLow || was == ChannelModel::NomHigh;
+        if (l && nominalActive(l->chan[c], t.state) && t.status[c] == static_cast<uint8_t>(ChannelStatus::Ok) &&
+            std::isfinite(t.value[c])) {
+            const ChannelSetup& cs = l->chan[c];
+            const bool low = t.value[c] < cs.nomLow;
+            const bool high = t.value[c] > cs.nomHigh;
+            if (!settled) {
+                next = ChannelModel::NomSettling;
+                nomOutSinceMs_[c] = 0;
+            } else if (!low && !high) {
+                next = ChannelModel::NomInside;
+                nomOutSinceMs_[c] = 0;
+            } else {
+                if (nomOutSinceMs_[c] == 0) nomOutSinceMs_[c] = now + 1;
+                if (now + 1 - nomOutSinceMs_[c] >= static_cast<qint64>(kNominalWarnMs))
+                    next = low ? ChannelModel::NomLow : ChannelModel::NomHigh;
+                else
+                    next = warnedBefore ? was : static_cast<uint8_t>(ChannelModel::NomInside);
+            }
+            const bool warnNow = next == ChannelModel::NomLow || next == ChannelModel::NomHigh;
+            char states[120];
+            formatStates(cs.nomStates, states, sizeof states);
+            const QString band = QStringLiteral("%1 … %2, %3")
+                                     .arg(static_cast<double>(cs.nomLow))
+                                     .arg(static_cast<double>(cs.nomHigh))
+                                     .arg(QString::fromUtf8(states));
+            if (warnNow && next != was) {
+                log(QStringLiteral("%1 %2 its nominal band: %3 (nominal %4). Warning only, no abort.")
+                        .arg(fmt::channelLabel(c), next == ChannelModel::NomLow ? QStringLiteral("below") : QStringLiteral("above"),
+                             fmt::value(c, t.value[c]), band),
+                    QStringLiteral("#ffd54f"), Warning);
+            } else if (warnedBefore && next == ChannelModel::NomInside) {
+                log(QStringLiteral("%1 back in its nominal band (%2).").arg(fmt::channelLabel(c), band),
+                    QStringLiteral("#a5d6a7"));
+            }
+            if (warnNow) offNominal_ << QString::fromUtf8(kChannels[c].tag);
+        } else {
+            nomOutSinceMs_[c] = 0;
+        }
+        nom_[c] = next;
     }
 }
 
@@ -661,7 +719,18 @@ void MainWindow::refreshHeader() {
     if (have_ && last_.abortReason != AbortReason::None) abort_->setStyleSheet(QStringLiteral("color:#ff8a80; font-weight:bold;"));
 
     limits_->setText(have_ ? limitsText(last_) : QString());
-    warn_->setText(have_ && (last_.flags & flag::PairWarning) ? QStringLiteral("⚠ sensor pair disagrees") : QString());
+    {
+        QStringList w;
+        if (have_ && (last_.flags & flag::PairWarning)) w << QStringLiteral("⚠ sensor pair disagrees");
+        if (have_ && !offNominal_.isEmpty()) {
+            w << (offNominal_.size() == 1 ? QStringLiteral("⚠ %1 off nominal").arg(offNominal_.first())
+                                          : QStringLiteral("⚠ %1 channels off nominal").arg(offNominal_.size()));
+        }
+        warn_->setText(w.join(QStringLiteral("   ")));
+        warn_->setToolTip(offNominal_.isEmpty() ? QString()
+                                                : QStringLiteral("Outside their nominal band (warning only, no abort): ") +
+                                                      offNominal_.join(QStringLiteral(", ")));
+    }
     sim_->setVisible(have_ && (last_.flags & flag::SimMode));
     rec_->setText(recorder_.isRecording() ? QStringLiteral("<span style='color:#ef5350'>● REC</span>") : QString());
 

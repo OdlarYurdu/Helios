@@ -50,6 +50,9 @@ private:
     void rebuildLog();
     void refreshHeader();
     void updateLimitLines(const helios::Limits* l);
+    // Nominal bands (console only): amber value and a log line once a value
+    // has been outside its band for kNominalWarnMs.
+    void checkNominal(const helios::Telemetry& t, const helios::Limits* l);
     void newAbort(const helios::Telemetry& t, helios::State before, double now);
     void clearAbort();
 
@@ -66,6 +69,12 @@ private:
     const helios::Limits* known_ = nullptr;  // limits the PCU uses, if known here
     bool knownSet_ = false;
     uint8_t levels_[helios::kChannelCount] = {};  // LimitView::Level per channel
+    uint8_t nom_[helios::kChannelCount] = {};     // ChannelModel::Nom per channel
+    qint64 nomOutSinceMs_[helios::kChannelCount] = {};  // 0 = inside (clock_ ms + 1)
+    qint64 stateSinceMs_ = 0;
+    helios::State nomState_ = helios::State::Safe;
+    bool nomStateSet_ = false;
+    QStringList offNominal_;  // tags, for the header
 
     // Abort shown in the panel, the plots and the schematic.
     bool abortShown_ = false;

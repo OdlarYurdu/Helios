@@ -30,8 +30,9 @@
 namespace helios {
 
 // 2: TVC servo commands + ZT-40 channels; 3: limits file status;
-// 4: actuator health in Telemetry, Limits message, limit bypass.
-constexpr uint8_t kProtocolVersion = 4;
+// 4: actuator health in Telemetry, Limits message, limit bypass;
+// 5: Limits pages carry a kind and the channel ranges / nominal bands, more keys.
+constexpr uint8_t kProtocolVersion = 5;
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;
@@ -100,12 +101,16 @@ struct Ack {
 
 // The limits the PCU uses, so the console can draw them without a copy of
 // the file. Split in pages that each fit one packet:
-//   page 0      every non-redline key (limitsKeyRaw), the redline count
-//   page 1 ...  up to kLimitsPerPage redlines each
+//   page 0          every non-redline key (limitsKeyRaw), the redline count
+//   then            up to kLimitsPerPage redlines a page
+//   then            up to kChannelsPerPage channel setups (range, nominal) a page
 // Every page carries the source, error, version and CRC of the limits, so the
 // console only puts together pages of the same limits.
 constexpr uint8_t kLimitsPerPage = 16;
-constexpr uint8_t kLimitsMaxKeys = 64;
+constexpr uint8_t kChannelsPerPage = 20;
+constexpr uint8_t kLimitsMaxKeys = 96;
+
+enum class LimitsPageKind : uint8_t { Keys = 0, Redlines = 1, Channels = 2 };
 
 struct LimitsPage {
     uint8_t source = 0;  // LimitsSource
@@ -114,14 +119,16 @@ struct LimitsPage {
     uint32_t crc = 0;
     uint8_t page = 0;
     uint8_t pageCount = 0;
+    LimitsPageKind kind = LimitsPageKind::Keys;
     // page 0
     uint8_t keyCount = 0;
     uint32_t key[kLimitsMaxKeys] = {};
     uint8_t redlineCount = 0;
-    // page 1 ...
-    uint8_t first = 0;  // index of redline[0] in the full list
+    // Redlines and Channels pages
+    uint8_t first = 0;  // index of redline[0] / chan[0] in the full list
     uint8_t count = 0;
     Redline redline[kLimitsPerPage] = {};  // owner = nullptr on the wire
+    ChannelSetup chan[kChannelsPerPage] = {};
 };
 
 uint8_t limitsPageCount(const Limits& l);
@@ -144,6 +151,7 @@ private:
     Limits limits_;
     uint32_t got_ = 0;  // bit per page
     uint8_t pageCount_ = 0;
+    bool haveKeys_ = false;
     bool started_ = false;
     bool complete_ = false;
 };

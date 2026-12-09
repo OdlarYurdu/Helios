@@ -5,8 +5,9 @@
 // Writes <prefix>_samples.csv (one row per logged tick, every channel),
 // <prefix>_events.csv (events, commands, link stats, text, overruns,
 // actuator health changes, the limits in use), <prefix>_limits.csv (every
-// abort limit the PCU used, with BYPASS marks) and, if the drivers logged
-// any, <prefix>_raw.csv (raw ADC codes).
+// abort limit the PCU used, with BYPASS marks), <prefix>_ranges.csv (sensor
+// range and nominal band of every channel) and, if the drivers logged any,
+// <prefix>_raw.csv (raw ADC codes).
 // <prefix> defaults to the input name without its extension.
 //
 // The file is read in chunks, so a 1 GB pre-allocated log after a power cut
@@ -161,6 +162,8 @@ int main(int argc, char** argv) {
     FILE* events = std::fopen((prefix + "_events.csv").c_str(), "w");
     FILE* raw = nullptr;  // opened on the first raw record
     FILE* limitsCsv = nullptr;  // opened on the first complete set of limits
+    FILE* rangesCsv = nullptr;
+    unsigned long badLimitsRecords = 0;  // e.g. format 2 pages (v0.6.0 firmware)
     if (!samples || !events) {
         std::fprintf(stderr, "cannot write %s_*.csv\n", prefix.c_str());
         return 1;
@@ -263,7 +266,11 @@ int main(int argc, char** argv) {
                 }
                 case LogType::Limits: {
                     LimitsPage lp;
-                    if (!logDecodeLimits(r, lp) || !limitsPages.add(lp)) break;
+                    if (!logDecodeLimits(r, lp)) {
+                        ++badLimitsRecords;
+                        break;
+                    }
+                    if (!limitsPages.add(lp)) break;
                     const Limits l = limitsPages.limits();  // a copy: reset() below clears it
                     const bool same = haveLimits && l.info.crc == lastLimits.crc && l.info.version == lastLimits.version &&
                                       l.info.source == lastLimits.source && l.info.error == lastLimits.error;
@@ -287,6 +294,20 @@ int main(int argc, char** argv) {
                                      rl.low > -kNoLimit ? limitNumber(rl.low).c_str() : "",
                                      rl.high < kNoLimit ? limitNumber(rl.high).c_str() : "", rl.persistMs, rl.states,
                                      rl.placeholder ? 1 : 0, rl.bypassed ? "BYPASS" : "");
+                    }
+                    if (!rangesCsv) {
+                        rangesCsv = std::fopen((prefix + "_ranges.csv").c_str(), "w");
+                        if (!rangesCsv) { std::fprintf(stderr, "cannot write %s_ranges.csv\n", prefix.c_str()); return 1; }
+                        std::fprintf(rangesCsv, "t_s,limits_crc,channel,unit,range_min,range_max,nominal_low,nominal_high,nominal_states\n");
+                    }
+                    for (uint8_t c = 0; c < kChannelCount; ++c) {
+                        const ChannelSetup& cs = l.chan[c];
+                        char states[120] = "";
+                        if (cs.nomStates) formatStates(cs.nomStates, states, sizeof states);
+                        std::fprintf(rangesCsv, "%.6f,%08" PRIX32 ",%s,%s,%s,%s,%s,%s,%s\n", t, l.info.crc, kChannels[c].tag,
+                                     unitText(kChannels[c].unit), limitNumber(cs.min).c_str(), limitNumber(cs.max).c_str(),
+                                     cs.nomStates ? limitNumber(cs.nomLow).c_str() : "",
+                                     cs.nomStates ? limitNumber(cs.nomHigh).c_str() : "", states);
                     }
                     break;
                 }
@@ -354,6 +375,7 @@ int main(int argc, char** argv) {
     std::fclose(events);
     if (raw) std::fclose(raw);
     if (limitsCsv) std::fclose(limitsCsv);
+    if (rangesCsv) std::fclose(rangesCsv);
     if (session == 0) {
         std::fprintf(stderr, "no HELIOS log header found in %s\n", inPath.c_str());
         return 1;
@@ -366,11 +388,14 @@ int main(int argc, char** argv) {
                     lastLimits.source == LimitsSource::File ? "file" : "built-in", lastLimits.version, lastLimits.crc,
                     limitsErrorText(lastLimits.error));
         if (!bypassed.empty()) std::printf("BYPASS: abort limit OFF for %s (limits file: sensor not fitted)\n", bypassed.c_str());
+    } else if (badLimitsRecords) {
+        std::printf("limits: %lu Limits records in another layout (firmware v0.6.x): not decoded\n", badLimitsRecords);
     } else {
         std::printf("limits: no Limits record (log from firmware before v0.6)\n");
     }
     std::string written = prefix + "_samples.csv, " + prefix + "_events.csv";
     if (limitsCsv) written += ", " + prefix + "_limits.csv";
+    if (rangesCsv) written += ", " + prefix + "_ranges.csv";
     if (raw) written += ", " + prefix + "_raw.csv";
     std::printf("wrote %s\n", written.c_str());
     return 0;

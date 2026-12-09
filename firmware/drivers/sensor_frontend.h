@@ -28,6 +28,7 @@
 #include "ads131m08.h"
 #include "hal.h"
 #include "helios/channels.h"
+#include "helios/limits.h"
 #include "helios/sequencer.h"
 #include "max31856.h"
 #include "max31865.h"
@@ -59,6 +60,9 @@ struct AnalogCal {
 // divider and accelerometer gains) until the sensor models are chosen; see
 // the table in sensor_frontend.cpp. These are not abort limits.
 AnalogCal defaultCal(uint8_t channel);
+// The same with the channel's range from the limits file (range.TAG): for a
+// 4-20 mA transmitter that range IS the calibration.
+AnalogCal defaultCal(uint8_t channel, const Limits& l);
 
 struct FrontendConfig {
     // S1..S3 at 2 kSPS, F (chamber pressure, vibration) at 32 kSPS.

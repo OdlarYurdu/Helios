@@ -1,5 +1,9 @@
-// HELIOS 1 — limits file: abort limits, sequencer timings and pump speeds
-// read from a text file on the PCU's SD card (helios1-limits.txt).
+// HELIOS 1 — limits file: every setting of the stand in one text file on
+// the PCU's SD card (helios1-limits.txt): abort limits and the states they
+// are active in, sequencer timings, pump speeds, sensor ranges, nominal
+// bands, the hardware settings of the PCU drivers (VESC, TVC servos, pulse
+// inputs) and the PCU's IP address. The simulator and the console read the
+// same file (--limits).
 //
 // Rules (HEL1-ELEC-001 §6, decided Dec 2026):
 //   - The PCU reads the file once, at power-on. It is locked from then on:
@@ -21,6 +25,11 @@
 //   redline.PT-28.low = 18.2
 //   redline.PT-28.low.ms = 20
 //   redline.TT-37-1.bypass = 1   sensor not fitted: limit OFF (TT-37-1..4 only)
+//   redline.PT-28.low.states = MAINSTAGE      states the limit is active in
+//   range.PT-28 = 0 .. 40                     sensor range (4-20 mA span)
+//   nominal.PT-28 = 18.2 .. 22                nominal band (console only),
+//   nominal.PT-28.states = MAINSTAGE          or "nominal.TT-02 = none"
+//   net.pcu_ip = 10.10.0.10
 //
 // Plain C++17, no heap, no Qt: the Teensy firmware uses this file too.
 #pragma once
@@ -34,7 +43,7 @@
 namespace helios {
 
 constexpr size_t kMaxRedlines = 32;          // Sequencer::persist_ size
-constexpr size_t kMaxLimitsFileBytes = 16384;
+constexpr size_t kMaxLimitsFileBytes = 32768;
 constexpr const char* kLimitsFileName = "helios1-limits.txt";
 
 enum class LimitsError : uint8_t {
@@ -51,6 +60,7 @@ enum class LimitsError : uint8_t {
     MissingVersion,  // no "version = N"
     CrossCheck,      // values that do not fit together (see LimitsResult::key)
     NotBypassable,   // "redline.TAG.bypass" for a limit that must never be off
+    BadState,        // a state name in a ".states" list that is not a state
     COUNT
 };
 
@@ -72,12 +82,69 @@ struct LimitsInfo {
     bool ok() const { return error == LimitsError::None; }
 };
 
+// Per channel: the sensor range and the nominal band.
+struct ChannelSetup {
+    // Sensor range. For a 4-20 mA transmitter on an ADS131M08 (pressure,
+    // level, flow, thrust) this IS the calibration: min at 4 mA, max at 20 mA.
+    // Battery volts / amps: max at 1 V on the ADC; vibration: max at 0.8 V rms.
+    // Other channels: the range the console draws. Abort limits must lie
+    // inside it.
+    float min = 0;
+    float max = 0;
+    // Nominal band: where the value should be in the states in nomStates.
+    // Console only (amber value, a log line): it never aborts.
+    // nomStates == 0: no band.
+    float nomLow = 0;
+    float nomHigh = 0;
+    uint16_t nomStates = 0;
+};
+
+// The console checks a nominal band only after this long in a state (pressures,
+// speeds and the LOX line temperatures settle after a state change, e.g. TT-16
+// chills down in the first ~2 s of the burn), and warns once a value has been
+// outside its band for kNominalWarnMs.
+constexpr uint32_t kNominalSettleMs = 2000;
+constexpr uint32_t kNominalWarnMs = 500;
+
+// Is the nominal band of this channel checked in state s?
+inline bool nominalActive(const ChannelSetup& c, State s) {
+    return (c.nomStates & stateBit(s)) != 0;
+}
+
 struct Limits {
     SequencerConfig cfg;
     Redline redlines[kMaxRedlines] = {};
     uint8_t redlineCount = 0;
+    ChannelSetup chan[kChannelCount] = {};
     LimitsInfo info;
 };
+
+// Built-in sensor ranges (kChannels) and nominal bands (kNominalBands).
+ChannelSetup builtInChannel(uint8_t channel);
+
+// Nominal bands compiled in: from the sensor list (Helios1SensorList.xlsx,
+// "Expected operating value") and the team's working numbers. PLACEHOLDER.
+struct NominalBand {
+    uint8_t channel;
+    float low;
+    float high;
+    uint16_t states;
+};
+extern const NominalBand kNominalBands[];
+extern const size_t kNominalBandCount;
+
+// State names as the file writes them: SAFE, ARMED, PRESSURIZE, CHILLDOWN,
+// READY, TERMINAL, IGNITION, START, MAINSTAGE, SHUTDOWN, PURGE, SAFING.
+const char* stateFileName(State s);
+// "START MAINSTAGE", or "ALL" for every state. Returns the length written.
+size_t formatStates(uint16_t mask, char* buf, size_t cap);
+// Parses a list of state names (spaces and/or commas between them, ALL for
+// every state). false on an unknown name or an empty list.
+bool parseStates(const char* text, uint16_t& mask);
+
+// a.b.c.d <-> (a << 24) | (b << 16) | (c << 8) | d
+bool parseIp4(const char* text, uint32_t& ip);
+size_t formatIp4(uint32_t ip, char* buf, size_t cap);
 
 // The compiled-in values: SequencerConfig{} and kRedlines.
 Limits builtInLimits();

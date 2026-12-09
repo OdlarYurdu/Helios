@@ -128,8 +128,8 @@ TEST(telemetry_round_trip) {
     t.inputs = 0x03FF;
     t.flags = flag::SimMode | flag::LinkAlive;
     t.checks = check::kAllForFire;
-    t.pumpCmdKrpm[0] = 46.0f;
-    t.pumpCmdKrpm[1] = 45.5f;
+    t.pumpCmdKrpm[0] = 26.0f;
+    t.pumpCmdKrpm[1] = 25.5f;
     t.tvcCmdDeg[0] = 5.0f;
     t.tvcCmdDeg[1] = -2.5f;
     t.limitsSource = 1;
@@ -263,7 +263,7 @@ TEST(plant_refill_restores_tanks) {
     CHECK(s.snap.value[ch::LT06] > 91.0f && s.snap.value[ch::LT09] > 91.0f);
 }
 
-// The HELIOS 1 target: a full 10 s burn at 46 krpm with no abort. With 9 L
+// The HELIOS 1 target: a full 10 s burn at 26 krpm with no abort. With 9 L
 // tanks: the real 6.6 L tanks are too small, see the next test.
 TEST(nominal_hot_fire_10s) {
     Stand s;
@@ -280,6 +280,47 @@ TEST(nominal_hot_fire_10s) {
     CHECK(s.loxMainClosedAt > 0 && s.fuelMainClosedAt - s.loxMainClosedAt == 200);
     s.plant.read(s.snap);
     CHECK(s.snap.value[ch::LT06] > 5.0f && s.snap.value[ch::LT09] > 5.0f);
+}
+
+// Pumps at 26 krpm with impellers designed for 26 krpm: the pressure targets
+// of the 26 krpm change (LOX out ~27 bar, fuel out ~32 bar, Pc 20 bar).
+TEST(pumps_at_26_krpm_reach_the_design_pressures) {
+    Stand s;
+    s.plant.setTankLitres(9.0f);
+    CHECK(s.seq.config().pumpSetpointKrpm[0] == 26.0f && s.seq.config().pumpSetpointKrpm[1] == 26.0f);
+    CHECK(s.plant.pumpDesignKrpm() == 26.0f);
+    CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(1500);
+    s.plant.read(s.snap);
+    CHECK(std::fabs(s.snap.value[ch::ST12] - 26.0f) < 0.5f && std::fabs(s.snap.value[ch::ST19] - 26.0f) < 0.5f);
+    CHECK(std::fabs(s.snap.value[ch::PT13] - 27.0f) < 1.5f);
+    CHECK(std::fabs(s.snap.value[ch::PT20] - 32.0f) < 1.5f);
+    CHECK(std::fabs(s.snap.value[ch::PT28] - 20.0f) < 1.0f);
+    std::printf("    (26 krpm: LOX out %.1f bar, fuel out %.1f bar, Pc %.1f bar(a))\n", s.snap.value[ch::PT13],
+                s.snap.value[ch::PT20], s.snap.value[ch::PT28]);
+}
+
+// The pump model scales from the design speed (affinity law): the same pumps
+// run at 23 krpm give (23/26)^2 = 78 % of the rise, so Pc drops under the
+// floor; pumps designed for 23 krpm get there again.
+TEST(pump_model_scales_from_the_design_speed) {
+    SequencerConfig cfg;
+    cfg.pumpSetpointKrpm[0] = cfg.pumpSetpointKrpm[1] = 23.0f;
+    for (float design : {26.0f, 23.0f}) {
+        Stand s;
+        s.seq = Sequencer(cfg);
+        s.plant.setTankLitres(9.0f);
+        s.plant.setPumpDesignKrpm(design);
+        CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+        CHECK(s.toReady());
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+        CHECK(s.runUntil(State::Safing, 40000));
+        if (design == 26.0f) CHECK(s.seq.abortReason() != AbortReason::None);
+        else CHECK(s.seq.abortReason() == AbortReason::None);
+    }
 }
 
 // With the 6.6 L tanks of ELEC-002 a 10 s burn does not fit: chill-down and
@@ -300,10 +341,10 @@ TEST(ten_second_burn_with_6_6_litre_tanks_stops_on_lox_level) {
     std::printf("    (6.6 L tanks: LOX level limit after %.1f s of mainstage)\n", s.mainstageMs / 1000.0);
 }
 
-// If the pumps keep an impeller sized for 55 krpm, the head rise at 46 krpm
-// drops by about 30 % (affinity law, (46/55)^2 = 0.70). Then the injectors
-// pass less flow and Pc settles near 16 bar(a): below the 18.2 bar floor,
-// so every burn aborts in START or at the start of MAINSTAGE.
+// If the pumps miss their curve by 30 % (e.g. an impeller not resized for
+// 26 krpm), the injectors pass less flow and Pc settles near 16 bar(a):
+// below the 18.2 bar floor, so every burn aborts in START or at the start of
+// MAINSTAGE.
 TEST(pumps_with_30_percent_less_rise_cannot_reach_pc) {
     Stand s;
     s.plant.setTankLitres(9.0f);
@@ -395,24 +436,25 @@ TEST(pump_overspeed_trips) {
     CHECK(s.seq.abortChannel() == ch::ST12);
 }
 
-// The LOX and fuel pumps can run at different speeds (the fuel pump is
-// being redesigned and may not stay at 46 krpm).
+// The LOX and fuel pumps can run at different speeds (one set point each in
+// the limits file).
 TEST(each_pump_has_its_own_set_point) {
     SequencerConfig cfg;
-    cfg.pumpSetpointKrpm[1] = 44.0f;
+    cfg.pumpSetpointKrpm[1] = 24.0f;
     Stand s;
     s.seq = Sequencer(cfg);
     CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
     CHECK(s.toReady());
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(s.runUntil(State::Mainstage, 30000));
-    CHECK(s.seq.pumpCommandKrpm(0) == 46.0f);
-    CHECK(s.seq.pumpCommandKrpm(1) == 44.0f);
+    CHECK(s.seq.pumpCommandKrpm(0) == 26.0f);
+    CHECK(s.seq.pumpCommandKrpm(1) == 24.0f);
 }
 
 // Pump speed limits must leave room around the set point. When the set point
 // moved from 55 to 46 krpm the 45 krpm underspeed limit was left behind,
 // 1 krpm under the command, where normal noise could abort a good burn.
+// At 26 krpm: underspeed 22 (x 0.85), overspeed 30 (x 1.15).
 TEST(pump_speed_limits_clear_set_point) {
     const SequencerConfig cfg;
     int found = 0;

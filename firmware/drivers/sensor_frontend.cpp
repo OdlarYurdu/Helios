@@ -21,7 +21,8 @@ constexpr float kLoopShortMa = 21.0f;
 //   battery / igniter current      Hall sensor, 1 V at the top of the range
 //   vibration                      IEPE conditioner, 0.8 V peak-equivalent
 //                                  at the top of the display range (RMS)
-AnalogCal defaultCal(uint8_t channel) {
+namespace {
+AnalogCal calFor(uint8_t channel, float min, float max) {
     AnalogCal c;
     if (channel >= kChannelCount) return c;
     const ChannelInfo& info = kChannels[channel];
@@ -33,22 +34,33 @@ AnalogCal defaultCal(uint8_t channel) {
         case Unit::KN:
             c.kind = Conditioning::Loop4to20mA;
             c.shuntOhms = 47.0f;
-            c.lo = info.min;
-            c.hi = info.max;
+            c.lo = min;
+            c.hi = max;
             break;
         case Unit::GRms:
             c.kind = Conditioning::AccelRms;
-            c.scale = info.max / 0.8f;
+            c.scale = max / 0.8f;
             break;
         case Unit::V:
         case Unit::A:
         default:
             c.kind = Conditioning::Linear;
-            c.scale = info.max / 1.0f;
+            c.scale = max / 1.0f;
             c.offset = 0;
             break;
     }
     return c;
+}
+}  // namespace
+
+AnalogCal defaultCal(uint8_t channel) {
+    if (channel >= kChannelCount) return AnalogCal{};
+    return calFor(channel, kChannels[channel].min, kChannels[channel].max);
+}
+
+AnalogCal defaultCal(uint8_t channel, const Limits& l) {
+    if (channel >= kChannelCount) return AnalogCal{};
+    return calFor(channel, l.chan[channel].min, l.chan[channel].max);
 }
 
 SensorFrontend::Slot SensorFrontend::parseDaq(const char* daq) {

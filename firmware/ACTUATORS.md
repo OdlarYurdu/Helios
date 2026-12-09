@@ -41,7 +41,7 @@ TPIC RCK 24, 165 PL 25, TPIC /G 48. Servos 49/50, pulse inputs 51–53. Pins
 
 ## Servos
 
-- 50 Hz, 1000–2000 µs, 1500 µs = 0°, 10 µs/° (placeholder), limits ±10°.
+- 50 Hz, 1000–2000 µs, 1500 µs = 0°, 10 µs/° (placeholder: `tvc.center1_us`, `tvc.us_per_deg1` … in the settings file; a negative µs/° mirrors the servo), limits ±10°.
 - Slew limit 20 °/s; on power-up the command starts from the measured position.
 - No pulses in SAFE (servo limp, also unpowered from 24V_ARM).
 - A valve can be switched to a servo in `ActuatorConfig::valve[]`; all are solenoids for now.
@@ -61,8 +61,14 @@ codes. See [docs/PROTOCOL.md](../docs/PROTOCOL.md).
 
 ## Working assumptions (accepted 8 Dec 2026, change when real data comes)
 
+Since v0.7 these come from the settings file on the SD card
+([docs/LIMITS.md](../docs/LIMITS.md), section *PCU hardware*): `main.cpp` reads it,
+then `actuatorsConfigure()` builds the drivers with `actuatorConfigFrom()` and
+`localIoConfigFrom()`. No firmware change is needed to set them.
+
+
 - I/O: 2 x TPIC6B595 + 2 x 74HC165 shift chain (pins above), /G pulled up (all off at power-on).
-- Pump speed sensor 1 pulse/rev; TVC pot 0.3–3.0 V over ±10°.
-- Motor pole pairs (`VescConfig::polePairs`) = 1 until the pump team picks the motor.
-- TVC servo calibration (`ServoCal`) = 1500 µs at 0°, 10 µs/°: measure on the bench.
+- Pump speed sensor 1 pulse/rev (`pump.speed_pulses_per_rev`); TVC pot 0.3–3.0 V over ±10° (`tvc.fb1_v_minus10` …).
+- Motor pole pairs = 1 until the pump team picks the motor (`pump.pole_pairs`); VESC CAN ids 10 / 11 (`vesc.lox_can_id`, `vesc.fuel_can_id`); set point clamp 28 krpm (`pump.max_krpm`).
+- TVC servo calibration = 1500 µs at 0°, 10 µs/°: measure on the bench and write it in the settings file.
 - Main valve travel time (`valveTravelMs`) = 1 s.

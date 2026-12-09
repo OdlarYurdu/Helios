@@ -68,7 +68,7 @@ struct VescConfig {
     // Below this the motor is released (SET_CURRENT 0) instead of being
     // held at a low speed by the VESC speed loop. Same as pumpsStoppedKrpm.
     float releaseBelowKrpm = 1.0f;
-    float maxKrpm = 50.0f;          // set point clamp (46 krpm nominal)
+    float maxKrpm = 28.0f;          // set point clamp (limits file: pump.max_krpm)
 };
 
 struct VescStatus {

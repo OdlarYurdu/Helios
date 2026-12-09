@@ -24,11 +24,14 @@ uint32_t g_lastTickMs = 0;
 
 // [limits] Once, at power-on. Locked from then on: to change a limit, edit
 // helios1-limits.txt on the card and restart the PCU. Anything but a good
-// file leaves the built-in limits watching the stand and ARM refused.
+// file leaves the built-in limits watching the stand and ARM refused (and
+// the built-in hardware settings in the drivers).
+helios::Limits g_limits;
+
 void loadLimits() {
     static char text[helios::kMaxLimitsFileBytes];
     size_t len = 0;
-    helios::Limits limits;
+    helios::Limits& limits = g_limits;
     const helios::LimitsError read = helios::fw::sdReadLimitsFile(text, sizeof text, len);
     if (read != helios::LimitsError::None) {
         limits = helios::unusableLimits(read);
@@ -67,6 +70,8 @@ void setup() {
     helios::fw::actuatorsBegin();  // [can] [servo] [io] all outputs off
     helios::fw::sdLogBegin();                                  // [sd]
     loadLimits();                                              // [limits] needs the card, before the link
+    helios::fw::sensorsConfigure(g_limits);    // [sensors] ranges = 4-20 mA scaling
+    helios::fw::actuatorsConfigure(g_limits);  // [can] [servo] [io] VESC ids, pole pairs, servo cal
     helios::fw::linkBegin(g_seq, helios::fw::sdLogWriter());  // [link]
     helios::fw::watchdogBegin();  // [wdt] last: kicking starts with the first tick
 }

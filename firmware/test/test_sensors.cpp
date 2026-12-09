@@ -8,6 +8,7 @@
 #include "crc16.h"
 #include "fake_chips.h"
 #include "fw_test.h"
+#include "helios/limits.h"
 #include "helios/sequencer.h"
 #include "max31856.h"
 #include "max31865.h"
@@ -575,7 +576,7 @@ TEST(dma_reads_f_at_32ksps_and_s_at_2ksps) {
     CHECK(r.sched.dropped() == 0);
     for (int i = 0; i < kAdcCount; ++i) CHECK(r.fe.adcBadFrames(i) == 0);
     CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
-    CHECK_NEAR(r.snap.value[ch::PT28], 15.0f, 0.01f);  // 0..30 bar(a) at 12 mA
+    CHECK_NEAR(r.snap.value[ch::PT28], 20.0f, 0.01f);  // 0..40 bar(a) at 12 mA
     CHECK_NEAR(r.snap.value[ch::PT04_1], 5.0f, 0.01f);
 }
 
@@ -659,6 +660,18 @@ TEST(dma_crc_error_dropped) {
     r.run(1);
     CHECK(r.fe.adcBadFrames(3) == 1);
     CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
+}
+
+// range.TAG in the limits file is the 4-20 mA scaling of a transmitter.
+TEST(sensor_range_from_the_limits_file_scales_the_loop) {
+    const char* text = "format = 1\nversion = 1\nrange.PT-13 = 0 .. 100\nrange.IT-36-1 = 0 .. 400\n";
+    Limits l;
+    CHECK(parseLimits(text, std::strlen(text), l).ok());
+    const AnalogCal pt = defaultCal(ch::PT13, l);
+    CHECK(pt.kind == Conditioning::Loop4to20mA && pt.lo == 0.0f && pt.hi == 100.0f);
+    CHECK(defaultCal(ch::PT13).hi == 60.0f);  // built-in range
+    const AnalogCal it = defaultCal(ch::IT36_1, l);
+    CHECK(it.kind == Conditioning::Linear && it.scale == 400.0f);
 }
 
 }  // namespace

@@ -44,8 +44,9 @@ int main(int argc, char** argv) {
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("HELIOS 1 ground station"));
     parser.addHelpOption();
-    QCommandLineOption pcu(QStringLiteral("pcu"), QStringLiteral("IP address of the PCU (default 127.0.0.1 = simulator)."),
-                           QStringLiteral("ip"), QStringLiteral("127.0.0.1"));
+    QCommandLineOption pcu(QStringLiteral("pcu"), QStringLiteral("IP address of the PCU. Default: net.pcu_ip of the --limits "
+                                          "file if one is given, else 127.0.0.1 (the simulator)."),
+                           QStringLiteral("ip"));
     QCommandLineOption pcuPort(QStringLiteral("pcu-port"), QStringLiteral("UDP port of the PCU (default 5005)."),
                                QStringLiteral("port"), QString::number(helios::kPcuPort));
     QCommandLineOption localPort(QStringLiteral("local-port"), QStringLiteral("UDP port we listen on (default 5006)."),
@@ -69,7 +70,23 @@ int main(int argc, char** argv) {
         }
     }
 
-    Link link(QHostAddress(parser.value(pcu)), static_cast<quint16>(parser.value(pcuPort).toUInt()),
+    // Where the PCU is: --pcu, else the address in the settings file, else
+    // the simulator on this computer.
+    QString pcuIp = QStringLiteral("127.0.0.1");
+    if (parser.isSet(pcu)) {
+        pcuIp = parser.value(pcu);
+    } else if (const helios::Limits* f = limitView.fileLimits()) {
+        char ip[16];
+        helios::formatIp4(f->cfg.pcuIp, ip, sizeof ip);
+        pcuIp = QString::fromLatin1(ip);
+    }
+    const QHostAddress pcuAddress(pcuIp);
+    if (pcuAddress.isNull()) {
+        QMessageBox::critical(nullptr, QStringLiteral("HELIOS 1"), QStringLiteral("Not an IP address: %1").arg(pcuIp));
+        return 1;
+    }
+
+    Link link(pcuAddress, static_cast<quint16>(parser.value(pcuPort).toUInt()),
               static_cast<quint16>(parser.value(localPort).toUInt()));
     QString error;
     if (!link.start(&error)) {

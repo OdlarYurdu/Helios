@@ -14,12 +14,15 @@ The Teensy writes it, `helios1-logdecode` reads it; both compile the same file.
 | Raw ADC | if the sensor drivers log it | raw ADC codes of one chip, `LogWriter::rawAdc()` |
 | Overrun | after records were lost | how many records the full RAM ring dropped |
 | Text | rarely | boot and SD messages |
-| Limits | at boot, when they change, once a minute | the limits in use: every key and redline, BYPASS marks (same pages as the protocol) |
+| Limits | at boot, when they change, once a minute | the settings in use: every key, redline (with its states), sensor range and nominal band, BYPASS marks (same pages as the protocol) |
 
 About 320 kB/s at 1 kHz (1 GB ≈ 55 min), 16 kB/s in SAFE.
 
-Log format **2** (v0.6): actuator health in Sample, new Limits record. The
-decoder still reads format 1 logs (actuator health columns are 0 there).
+Log format **3** (v0.7): the Limits records carry a page kind and the channel
+pages (protocol v5). The decoder reads formats 1 to 3; the Limits records of a
+format 2 log (v0.6.x firmware) are counted and skipped ("not decoded"), the
+samples and events are read as before. Format 1 logs have actuator health
+columns of 0.
 
 ## How it is written (Teensy 4.1)
 
@@ -57,4 +60,7 @@ changes (in words, e.g. `VESC 1 (LOX pump) fault: FET over temperature`) and a
 `limits,in_use` row for each set of limits (file version, CRC, `BYPASS …`).
 `_limits.csv` lists every abort limit the PCU used, with `BYPASS` in the last
 column for a switched-off one; the decoder also prints `BYPASS: …` at the end.
+`_ranges.csv` lists every channel's sensor range and nominal band for each set
+of limits (`t_s, limits_crc, channel, unit, range_min, range_max, nominal_low,
+nominal_high, nominal_states`).
 `_raw.csv` is only written if raw ADC records exist.

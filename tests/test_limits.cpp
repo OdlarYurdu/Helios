@@ -78,6 +78,16 @@ bool sameRedlines(const Limits& a, const Limits& b) {
     return true;
 }
 
+bool sameChannels(const Limits& a, const Limits& b) {
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        const ChannelSetup& x = a.chan[c];
+        const ChannelSetup& y = b.chan[c];
+        if (x.min != y.min || x.max != y.max || x.nomStates != y.nomStates) return false;
+        if (x.nomStates && (x.nomLow != y.nomLow || x.nomHigh != y.nomHigh)) return false;
+    }
+    return true;
+}
+
 // The PCU loop with the plant model, 1 ms per step.
 struct Stand {
     sim::Plant plant{42};
@@ -136,7 +146,152 @@ TEST(built_in_file_round_trip) {
     const Limits b = builtInLimits();
     CHECK(std::memcmp(&l.cfg, &b.cfg, sizeof b.cfg) == 0);
     CHECK(sameRedlines(l, b));
+    CHECK(sameChannels(l, b));
     CHECK(l.info.ok() && l.info.source == LimitsSource::File && l.info.version == 1 && l.info.crc != 0);
+}
+
+// Every kind of setting the file holds: changed, written, read back.
+TEST(every_setting_round_trips_through_the_file) {
+    Limits l;
+    const LimitsResult r = parseWith(
+        "net.pcu_ip = 192.168.7.21\n"
+        "pump.pole_pairs = 7\n"
+        "vesc.fuel_can_id = 33\n"
+        "flow.ft21_pulses_per_litre = 1250\n"
+        "tvc.us_per_deg2 = -11.5\n"
+        "range.PT-13 = 0 .. 100\n"
+        "range.TT-24 = -10 .. 300\n"
+        "nominal.TT-24 = 40 .. 90\n"
+        "nominal.TT-24.states = start, MAINSTAGE\n"
+        "nominal.PT-01 = none\n"
+        "redline.LT-06.low.states = MAINSTAGE\n"
+        "redline.IT-36-1.high.states = ALL\n",
+        l);
+    CHECK(r.ok());
+    if (!r.ok()) std::printf("    line %u: %s (%s)\n", r.line, limitsErrorText(r.error), r.key);
+    CHECK(l.cfg.pcuIp == ((192u << 24) | (168u << 16) | (7u << 8) | 21u));
+    CHECK(l.cfg.pumpPolePairs == 7 && l.cfg.vescCanId[1] == 33 && l.cfg.ft21PulsesPerLitre == 1250.0f);
+    CHECK(l.cfg.tvcUsPerDeg[1] == -11.5f);
+    CHECK(l.chan[ch::PT13].min == 0.0f && l.chan[ch::PT13].max == 100.0f);
+    CHECK(l.chan[ch::TT24].nomLow == 40.0f && l.chan[ch::TT24].nomHigh == 90.0f);
+    CHECK(l.chan[ch::TT24].nomStates == (stateBit(State::Start) | stateBit(State::Mainstage)));
+    CHECK(l.chan[ch::PT01].nomStates == 0);
+    bool lt06 = false, it36 = false;
+    for (uint8_t i = 0; i < l.redlineCount; ++i) {
+        if (l.redlines[i].channel == ch::LT06) lt06 = l.redlines[i].states == stateBit(State::Mainstage);
+        if (l.redlines[i].channel == ch::IT36_1) it36 = l.redlines[i].states == 0x0FFF;
+    }
+    CHECK(lt06 && it36);
+
+    static char buf[kMaxLimitsFileBytes];
+    const size_t n = writeLimits(l, 9, buf, sizeof buf);
+    CHECK(n > 0);
+    const std::string text(buf, n);
+    CHECK(text.find("net.pcu_ip = 192.168.7.21\n") != std::string::npos);
+    CHECK(text.find("nominal.TT-24.states = START MAINSTAGE\n") != std::string::npos);
+    CHECK(text.find("redline.IT-36-1.high.states = ALL\n") != std::string::npos);
+    CHECK(text.find("nominal.PT-01 = none\n") != std::string::npos);
+    Limits back;
+    CHECK(parse(text, back).ok());
+    CHECK(std::memcmp(&back.cfg, &l.cfg, sizeof l.cfg) == 0);
+    CHECK(sameRedlines(back, l));
+    CHECK(sameChannels(back, l));
+
+    // The PCU sends and logs what its sequencer holds: all of it, ranges and
+    // nominal bands included (they were lost here once: the console showed
+    // 0 … 0 for every range).
+    const Sequencer seq(l);
+    const Limits held = seq.limits();
+    CHECK(sameChannels(held, l));
+    CHECK(sameRedlines(held, l));
+    CHECK(std::memcmp(&held.cfg, &l.cfg, sizeof l.cfg) == 0);
+}
+
+TEST(state_lists_and_addresses) {
+    uint16_t m = 0;
+    CHECK(parseStates("MAINSTAGE", m) && m == stateBit(State::Mainstage));
+    CHECK(parseStates("start,mainstage  shutdown", m) &&
+          m == (stateBit(State::Start) | stateBit(State::Mainstage) | stateBit(State::Shutdown)));
+    CHECK(parseStates("ALL", m) && m == 0x0FFF);
+    CHECK(!parseStates("", m) && !parseStates(" , ", m) && !parseStates("BURN", m) && !parseStates("READY / HOLD", m));
+    char buf[120];
+    formatStates(stateBit(State::Ready) | stateBit(State::Terminal), buf, sizeof buf);
+    CHECK(std::strcmp(buf, "READY TERMINAL") == 0);
+    formatStates(0x0FFF, buf, sizeof buf);
+    CHECK(std::strcmp(buf, "ALL") == 0);
+    // Every state name reads back.
+    for (uint8_t i = 0; i < static_cast<uint8_t>(State::COUNT); ++i)
+        CHECK(parseStates(stateFileName(static_cast<State>(i)), m) && m == (1u << i));
+    uint32_t ip = 0;
+    CHECK(parseIp4("10.10.0.10", ip) && ip == 0x0A0A000Au);
+    CHECK(!parseIp4("10.10.0", ip) && !parseIp4("10.10.0.256", ip) && !parseIp4("10.10.0.1.2", ip) &&
+          !parseIp4("10.10.0.x", ip) && !parseIp4(" 10.10.0.1", ip) && !parseIp4("1000.1.1.1", ip));
+    formatIp4(0x0A0A0002u, buf, sizeof buf);
+    CHECK(std::strcmp(buf, "10.10.0.2") == 0);
+}
+
+// The built-in nominal bands fit their sensor ranges, and a nominal burn in
+// the simulator stays inside them (or the band, or the model, is wrong).
+TEST(nominal_bands_fit_and_a_good_burn_stays_inside) {
+    const Limits l = builtInLimits();
+    for (size_t i = 0; i < kNominalBandCount; ++i) {
+        const NominalBand& b = kNominalBands[i];
+        CHECK(b.low < b.high && b.states != 0);
+        CHECK(b.low >= l.chan[b.channel].min && b.high <= l.chan[b.channel].max);
+    }
+    Stand s(l);
+    s.plant.setTankLitres(9.0f);
+    CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    // Count each channel's time outside its band, after kNominalSettleMs in
+    // each state, as the console does.
+    uint32_t outMs[kChannelCount] = {};
+    State last = s.seq.state();
+    uint32_t inState = 0;
+    while (s.seq.state() != State::Safing && s.ms < 200000) {
+        s.step();
+        if (s.seq.state() != last) {
+            last = s.seq.state();
+            inState = 0;
+        }
+        if (++inState < kNominalSettleMs) continue;
+        for (uint8_t c = 0; c < kChannelCount; ++c) {
+            const ChannelSetup& cs = l.chan[c];
+            if (!nominalActive(cs, last) || s.snap.status[c] != 0) continue;
+            if (s.snap.value[c] < cs.nomLow || s.snap.value[c] > cs.nomHigh) ++outMs[c];
+        }
+    }
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        if (outMs[c] > 50) std::printf("    %s outside its nominal band for %u ms\n", kChannels[c].tag, outMs[c]);
+        CHECK(outMs[c] <= 50);
+    }
+}
+
+// The states of a limit come from the file: the LOX tank MEOP left out of
+// PRESSURIZE does not stop an overpressure there (a test of the key, not a
+// good idea on the stand).
+TEST(redline_states_from_the_file_take_effect) {
+    Limits l;
+    CHECK(parseWith("redline.PT-04-1.high.states = MAINSTAGE\n", l).ok());
+    Stand s(l);
+    s.plant.setFault(SimFault::LoxTankOverpressure, true);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+    s.run(20000);
+    CHECK(s.seq.abortReason() != AbortReason::Redline || s.seq.abortChannel() != ch::PT04_1);
+    // Built-in states: it aborts.
+    Stand b(builtInLimits());
+    b.plant.setFault(SimFault::LoxTankOverpressure, true);
+    b.run(10);
+    CHECK(b.cmd(Cmd::Arm) == AckResult::Ok);
+    b.run(1000);
+    CHECK(b.cmd(Cmd::Pressurize) == AckResult::Ok);
+    CHECK(b.runUntil(State::Safing, 60000));
+    CHECK(b.seq.abortReason() == AbortReason::Redline && b.seq.abortChannel() == ch::PT04_1);
 }
 
 TEST(committed_example_file_matches_built_in) {
@@ -203,14 +358,21 @@ TEST(byte_order_mark_from_windows_notepad_is_accepted) {
     CHECK(l.info.crc != plain.info.crc);  // the CRC is over the file as it is on the card
     // Only at the very start: a BOM anywhere else is still an error.
     Limits bad;
-    CHECK(parse(builtInText(1) + bom + "pump.lox_krpm = 46\n", bad).error == LimitsError::UnknownKey);
+    CHECK(parse(builtInText(1) + bom + "pump.lox_krpm = 26\n", bad).error == LimitsError::UnknownKey);
 }
 
 TEST(values_the_hardware_cannot_follow_are_refused) {
     Limits l;
-    // The VESC driver clamps at 50 krpm: a file value above it would be ignored.
-    CHECK(parseWith("pump.lox_krpm = 52\n", l).error == LimitsError::OutOfRange);
-    CHECK(parseWith("pump.fuel_krpm = 50\n", l).ok());
+    // The VESC driver clamps every set point at pump.max_krpm (28): a set
+    // point above it would be cut without a word.
+    CHECK(parseWith("pump.lox_krpm = 61\n", l).error == LimitsError::OutOfRange);
+    LimitsResult over = parseWith("pump.lox_krpm = 29\n", l);
+    CHECK(over.error == LimitsError::CrossCheck && std::strcmp(over.key, "pump.lox_krpm <= pump.max_krpm") == 0);
+    CHECK(parseWith("pump.fuel_krpm = 28\n", l).ok());
+    // The clamp itself must stay under the overspeed limit (30).
+    over = parseWith("pump.max_krpm = 30\n", l);
+    CHECK(over.error == LimitsError::CrossCheck && std::strcmp(over.key, "pump.max_krpm < redline.ST-12.high") == 0);
+    CHECK(parseWith("pump.max_krpm = 33\nredline.ST-12.high = 35\nredline.ST-19.high = 35\n", l).ok());
     // The gimbal stops (and ZT-40) are at +-10 deg: FIRE could never be allowed.
     CHECK(parseWith("tvc.hold1_deg = 15\n", l).error == LimitsError::OutOfRange);
     const LimitsResult r = parseWith("tvc.hold2_deg = -9.8\n", l);  // -9.8 - 0.5 is below -10
@@ -237,7 +399,7 @@ TEST(every_redline_has_a_unique_key) {
 TEST(values_from_the_file_are_used) {
     Limits l;
     const LimitsResult r = parseWith(
-        "  pump.fuel_krpm = 44   # new fuel pump\r\n"
+        "  pump.fuel_krpm = 24   # new fuel pump\r\n"
         "count.countdown_ms=15000\n"
         "\n"
         "# whole-line comment\n"
@@ -246,7 +408,7 @@ TEST(values_from_the_file_are_used) {
         "tvc.hold2_deg = -3.5\n",
         l);
     CHECK(r.ok());
-    CHECK(l.cfg.pumpSetpointKrpm[0] == 46.0f && l.cfg.pumpSetpointKrpm[1] == 44.0f);
+    CHECK(l.cfg.pumpSetpointKrpm[0] == 26.0f && l.cfg.pumpSetpointKrpm[1] == 24.0f);
     CHECK(l.cfg.countdownMs == 15000);
     CHECK(l.cfg.tvcHoldDeg[1] == -3.5f);
     bool found = false;
@@ -273,21 +435,21 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\n", LimitsError::MissingVersion, 0},
         {"format = 2\nversion = 3\n", LimitsError::OutOfRange, 1},
         {"format = 1\nversion = 0\n", LimitsError::OutOfRange, 2},
-        {"format = 1\nversion = 3\npump.lox_rpm = 46\n", LimitsError::UnknownKey, 3},
-        {"format = 1\nversion = 3\npump.lox_krpm = 46,5\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\npump.lox_rpm = 26\n", LimitsError::UnknownKey, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm = 26,5\n", LimitsError::BadNumber, 3},
         {"format = 1\nversion = 3\npump.lox_krpm = fast\n", LimitsError::BadNumber, 3},
         {"format = 1\nversion = 3\ncount.countdown_ms = 10000.5\n", LimitsError::BadNumber, 3},
         {"format = 1\nversion = 3\npump.lox_krpm = 70\n", LimitsError::OutOfRange, 3},
-        {"format = 1\nversion = 3\nredline.PT-28.low = 50\n", LimitsError::OutOfRange, 3},  // sensor max 30
+        {"format = 1\nversion = 3\nredline.PT-28.low = 50\n", LimitsError::OutOfRange, 3},  // sensor max 40
         {"format = 1\nversion = 3\nredline.PT-28.low.ms = 0\n", LimitsError::OutOfRange, 3},
         {"format = 1\nversion = 3\nredline.PT-28.middle = 5\n", LimitsError::UnknownKey, 3},
         {"format = 1\nversion = 3\nredline.PT-01.high = 5\n", LimitsError::UnknownKey, 3},  // no redline on PT-01
         {"format = 1\nversion = 3\nredline.PT-29.low = 18\n", LimitsError::UnknownKey, 3},  // pair partner: use PT-28
-        {"format = 1\nversion = 3\npump.lox_krpm = 46\npump.lox_krpm = 46\n", LimitsError::Duplicate, 4},
+        {"format = 1\nversion = 3\npump.lox_krpm = 26\npump.lox_krpm = 26\n", LimitsError::Duplicate, 4},
         {"format = 1\nversion = 3\nversion = 4\n", LimitsError::Duplicate, 3},
-        {"format = 1\nversion = 3\npump.lox_krpm 46\n", LimitsError::BadLine, 3},
+        {"format = 1\nversion = 3\npump.lox_krpm 26\n", LimitsError::BadLine, 3},
         {"format = 1\nversion = 3\npump.lox_krpm =\n", LimitsError::BadLine, 3},
-        {"format = 1\nversion = 3\npump.lox_krpm = 37\n", LimitsError::CrossCheck, 0},  // below underspeed 38
+        {"format = 1\nversion = 3\npump.lox_krpm = 21\n", LimitsError::CrossCheck, 0},  // below underspeed 22
         {"format = 1\nversion = 3\ntank.band_high_bar = 5.5\n", LimitsError::CrossCheck, 0},  // above MEOP 5
         {"format = 1\nversion = 3\nignition.spark_at_ms = -400\n", LimitsError::CrossCheck, 0},
         // Only TT-37-1..4 may be bypassed, only with 0 or 1, once.
@@ -298,6 +460,29 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\nversion = 3\nredline.TT-37-1.bypass = 1\nredline.TT-37-1.bypass = 1\n", LimitsError::Duplicate, 4},
         {"format = 1\nversion = 3\nredline.TT-99.bypass = 1\n", LimitsError::UnknownKey, 3},
         {"format = 1\nversion = 3\nredline.PT-01.bypass = 1\n", LimitsError::UnknownKey, 3},  // no redline on PT-01
+        // Ranges, nominal bands, states, addresses, hardware.
+        {"format = 1\nversion = 3\nrange.PT-28 = 40 .. 0\n", LimitsError::OutOfRange, 3},
+        {"format = 1\nversion = 3\nrange.PT-28 = 0 - 40\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\nrange.PT-28 = 0 .. 40 bar\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\nrange.XX-99 = 0 .. 1\n", LimitsError::UnknownKey, 3},
+        {"format = 1\nversion = 3\nrange.PT-28 = 0 .. 40\nrange.PT-28 = 0 .. 40\n", LimitsError::Duplicate, 4},
+        // The range moves under a limit: the limit's own line, or the cross-check.
+        {"format = 1\nversion = 3\nredline.PT-28.low = 18.2\nrange.PT-28 = 0 .. 15\n", LimitsError::OutOfRange, 3},
+        {"format = 1\nversion = 3\nrange.PT-28 = 0 .. 15\n", LimitsError::CrossCheck, 0},
+        {"format = 1\nversion = 3\nrange.PT-29 = 0 .. 15\n", LimitsError::CrossCheck, 0},  // pair partner too
+        {"format = 1\nversion = 3\nnominal.TT-24 = 40 .. 90\n", LimitsError::CrossCheck, 0},  // no states
+        {"format = 1\nversion = 3\nnominal.TT-24.states = MAINSTAGE\n", LimitsError::CrossCheck, 0},  // no band
+        {"format = 1\nversion = 3\nnominal.PT-28 = 22 .. 18\n", LimitsError::OutOfRange, 3},
+        {"format = 1\nversion = 3\nnominal.PT-28.states = MAINSTAGE BURN\n", LimitsError::BadState, 3},
+        {"format = 1\nversion = 3\nredline.PT-28.low.states = NONE\n", LimitsError::BadState, 3},
+        {"format = 1\nversion = 3\nredline.PT-28.low.ms.states = ALL\n", LimitsError::UnknownKey, 3},
+        {"format = 1\nversion = 3\nredline.PT-01.high.states = ALL\n", LimitsError::UnknownKey, 3},
+        {"format = 1\nversion = 3\nredline.PT-28.low.states = ALL\nredline.PT-28.low.states = ALL\n", LimitsError::Duplicate, 4},
+        {"format = 1\nversion = 3\nnet.pcu_ip = 10.10.0.256\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\nvesc.lox_can_id = 100\n", LimitsError::CrossCheck, 0},
+        {"format = 1\nversion = 3\ntvc.us_per_deg1 = 0.5\n", LimitsError::CrossCheck, 0},
+        {"format = 1\nversion = 3\ntvc.center1_us = 1990\n", LimitsError::CrossCheck, 0},  // 5 deg hold -> 2040 us
+        {"format = 1\nversion = 3\ntvc.fb2_v_plus10 = 0.35\n", LimitsError::CrossCheck, 0},
     };
     for (const Case& c : cases) {
         Limits l;
@@ -365,17 +550,17 @@ TEST(limits_locked_once_armed) {
     CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
     s.run(5);
     Limits other;
-    CHECK(parseWith("pump.lox_krpm = 44\n", other).ok());
+    CHECK(parseWith("pump.lox_krpm = 24\n", other).ok());
     CHECK(!s.seq.setLimits(other));
-    CHECK(s.seq.config().pumpSetpointKrpm[0] == 46.0f);
+    CHECK(s.seq.config().pumpSetpointKrpm[0] == 26.0f);
     CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
     CHECK(s.seq.setLimits(other));
-    CHECK(s.seq.config().pumpSetpointKrpm[0] == 44.0f);
+    CHECK(s.seq.config().pumpSetpointKrpm[0] == 24.0f);
 }
 
 TEST(file_pump_speed_reaches_the_pumps) {
     Limits l;
-    CHECK(parseWith("pump.fuel_krpm = 44\n", l).ok());
+    CHECK(parseWith("pump.fuel_krpm = 24\n", l).ok());
     Stand s(l);
     s.plant.setTankLitres(9.0f);
     CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
@@ -383,7 +568,7 @@ TEST(file_pump_speed_reaches_the_pumps) {
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(s.runUntil(State::Mainstage, 20000));
     s.run(500);
-    CHECK(s.seq.pumpCommandKrpm(0) == 46.0f && s.seq.pumpCommandKrpm(1) == 44.0f);
+    CHECK(s.seq.pumpCommandKrpm(0) == 26.0f && s.seq.pumpCommandKrpm(1) == 24.0f);
 }
 
 TEST(file_redline_takes_effect) {

@@ -12,12 +12,13 @@ constexpr float kAtm = 1.013f;
 constexpr float kRegulatorBar = 3.8f;
 constexpr float kNominalFlow = 0.52f;     // L/s per side
 constexpr float kTankHeadFlow = 0.08f;    // L/s with the pumps stopped
-// PLACEHOLDER until the pump team sends its curves: the model assumes the
-// pumps give the same rise at 46 krpm as ELEC-002 §2.2 gave at 55 krpm
-// (needs an impeller about 20 % larger than a 55 krpm design).
-constexpr float kLoxRiseBar = 23.5f;      // pump rise at the design speed
+// Pump rise at the design speed (SequencerConfig::pumpDesignKrpm, 26 krpm):
+// the impellers are redesigned for 26 krpm so the pressure targets stay
+// (LOX out ~27 bar, fuel out ~32 bar with the tanks at 3.8 bar). At another
+// speed n: rise x (n / design)^2, flow x n / design (affinity laws).
+// PLACEHOLDER until the pump team sends its curves.
+constexpr float kLoxRiseBar = 23.5f;
 constexpr float kFuelRiseBar = 28.5f;
-constexpr float kDesignKrpm = 46.0f;
 constexpr float kPcRiseBar = 19.0f;       // Pc above 1 atm at the design flow
 constexpr float kPowerKw[2] = {3.48f, 4.23f};  // electrical, at the design speed
 constexpr float kPackOhm = 0.035f;
@@ -104,7 +105,7 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], cons
     // Pumps follow the controller only while their contactor is closed.
     // Overspeed fault: the pump loses its load (e.g. cavitation), so the
     // speed runs away but the head does not rise with it.
-    const float overspeed = fault(SimFault::LoxPumpOverspeed) && k1Pos_ > 0.5f && pumpCmd[0] > 1.0f ? 20.0f : 0.0f;
+    const float overspeed = fault(SimFault::LoxPumpOverspeed) && k1Pos_ > 0.5f && pumpCmd[0] > 1.0f ? 10.0f : 0.0f;
     lag(overspeed_, overspeed, 0.12f, dt);
     const float target0 = k1Pos_ > 0.5f ? pumpCmd[0] : 0.0f;
     const float target1 = k2Pos_ > 0.5f ? pumpCmd[1] : 0.0f;
@@ -120,8 +121,8 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], cons
     const float loxTankHead = loxTank_ > 1.0f ? kTankHeadFlow : 0.0f;
     const float fuelTankHead = fuelTank_ > 1.0f ? kTankHeadFlow : 0.0f;
     const float rs = riseScale();
-    const float loxPump = (kNominalFlow - kTankHeadFlow) * rpm_[0] / kDesignKrpm * flowAtRise(kLoxRiseBar, rs);
-    const float fuelPump = (kNominalFlow - kTankHeadFlow) * rpm_[1] / kDesignKrpm * flowAtRise(kFuelRiseBar, rs);
+    const float loxPump = (kNominalFlow - kTankHeadFlow) * rpm_[0] / designKrpm_ * flowAtRise(kLoxRiseBar, rs);
+    const float fuelPump = (kNominalFlow - kTankHeadFlow) * rpm_[1] / designKrpm_ * flowAtRise(kFuelRiseBar, rs);
     qLox_ = loxPath * (loxTankHead + loxPump) + chill;
     qFuel_ = fuelPath * (fuelTankHead + fuelPump);
     loxLevel_ = std::max(0.0f, loxLevel_ - qLox_ / tankLitres_ * 100.0f * dt);
@@ -157,7 +158,7 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], cons
     // Motor batteries and controller bus.
     const float kPos[2] = {k1Pos_, k2Pos_};
     for (int i = 0; i < 2; ++i) {
-        const float r = rpm_[i] / kDesignKrpm;
+        const float r = rpm_[i] / designKrpm_;
         const float pW = kPos[i] > 0.5f ? 30.0f + kPowerKw[i] * 1000.0f * r * r * r : 0.0f;
         const float v = packVoc_[i] - packI_[i] * kPackOhm;
         packI_[i] = v > 1.0f ? pW / v : 0.0f;
@@ -190,7 +191,7 @@ void Plant::read(Snapshot& s) {
     };
     const float loxInletA = kAtm + loxTank_ + 0.10f - 0.4f * (qLox_ / kNominalFlow) * (qLox_ / kNominalFlow);
     const float fuelInletA = kAtm + fuelTank_ + 0.08f - 0.4f * (qFuel_ / kNominalFlow) * (qFuel_ / kNominalFlow);
-    const float r0 = rpm_[0] / kDesignKrpm, r1 = rpm_[1] / kDesignKrpm;
+    const float r0 = rpm_[0] / designKrpm_, r1 = rpm_[1] / designKrpm_;
     const float rs = riseScale();
     const float loxOut = loxInletA - kAtm + rs * kLoxRiseBar * r0 * r0 * (loxMainPos_ < 0.5f ? 1.1f : 1.0f);
     const float fuelOut = fuelInletA - kAtm + rs * kFuelRiseBar * r1 * r1 * (fuelMainPos_ < 0.5f ? 1.1f : 1.0f);

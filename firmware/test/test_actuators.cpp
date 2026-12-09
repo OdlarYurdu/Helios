@@ -9,6 +9,7 @@
 #include "plant.h"
 #include "actuators.h"
 #include "fw_test.h"
+#include "helios/limits.h"
 #include "helios/redlines.h"
 #include "servo.h"
 #include "vesc_can.h"
@@ -121,12 +122,12 @@ struct FakeVesc {
 // ------------------------------------------------------------ VESC frames --
 
 TEST(vesc_set_rpm_frame) {
-    const CanFrame f = vesc::setRpm(10, 46000 * 7);
+    const CanFrame f = vesc::setRpm(10, 26000 * 7);
     CHECK(f.extended);
     CHECK(f.id == ((3u << 8) | 10u));
     CHECK(f.len == 4);
-    CHECK(i32(f.data) == 322000);
-    CHECK(f.data[0] == 0x00 && f.data[1] == 0x04 && f.data[2] == 0xE9 && f.data[3] == 0xD0);
+    CHECK(i32(f.data) == 182000);
+    CHECK(f.data[0] == 0x00 && f.data[1] == 0x02 && f.data[2] == 0xC6 && f.data[3] == 0xF0);
 }
 
 TEST(vesc_set_current_frame) {
@@ -150,8 +151,8 @@ TEST(vesc_decodes_status_frames) {
     cfg.polePairs = 2;
     VescDriver d(bus, cfg);
 
-    CHECK(d.handle(status1(10, 92000, -12.3f, 0.456f), 5));
-    CHECK_NEAR(d.status().krpm, 46.0f, 1e-4f);
+    CHECK(d.handle(status1(10, 52000, -12.3f, 0.456f), 5));
+    CHECK_NEAR(d.status().krpm, 26.0f, 1e-4f);
     CHECK_NEAR(d.status().motorCurrentA, -12.3f, 1e-4f);
     CHECK_NEAR(d.status().duty, 0.456f, 1e-4f);
     CHECK(d.status().online && d.status().lastStatusMs == 5);
@@ -179,7 +180,7 @@ TEST(vesc_decodes_status_frames) {
     CanFrame std11 = status1(10, 1000, 0, 0);
     std11.extended = false;
     CHECK(!d.handle(std11, 8));
-    CHECK_NEAR(d.status().krpm, 46.0f, 1e-4f);
+    CHECK_NEAR(d.status().krpm, 26.0f, 1e-4f);
 }
 
 TEST(vesc_command_stream_and_timeout) {
@@ -197,7 +198,7 @@ TEST(vesc_command_stream_and_timeout) {
     CHECK(v.released);
 
     // 100 Hz: one set point per 10 ms.
-    d.setCommandKrpm(46.0f);
+    d.setCommandKrpm(26.0f);
     size_t rpmFrames = 0;
     for (uint32_t t = 1; t <= 100; ++t) {
         const size_t before = bus.tx.size();
@@ -208,7 +209,7 @@ TEST(vesc_command_stream_and_timeout) {
     v.serviceTx();
     CHECK(rpmFrames == 10);
     CHECK(!v.released);
-    CHECK_NEAR(v.krpm, 46.0f, 1e-3f);
+    CHECK_NEAR(v.krpm, 26.0f, 1e-3f);
 
     // Clamp to maxKrpm, NaN -> release.
     d.setCommandKrpm(80.0f);
@@ -221,7 +222,7 @@ TEST(vesc_command_stream_and_timeout) {
     CHECK(v.released);
 
     // Online while STATUS arrives, offline 100 ms after the last one.
-    bus.rx.push_back(status1(10, 46000, 1, 0.1f));
+    bus.rx.push_back(status1(10, 26000, 1, 0.1f));
     d.update(130);
     CHECK(d.status().online);
     d.update(230);
@@ -407,11 +408,11 @@ TEST(actuators_full_burn_through_can_and_pwm) {
     CHECK(r.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(r.runUntil(State::Mainstage, 15000));
     r.run(500);
-    // Mainstage: 46 krpm x 7 pole pairs on CAN1, VESC reports the speed back.
-    CHECK(r.maxErpm == 46000 * 7);
-    CHECK_NEAR(r.v1.krpm, 46.0f, 0.01f);
-    CHECK_NEAR(r.v2.krpm, 46.0f, 0.01f);
-    CHECK(r.act.vesc(0).krpm > 40.0f);
+    // Mainstage: 26 krpm x 7 pole pairs on CAN1, VESC reports the speed back.
+    CHECK(r.maxErpm == 26000 * 7);
+    CHECK_NEAR(r.v1.krpm, 26.0f, 0.01f);
+    CHECK_NEAR(r.v2.krpm, 26.0f, 0.01f);
+    CHECK(r.act.vesc(0).krpm > 22.0f);
     CHECK(r.runUntil(State::Safing, 40000));
     CHECK(r.seq.abortReason() == AbortReason::None);
     r.run(6000);
@@ -421,7 +422,7 @@ TEST(actuators_full_burn_through_can_and_pwm) {
     // No VESC offline/fault, TVC fault or main valve mismatch on the way.
     CHECK(r.healthEver == 0);
     CHECK(r.mismatchEver == 0);
-    CHECK(r.maxCmdKrpm <= 46.01f);
+    CHECK(r.maxCmdKrpm <= 26.01f);
 }
 
 TEST(actuators_report_faults_without_aborting) {
@@ -484,6 +485,32 @@ TEST(actuators_servo_valve_option) {
     cmd.outputs = 0;
     a.update(2, cmd, s);
     CHECK(pwm.us[2] == 1000);                     // driven closed while powered
+}
+
+// The limits file sets the VESC ids, pole pairs, set point clamp and the
+// TVC servo calibration (actuators.h, actuatorConfigFrom).
+TEST(actuator_config_from_the_limits_file) {
+    const char* text =
+        "format = 1\nversion = 1\n"
+        "vesc.lox_can_id = 20\nvesc.fuel_can_id = 21\n"
+        "pump.pole_pairs = 7\npump.max_krpm = 27\npump.stopped_krpm = 1.5\n"
+        "tvc.center2_us = 1480\ntvc.us_per_deg2 = -12\n";
+    Limits l;
+    CHECK(parseLimits(text, std::strlen(text), l).ok());
+    const ActuatorConfig a = actuatorConfigFrom(l);
+    CHECK(a.vesc[0].controllerId == 20 && a.vesc[1].controllerId == 21);
+    CHECK(a.vesc[0].polePairs == 7 && a.vesc[1].polePairs == 7);
+    CHECK(a.vesc[0].maxKrpm == 27.0f && a.vesc[1].releaseBelowKrpm == 1.5f);
+    CHECK(a.tvc[1].centerUs == 1480 && a.tvc[1].usPerDeg == 12.0f && a.tvc[1].invert);
+    CHECK(a.tvc[0].centerUs == 1500 && !a.tvc[0].invert);
+    // Servo 2 mirrored: +5 deg -> 1480 - 60 us.
+    FakePwm pwm;
+    ServoDriver sv(pwm, 1, a.tvc[1]);
+    CHECK(sv.pulseFor(5.0f) == 1420);
+    // Built-in values: what the drivers had before the file had these keys.
+    const ActuatorConfig b = actuatorConfigFrom(builtInLimits());
+    CHECK(b.vesc[0].controllerId == 10 && b.vesc[1].controllerId == 11 && b.vesc[0].polePairs == 1);
+    CHECK(b.vesc[0].maxKrpm == 28.0f && b.tvc[0].usPerDeg == 10.0f);
 }
 
 }  // namespace

@@ -15,6 +15,11 @@ void ChannelModel::setTelemetry(const Telemetry& t) {
     emit dataChanged(index(0, Value), index(kChannelCount - 1, Status));
 }
 
+void ChannelModel::setLimits(const Limits* l) {
+    limits_ = l;
+    emit dataChanged(index(0, Range), index(kChannelCount - 1, Nominal));
+}
+
 void ChannelModel::setStale(bool stale) {
     if (stale == stale_) return;
     stale_ = stale;
@@ -32,6 +37,7 @@ QVariant ChannelModel::headerData(int section, Qt::Orientation o, int role) cons
         case Value: return QStringLiteral("Value");
         case Status: return QStringLiteral("Status");
         case Range: return QStringLiteral("Range");
+        case Nominal: return QStringLiteral("Nominal");
         case Daq: return QStringLiteral("Wired to");
         case Bus: return QStringLiteral("Chip / bus");
     }
@@ -42,8 +48,20 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid()) return {};
     const int r = index.row();
     const ChannelInfo& c = kChannels[r];
+    const ChannelSetup setup = limits_ ? limits_->chan[r] : builtInChannel(static_cast<uint8_t>(r));
     const bool ok = have_ && t_.status[r] == static_cast<uint8_t>(ChannelStatus::Ok);
-    const bool outOfRange = have_ && ok && (t_.value[r] < c.min || t_.value[r] > c.max);
+    const bool outOfRange = have_ && ok && (t_.value[r] < setup.min || t_.value[r] > setup.max);
+    const uint8_t nom = have_ && ok && nom_ ? nom_[r] : static_cast<uint8_t>(NomNone);
+    const bool offNominal = nom == NomLow || nom == NomHigh;
+    auto nominalText = [&]() {
+        if (setup.nomStates == 0) return QStringLiteral("—");
+        char states[120];
+        formatStates(setup.nomStates, states, sizeof states);
+        return QStringLiteral("%1 … %2 (%3)")
+            .arg(static_cast<double>(setup.nomLow))
+            .arg(static_cast<double>(setup.nomHigh))
+            .arg(QString::fromUtf8(states));
+    };
 
     if (role == Qt::DisplayRole) {
         switch (index.column()) {
@@ -53,7 +71,8 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
             case Status:
                 return have_ ? QString::fromUtf8(statusText(static_cast<ChannelStatus>(t_.status[r]))) : QStringLiteral("—");
             case Range:
-                return QStringLiteral("%1 … %2 %3").arg(static_cast<double>(c.min)).arg(static_cast<double>(c.max)).arg(QString::fromUtf8(unitText(c.unit)));
+                return QStringLiteral("%1 … %2 %3").arg(static_cast<double>(setup.min)).arg(static_cast<double>(setup.max)).arg(QString::fromUtf8(unitText(c.unit)));
+            case Nominal: return nominalText();
             case Daq: return QString::fromUtf8(c.daq);
             case Bus: return QString::fromUtf8(busText(c.daq));
         }
@@ -64,6 +83,9 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
     const uint8_t lv = have_ && ok && levels_ ? levels_[r] : 0;
     if (role == Qt::ForegroundRole && stale_ && (index.column() == Value || index.column() == Status)) {
         return QBrush(QColor(0x66, 0x70, 0x7a));
+    }
+    if (role == Qt::ForegroundRole && offNominal && (index.column() == Value || index.column() == Nominal)) {
+        return QBrush(QColor(0xff, 0xd5, 0x4f));
     }
     if (role == Qt::BackgroundRole && have_) {
         if (!ok) return QBrush(QColor(0x5d, 0x1f, 0x1f));
@@ -76,6 +98,14 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
         if (lv == 2) return QStringLiteral("Over its abort limit now");
         if (lv == 1) return QStringLiteral("Close to its abort limit (within 5 % of the sensor range)");
         if (outOfRange) return QStringLiteral("Outside the sensor's range");
+        if (offNominal)
+            return QStringLiteral("%1 its nominal band %2 in this state: a warning only, no abort")
+                .arg(nom == NomLow ? QStringLiteral("Below") : QStringLiteral("Above"), nominalText());
+        if (index.column() == Nominal)
+            return setup.nomStates ? QStringLiteral("Where the value should be in these states (limits file: nominal.%1). "
+                                                    "Outside it for 0.5 s: amber and a log line. Never an abort.")
+                                         .arg(QString::fromUtf8(c.tag))
+                                   : QStringLiteral("No nominal band for this channel");
         const char* role_ = c.role == Role::Monitor ? "Shown and logged only"
                             : c.role == Role::Control ? "Used by the sequencer"
                                                       : "Can stop the test (abort channel)";
