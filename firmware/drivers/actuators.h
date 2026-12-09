@@ -47,22 +47,9 @@ struct ActuatorConfig {
     }
 };
 
-// Health bits (ActuatorHealth::flags).
-namespace act {
-enum : uint16_t {
-    Vesc1Offline = 1u << 0,
-    Vesc2Offline = 1u << 1,
-    Vesc1Fault = 1u << 2,
-    Vesc2Fault = 1u << 3,
-    Tvc1Fault = 1u << 4,       // feedback off the command
-    Tvc2Fault = 1u << 5,
-    Tvc1NoFeedback = 1u << 6,
-    Tvc2NoFeedback = 1u << 7,
-    LoxMainMismatch = 1u << 8, // ZSO/ZSC-10 disagree with V10 command
-    FuelMainMismatch = 1u << 9,
-    CanTxDropped = 1u << 10,
-};
-}  // namespace act
+// Health bits: helios::act in helios/types.h (shared with the telemetry and
+// the console).
+namespace act = ::helios::act;
 
 // What the sequencer asks for this loop.
 struct ActuatorCommand {

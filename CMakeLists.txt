@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(helios1 VERSION 0.5.0 LANGUAGES CXX)
+project(helios1 VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,6 +25,7 @@ add_library(helios_core STATIC
   common/src/sequencer.cpp
   common/src/sdlog.cpp
   common/src/pcu_runtime.cpp
+  common/src/propellant.cpp
 )
 target_include_directories(helios_core PUBLIC common/include)
 target_compile_options(helios_core PRIVATE ${HELIOS_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wconversion>)

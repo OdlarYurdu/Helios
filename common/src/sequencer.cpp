@@ -5,6 +5,9 @@
 #include "helios/io.h"
 
 namespace helios {
+
+static_assert(kChannelCount <= 64, "Sequencer::bypassedCh_ has a bit per channel");
+
 namespace {
 
 constexpr uint8_t u8(State s) { return static_cast<uint8_t>(s); }
@@ -33,7 +36,29 @@ bool Sequencer::setLimits(const Limits& limits) {
     for (uint8_t i = 0; i < redlineCount_; ++i) redlines_[i] = limits.redlines[i];
     for (auto& p : persist_) p = 0;
     limitsInfo_ = limits.info;
+    bypassedCh_ = 0;
+    for (uint8_t i = 0; i < redlineCount_; ++i) {
+        if (redlines_[i].bypassed) bypassedCh_ |= uint64_t{1} << redlines_[i].channel;
+    }
+    reportBypass();
     return true;
+}
+
+Limits Sequencer::limits() const {
+    Limits l;
+    l.cfg = cfg_;
+    for (uint8_t i = 0; i < redlineCount_; ++i) l.redlines[i] = redlines_[i];
+    l.redlineCount = redlineCount_;
+    l.info = limitsInfo_;
+    return l;
+}
+
+// One LimitBypassed event per switched-off limit: at boot (setLimits) and at
+// every ARM, so the event log and the SD log show it for each test.
+void Sequencer::reportBypass() {
+    for (uint8_t i = 0; i < redlineCount_; ++i) {
+        if (redlines_[i].bypassed) push(EventCode::LimitBypassed, redlines_[i].channel, i, 0);
+    }
 }
 
 // ---------------------------------------------------------------- step ----
@@ -84,6 +109,7 @@ AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s
             }
             abortReason_ = AbortReason::None;
             abortChannel_ = kNoChannel;
+            reportBypass();
             enter(State::Armed, nowMs);
             break;
 
@@ -278,7 +304,7 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
 
     for (uint8_t i = 0; i < redlineCount_; ++i) {
         const Redline& r = redlines_[i];
-        if (!(r.states & stateBit(state_))) {
+        if (r.bypassed || !(r.states & stateBit(state_))) {
             persist_[i] = 0;
             continue;
         }
@@ -554,6 +580,7 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
     bool sensorsOk = true;
     for (uint8_t i = 0; i < kChannelCount; ++i) {
         const Role r = kChannels[i].role;
+        if (bypassedCh_ & (uint64_t{1} << i)) continue;  // its limit is off: not needed for FIRE
         if ((r == Role::Abort || r == Role::ControlAbort) &&
             s.status[i] != static_cast<uint8_t>(ChannelStatus::Ok)) {
             sensorsOk = false;
@@ -610,6 +637,7 @@ void Sequencer::fillTelemetry(Telemetry& t) const {
     if (pairWarning_) f |= flag::PairWarning;
     if (countdown_) f |= flag::CountdownActive;
     if (limitsInfo_.ok()) f |= flag::LimitsOk;
+    if (bypassedCh_) f |= flag::LimitBypass;
     t.flags = static_cast<uint16_t>((t.flags & (flag::SimMode | flag::SdOk)) | f);
     t.limitsSource = static_cast<uint8_t>(limitsInfo_.source);
     t.limitsError = static_cast<uint8_t>(limitsInfo_.error);

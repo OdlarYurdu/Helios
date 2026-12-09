@@ -21,7 +21,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **3**) |
+| 2 | 1 | Protocol version (now **4**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -39,6 +39,7 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | 1 | Telemetry | PCU → ground | 50 Hz | see below |
 | 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 |
 | 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 |
+| 4 | Limits | PCU → ground | one page every 200 ms | the limits in use, see below (version 4) |
 | 16 | Command | ground → PCU | on operator action | command u8, argument u32 |
 | 17 | Heartbeat | ground → PCU | 20 Hz | empty |
 
@@ -53,7 +54,7 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | t | i32 | ms from T0, negative during the count |
 | outputs | u16 | bit per output OUT0–OUT15 (commanded) |
 | inputs | u16 | bit per input IN0–IN9 |
-| flags | u16 | bit 0 SIM, 1 link alive, 2 config locked, 3 pair warning, 4 countdown, 5 SD OK, 6 limits OK (version 3) |
+| flags | u16 | bit 0 SIM, 1 link alive, 2 config locked, 3 pair warning, 4 countdown, 5 SD OK, 6 limits OK (version 3), 7 a limit is bypassed (version 4) |
 | checks | u16 | go/no-go bits |
 | pump commands | 2 × f32 | krpm |
 | TVC commands | 2 × f32 | degrees, 0 in SAFE (added in protocol version 2) |
@@ -62,12 +63,39 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | limits version | u16 | `version` line of the limits file |
 | limits error line | u16 | line of the first error in the file, 0 = none |
 | limits CRC | u32 | CRC-32 of the whole limits file: which file the PCU uses |
+| actuator health | u16 | `act::` bits (version 4): 0 VESC 1 offline, 1 VESC 2 offline, 2 VESC 1 fault, 3 VESC 2 fault, 4/5 TVC servo 1/2 off its command, 6/7 TVC servo 1/2 no feedback, 8 LOX main and 9 fuel main position switches disagree with the command, 10 CAN frame dropped |
+| VESC fault codes | 2 × u8 | VESC `mc_fault_code` of VESC 1 and 2, 0 = none (e.g. 5 = FET over temperature) |
 | channel count | u8 | must equal the receiver's table (53) or the packet is rejected |
 | values | 53 × f32 | engineering units, see `channels.cpp` |
 | status | 53 × u8 | OK, broken wire, short, no data, not fitted |
 
+Actuator health is a **report**: the PCU never aborts on it (a new abort
+limit needs team sign-off). The console shows it in the header (amber) and
+logs each change. "VESC offline" is not shown while its contactor is open or
+closed for less than 2 s: the VESC is unpowered or still booting then.
+
 The 50 Hz stream is decimated. The PCU logs every raw sample to its SD card;
 the ground station's CSV is the backup copy.
+
+### Limits pages
+
+The PCU sends the limits it uses so the console can draw them without a copy
+of the file. The set is split in pages that each fit a packet; one page goes
+out every 200 ms, so the console has all of them within a second.
+
+| Field | Type | Notes |
+|---|---|---|
+| source, error | u8, u8 | as in the telemetry |
+| version | u16 | |
+| CRC | u32 | the console only puts together pages with the same source, error, version and CRC |
+| page, page count | u8, u8 | |
+| *page 0:* key count | u8 | |
+| *page 0:* keys | count × u32 | every non-redline key of the limits file in file order, raw float / u32 / i32 bits |
+| *page 0:* redline count | u8 | |
+| *page 1…:* first, count | u8, u8 | up to 16 redlines per page |
+| *page 1…:* redlines | count × 15 bytes | channel u8, pair u8 (255 = none), low f32, high f32, states u16, persist ms u16, flags u8 (bit 0 placeholder, bit 1 bypassed) |
+
+The SD log stores the same pages (record type 9).
 
 ### Commands
 
@@ -102,4 +130,5 @@ stop it. A command with no Ack within 1 s is shown as "No answer from the PCU".
 
 Change `protocol.h`/`protocol.cpp`, raise `kProtocolVersion`, run the tests,
 and flash the PCU and update the laptop together. A version mismatch is rejected,
-not misread.
+not misread: the console logs "The PCU speaks protocol vN, this ground station vM"
+once and shows no data.

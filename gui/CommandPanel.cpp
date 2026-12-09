@@ -103,11 +103,35 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
     stage_ = new QComboBox;
     for (int s : {1, 3, 5, 10}) stage_->addItem(QStringLiteral("%1 s burn").arg(s), s);
     setStage_ = new QPushButton(QStringLiteral("Set"));
-    connect(setStage_, &QPushButton::clicked, this,
-            [this] { emit command(Cmd::SetStage, static_cast<quint32>(stage_->currentData().toInt())); });
+    setTimeout_.setSingleShot(true);
+    setTimeout_.setInterval(3000);
+    connect(&setTimeout_, &QTimer::timeout, this, &CommandPanel::resetSetStage);
+    // A burn time that does not fit the propellant needs a second click.
+    connect(setStage_, &QPushButton::clicked, this, [this] {
+        const int s = selectedStage();
+        const QString problem = burnProblem(s);
+        if (!problem.isEmpty() && !setArmed_) {
+            setArmed_ = true;
+            setStage_->setText(QStringLiteral("Set anyway?"));
+            setStage_->setStyleSheet(QStringLiteral("background:#f9a825; color:black; font-weight:bold;"));
+            setTimeout_.start();
+            return;
+        }
+        if (!problem.isEmpty()) emit note(QStringLiteral("Burn time %1 s set against the warning: %2.").arg(s).arg(problem));
+        resetSetStage();
+        emit command(Cmd::SetStage, static_cast<quint32>(s));
+    });
+    connect(stage_, &QComboBox::currentIndexChanged, this, [this] {
+        resetSetStage();
+        updateBurnWarning();
+    });
     g->addWidget(new QLabel(QStringLiteral("Test stage")), 0, 0);
     g->addWidget(stage_, 0, 1);
     g->addWidget(setStage_, 0, 2);
+    burn_ = new QLabel;
+    burn_->setWordWrap(true);
+    burn_->setTextFormat(Qt::RichText);
+    g->addWidget(burn_, 1, 0, 1, 3);
 
     arm_ = new ConfirmButton(QStringLiteral("ARM"), QStringLiteral("#ef6c00"));
     pressurize_ = new ConfirmButton(QStringLiteral("PRESSURIZE"), QStringLiteral("#ef6c00"));
@@ -127,16 +151,16 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
     connect(fire_, &ConfirmButton::confirmed, this, [this] { emit command(Cmd::Fire, 0); });
     connect(hold_, &QPushButton::clicked, this, [this] { emit command(Cmd::Hold, 0); });
     connect(safe_, &ConfirmButton::confirmed, this, [this] { emit command(Cmd::Safe, 0); });
-    g->addWidget(arm_, 1, 0, 1, 3);
-    g->addWidget(pressurize_, 2, 0, 1, 3);
-    g->addWidget(fire_, 3, 0, 1, 2);
-    g->addWidget(hold_, 3, 2);
-    g->addWidget(safe_, 4, 0, 1, 3);
+    g->addWidget(arm_, 2, 0, 1, 3);
+    g->addWidget(pressurize_, 3, 0, 1, 3);
+    g->addWidget(fire_, 4, 0, 1, 2);
+    g->addWidget(hold_, 4, 2);
+    g->addWidget(safe_, 5, 0, 1, 3);
     hint_ = new QLabel;
     hint_->setWordWrap(true);
     hint_->setTextFormat(Qt::RichText);
     hint_->setMinimumHeight(34);
-    g->addWidget(hint_, 5, 0, 1, 3);
+    g->addWidget(hint_, 6, 0, 1, 3);
     layout->addWidget(seqBox);
 
     layout->addWidget(buildChecks());
@@ -287,8 +311,76 @@ void CommandPanel::setTelemetry(const Telemetry& t) {
         pressurize_->reset();
         fire_->reset();
         safe_->reset();
+        resetSetStage();
     }
+    updateBurnWarning();
     updateEnabled();
+}
+
+void CommandPanel::setLimits(const Limits* l) {
+    limits_ = l;
+    updateBurnWarning();
+    updateHint();
+}
+
+int CommandPanel::selectedStage() const {
+    // In SAFE the combo is what Set would send; later it is what the PCU has.
+    return have_ && t_.state == State::Safe ? stage_->currentData().toInt() : (have_ ? t_.stageSeconds : 0);
+}
+
+QString CommandPanel::burnProblem(int stageSeconds) const {
+    if (!have_ || !limits_) return QString();
+    const BurnFit f = burnTimeAvailable(*limits_, t_.state, t_.value, t_.status);
+    if (!burnTooLong(f, static_cast<float>(stageSeconds))) return QString();
+    return QStringLiteral("propellant for about %1 s above the %2 low-level limit: expect an %3 abort near T+%4 s")
+        .arg(static_cast<double>(f.seconds), 0, 'f', 1)
+        .arg(f.tank == 0 ? QStringLiteral("LT-06 (LOX)") : QStringLiteral("LT-09 (fuel)"))
+        .arg(f.tank == 0 ? QStringLiteral("LT-06") : QStringLiteral("LT-09"))
+        .arg(static_cast<int>(f.seconds));
+}
+
+void CommandPanel::resetSetStage() {
+    setArmed_ = false;
+    setTimeout_.stop();
+    setStage_->setText(QStringLiteral("Set"));
+    setStage_->setStyleSheet(QString());
+}
+
+// "Propellant for about 7.2 s" under the burn time; amber, with what to do,
+// when the burn time set (or chosen) does not fit.
+void CommandPanel::updateBurnWarning() {
+    const State s = t_.state;
+    const bool before = have_ && static_cast<uint8_t>(s) < static_cast<uint8_t>(State::Ignition);
+    if (!before) {
+        burn_->clear();
+        burn_->setVisible(false);
+        return;
+    }
+    burn_->setVisible(true);
+    if (!limits_) {
+        burn_->setText(QStringLiteral("<span style='color:#9aa4ae'>ⓘ Propellant check: waiting for the PCU's limits.</span>"));
+        burn_->setToolTip(QString());
+        return;
+    }
+    const BurnFit f = burnTimeAvailable(*limits_, s, t_.value, t_.status);
+    if (!f.known) {
+        burn_->setText(QStringLiteral("<span style='color:#9aa4ae'>ⓘ Propellant check: LT-06 / LT-09 not OK.</span>"));
+        return;
+    }
+    burn_->setToolTip(QStringLiteral(
+        "Estimate from the limits file (tank.*_litres, burn.*_lps, burn.chill_lox_litres, burn.start_litres)\n"
+        "and the tank levels now. PLACEHOLDER numbers until S3 and P3/P4 confirm them."));
+    const int stage = selectedStage();
+    const QString problem = burnProblem(stage);
+    if (problem.isEmpty()) {
+        burn_->setText(QStringLiteral("<span style='color:#9aa4ae'>ⓘ Propellant for about %1 s of burn.</span>")
+                           .arg(static_cast<double>(f.seconds), 0, 'f', 1));
+    } else {
+        burn_->setText(QStringLiteral("<span style='color:#ffd54f'>⚠ %1 s burn: %2.%3</span>")
+                           .arg(stage)
+                           .arg(problem.toHtmlEscaped())
+                           .arg(s == State::Safe ? QStringLiteral(" Pick a shorter burn, or click Set twice.") : QString()));
+    }
 }
 
 void CommandPanel::updateEnabled() {
@@ -348,6 +440,8 @@ void CommandPanel::updateHint() {
                 }
             }
             if (!missing.isEmpty()) return show(QStringLiteral("FIRE needs: %1.").arg(missing.join(QStringLiteral(", "))), true);
+            if (!burnProblem(t_.stageSeconds).isEmpty())
+                return show(QStringLiteral("All checks green, but the burn time does not fit the propellant (see above)."), true);
             return show(QStringLiteral("All checks green: FIRE starts the T-10 s count."), false);
         case State::Terminal:
             return show(QStringLiteral("Count running. HOLD stops it before ignition."), false);

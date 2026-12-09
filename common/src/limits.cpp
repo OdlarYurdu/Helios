@@ -97,6 +97,17 @@ const Key kKeys[] = {
     {nullptr, "stop.fuel_main_lag_ms", Kind::U32, OFF(fuelMainLagMs), 0, 2000, "Fuel main closes this long after LOX main [ms]."},
     {nullptr, "stop.timeout_ms", Kind::U32, OFF(shutdownTimeoutMs), 500, 20000, "Shutdown time-out [ms]."},
     {nullptr, "stop.purge_ms", Kind::U32, OFF(purgeMs), 0, 60000, "Purge time [ms]."},
+
+    // Only for the console's burn-time warning: the sequencer does not use them.
+    {"Propellant use (console burn-time warning only), PLACEHOLDER: owed by S3 and P3/P4",
+     "tank.lox_litres", Kind::F32, OFF(tankLitres), 1, 100, "LOX tank volume at 100 % on LT-06 [L]."},
+    {nullptr, "tank.fuel_litres", Kind::F32, OFF(tankLitres) + kF, 1, 100, "Fuel tank volume at 100 % on LT-09 [L]."},
+    {nullptr, "burn.lox_lps", Kind::F32, OFF(burnFlowLps), 0.05f, 10, "LOX flow in mainstage [L/s]."},
+    {nullptr, "burn.fuel_lps", Kind::F32, OFF(burnFlowLps) + kF, 0.05f, 10, "Fuel flow in mainstage [L/s]."},
+    {nullptr, "burn.chill_lox_litres", Kind::F32, OFF(chillLoxLitres), 0, 20,
+     "LOX used by the chill-down, before READY [L]."},
+    {nullptr, "burn.start_litres", Kind::F32, OFF(startLitres), 0, 20,
+     "Used per tank from FIRE until mainstage (count and start) [L]."},
 };
 // clang-format on
 #undef OFF
@@ -216,6 +227,11 @@ bool parseInt(const char* s, long& out) {
     return true;
 }
 
+bool endsWith(const char* s, const char* tail) {
+    const size_t n = std::strlen(s), t = std::strlen(tail);
+    return n > t && std::strcmp(s + n - t, tail) == 0;
+}
+
 void fail(LimitsResult& res, LimitsError e, uint16_t line, const char* key) {
     res.error = e;
     res.line = line;
@@ -277,6 +293,7 @@ const char* limitsErrorText(LimitsError e) {
         case LimitsError::MissingFormat: return "no 'format = 1' line";
         case LimitsError::MissingVersion: return "no 'version = N' line";
         case LimitsError::CrossCheck: return "values do not fit together";
+        case LimitsError::NotBypassable: return "this limit cannot be switched off";
         case LimitsError::COUNT: break;
     }
     return "?";
@@ -308,6 +325,7 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
     Limits l = builtInLimits();
     bool seenKey[kKeyCount] = {};
     bool seenRedline[kMaxRedlines][2] = {};  // [i][0] limit, [i][1] ms
+    bool seenBypass[kMaxRedlines] = {};
     bool seenFormat = false;
     bool seenVersion = false;
     uint16_t version = 0;
@@ -375,6 +393,26 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
             if (!parseInt(value, v)) { fail(res, LimitsError::BadNumber, lineNo, key); return done(); }
             if (isFormat ? v != 1 : (v < 1 || v > 65535)) { fail(res, LimitsError::OutOfRange, lineNo, key); return done(); }
             if (!isFormat) version = static_cast<uint16_t>(v);
+            continue;
+        }
+
+        if (std::strncmp(key, "redline.", 8) == 0 && endsWith(key, ".bypass")) {
+            char tag[48];
+            std::snprintf(tag, sizeof tag, "%s", key + 8);
+            tag[std::strlen(tag) - 7] = '\0';
+            int i = -1;
+            for (uint8_t j = 0; j < l.redlineCount && i < 0; ++j)
+                if (std::strcmp(kChannels[l.redlines[j].channel].tag, tag) == 0) i = j;
+            if (i < 0) { fail(res, LimitsError::UnknownKey, lineNo, key); return done(); }
+            const uint8_t channel = l.redlines[i].channel;
+            if (!redlineBypassAllowed(channel)) { fail(res, LimitsError::NotBypassable, lineNo, key); return done(); }
+            if (seenBypass[i]) { fail(res, LimitsError::Duplicate, lineNo, key); return done(); }
+            seenBypass[i] = true;
+            long v = 0;
+            if (!parseInt(value, v)) { fail(res, LimitsError::BadNumber, lineNo, key); return done(); }
+            if (v != 0 && v != 1) { fail(res, LimitsError::OutOfRange, lineNo, key); return done(); }
+            for (uint8_t j = 0; j < l.redlineCount; ++j)
+                if (l.redlines[j].channel == channel) l.redlines[j].bypassed = v == 1;
             continue;
         }
 
@@ -472,6 +510,20 @@ private:
 
 }  // namespace
 
+size_t limitsKeyCount() { return kKeyCount; }
+
+const char* limitsKeyName(size_t i) { return i < kKeyCount ? kKeys[i].name : ""; }
+
+uint32_t limitsKeyRaw(const SequencerConfig& c, size_t i) {
+    uint32_t v = 0;
+    if (i < kKeyCount) std::memcpy(&v, field(c, kKeys[i]), sizeof v);
+    return v;
+}
+
+void setLimitsKeyRaw(SequencerConfig& c, size_t i, uint32_t raw) {
+    if (i < kKeyCount) std::memcpy(field(c, kKeys[i]), &raw, sizeof raw);
+}
+
 size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
     Out o(buf, cap);
     o.printf("# HELIOS 1 - PCU limits file. Copy to the SD card as %s.\n", kLimitsFileName);
@@ -495,6 +547,9 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
     o.printf("# redline.TAG.low / .high = the limit, inside the sensor range.\n");
     o.printf("# redline.TAG.low.ms / .high.ms = must be out of limits this long [ms], 1 .. %ld.\n", kMaxPersistMs);
     o.printf("# The states a limit is active in are fixed in the firmware (docs/SEQUENCE.md).\n");
+    o.printf("# redline.TAG.bypass = 1 switches a limit OFF because its sensor is not fitted.\n");
+    o.printf("# Only the pack temperatures TT-37-1..4 allow it. The console and the SD log\n");
+    o.printf("# show every limit that is off. 0 = the limit works (the safe default).\n");
     for (uint8_t i = 0; i < l.redlineCount; ++i) {
         const Redline& r = l.redlines[i];
         const ChannelInfo& c = kChannels[r.channel];
@@ -504,6 +559,10 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
                  Num(c.min).s, Num(c.max).s, unitText(c.unit));
         o.printf("redline.%s.%s = %s\n", c.tag, high ? "high" : "low", Num(high ? r.high : r.low).s);
         o.printf("redline.%s.%s.ms = %u\n", c.tag, high ? "high" : "low", static_cast<unsigned>(r.persistMs));
+        if (redlineBypassAllowed(r.channel)) {
+            o.printf("# bypass = 1 only while no %s sensor is fitted: then this limit is OFF.\n", c.tag);
+            o.printf("redline.%s.bypass = %d\n", c.tag, r.bypassed ? 1 : 0);
+        }
     }
     return o.result();
 }

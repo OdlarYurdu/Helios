@@ -23,7 +23,7 @@ tested on the PC by `test/test_actuators.cpp`), Teensy glue in
 | ST-12, ST-19 | pulse inputs HS0/HS1 (pins 51/52), 1 pulse/rev (placeholder) | 0 after 200 ms without an edge |
 | FT-21 | pulse input HS2 (pin 53) | NotFitted: K factor unknown |
 | ZT-40-1/2 | Teensy ADC A4/A5, 0.3 V = −10°, 3.0 V = +10° (placeholder) | WireBroken / Short outside the travel |
-| TT-37-1..4 | Teensy ADC A0–A3 | NotFitted: sensor not chosen |
+| TT-37-1..4 | Teensy ADC A0–A3 | NotFitted: sensor not chosen (`redline.TT-37-N.bypass = 1` in the limits file, or every ARM aborts) |
 | inputs (10) | 2 x 74HC165 behind 24 V optocouplers, same shift chain | — |
 
 Pins (DRAFT, see `src/pins.h`): shift chain CLK 20, TPIC SER 21, 165 Q7 41,
@@ -52,6 +52,12 @@ VESC offline (no STATUS for 100 ms), VESC fault code ≠ 0, TVC feedback more
 than 0.5° off for 300 ms, TVC feedback missing, LOX/fuel main position
 switches not matching the command 1 s after a change, CAN TX dropped.
 None of these aborts the test: a new abort limit needs team sign-off.
+
+Since v0.6 they reach the console and the SD log: `main.cpp` reads them with
+`actuatorsHealth()` every tick and hands them to `linkSetActuatorHealth()`, so
+every telemetry packet and SD sample carries the `act::` bits (defined in
+`common/include/helios/types.h`, shared with the console) and both VESC fault
+codes. See [docs/PROTOCOL.md](../docs/PROTOCOL.md).
 
 ## Working assumptions (accepted 8 Dec 2026, change when real data comes)
 

@@ -3,8 +3,10 @@
 //   helios1-logdecode [--scan-all] LOG0001.H1L [out-prefix]
 //
 // Writes <prefix>_samples.csv (one row per logged tick, every channel),
-// <prefix>_events.csv (events, commands, link stats, text, overruns) and,
-// if the drivers logged any, <prefix>_raw.csv (raw ADC codes).
+// <prefix>_events.csv (events, commands, link stats, text, overruns,
+// actuator health changes, the limits in use), <prefix>_limits.csv (every
+// abort limit the PCU used, with BYPASS marks) and, if the drivers logged
+// any, <prefix>_raw.csv (raw ADC codes).
 // <prefix> defaults to the input name without its extension.
 //
 // The file is read in chunks, so a 1 GB pre-allocated log after a power cut
@@ -42,6 +44,7 @@ const char* eventName(EventCode c) {
         case EventCode::HeartbeatBack: return "HeartbeatBack";
         case EventCode::StageSet: return "StageSet";
         case EventCode::OutputSet: return "OutputSet";
+        case EventCode::LimitBypassed: return "LimitBypassed";
     }
     return "Unknown";
 }
@@ -61,12 +64,48 @@ std::string eventDetail(const Event& e) {
             std::snprintf(b, sizeof b, "%s: %s", cmdName(static_cast<Cmd>(e.arg)),
                           ackResultText(static_cast<AckResult>(static_cast<int>(e.value))));
             break;
+        case EventCode::LimitBypassed:
+            std::snprintf(b, sizeof b, "BYPASS %s: abort limit OFF (limits file: sensor not fitted)",
+                          e.channel < kChannelCount ? kChannels[e.channel].tag : "?");
+            break;
         default:
             std::snprintf(b, sizeof b, "%s arg=%u value=%g",
                           e.channel < kChannelCount ? kChannels[e.channel].tag : "-",
                           static_cast<unsigned>(e.arg), static_cast<double>(e.value));
             break;
     }
+    return b;
+}
+
+// "VESC 1 (LOX pump) fault: FET over temperature; TVC servo 1 ..." or "OK".
+std::string healthText(uint16_t bits, const uint8_t vescFault[2]) {
+    std::string out;
+    for (int b = 0; b < act::kBits; ++b) {
+        const uint16_t m = static_cast<uint16_t>(1u << b);
+        if (!(bits & m)) continue;
+        if (!out.empty()) out += "; ";
+        out += actuatorBitText(m);
+        if (m == act::Vesc1Fault || m == act::Vesc2Fault) {
+            out += ": ";
+            out += vescFaultText(vescFault[m == act::Vesc1Fault ? 0 : 1]);
+        }
+    }
+    return out.empty() ? "OK" : out;
+}
+
+std::string bypassList(const Limits& l) {
+    std::string out;
+    for (uint8_t i = 0; i < l.redlineCount; ++i) {
+        if (!l.redlines[i].bypassed) continue;
+        if (!out.empty()) out += " ";
+        out += kChannels[l.redlines[i].channel].tag;
+    }
+    return out;
+}
+
+std::string limitNumber(float v) {
+    char b[32];
+    std::snprintf(b, sizeof b, "%g", static_cast<double>(v));
     return b;
 }
 
@@ -121,6 +160,7 @@ int main(int argc, char** argv) {
     FILE* samples = std::fopen((prefix + "_samples.csv").c_str(), "w");
     FILE* events = std::fopen((prefix + "_events.csv").c_str(), "w");
     FILE* raw = nullptr;  // opened on the first raw record
+    FILE* limitsCsv = nullptr;  // opened on the first complete set of limits
     if (!samples || !events) {
         std::fprintf(stderr, "cannot write %s_*.csv\n", prefix.c_str());
         return 1;
@@ -140,6 +180,13 @@ int main(int argc, char** argv) {
     bool eof = false;
     size_t pos = 0;
     std::vector<int32_t> rawValues(kLogMaxRawWords);
+    LimitsAssembler limitsPages;
+    bool haveLimits = false;
+    LimitsInfo lastLimits;
+    std::string bypassed;  // of the last limits seen
+    bool haveHealth = false;
+    uint16_t lastHealth = 0;
+    uint8_t lastFault[2] = {0, 0};
 
     while (true) {
         if (!eof) {
@@ -173,7 +220,8 @@ int main(int argc, char** argv) {
                                  t, h.sessionId, h.protocolVersion, fw, h.unixTime);
                     if (!first) break;  // the CSV columns are already written
                     std::fprintf(samples, "t_s,tick_ms,state,abort_reason,abort_channel,stage_s,t_ms,outputs,inputs,"
-                                          "flags,checks,pump1_krpm,pump2_krpm,tvc1_deg,tvc2_deg");
+                                          "flags,checks,pump1_krpm,pump2_krpm,tvc1_deg,tvc2_deg,"
+                                          "act_health,vesc1_fault,vesc2_fault");
                     for (uint8_t i = 0; i < h.channelCount; ++i) {
                         char tag[kLogTagSize + 1] = {};
                         std::memcpy(tag, h.tags[i], kLogTagSize);
@@ -198,9 +246,48 @@ int main(int argc, char** argv) {
                                  s.stageSeconds, s.tMs, s.outputs, s.inputs, s.flags, s.checks,
                                  static_cast<double>(s.pumpCmdKrpm[0]), static_cast<double>(s.pumpCmdKrpm[1]),
                                  static_cast<double>(s.tvcCmdDeg[0]), static_cast<double>(s.tvcCmdDeg[1]));
+                    std::fprintf(samples, ",0x%04x,%u,%u", s.actHealth, s.vescFault[0], s.vescFault[1]);
                     for (uint8_t i = 0; i < kChannelCount; ++i) std::fprintf(samples, ",%g", static_cast<double>(s.value[i]));
                     for (uint8_t i = 0; i < kChannelCount; ++i) std::fprintf(samples, ",%u", s.status[i]);
                     std::fprintf(samples, "\n");
+                    // Actuator health: one events row each time it changes.
+                    if (!haveHealth || s.actHealth != lastHealth || s.vescFault[0] != lastFault[0] ||
+                        s.vescFault[1] != lastFault[1]) {
+                        std::fprintf(events, "%.6f,actuators,health,%s\n", t, healthText(s.actHealth, s.vescFault).c_str());
+                        haveHealth = true;
+                        lastHealth = s.actHealth;
+                        lastFault[0] = s.vescFault[0];
+                        lastFault[1] = s.vescFault[1];
+                    }
+                    break;
+                }
+                case LogType::Limits: {
+                    LimitsPage lp;
+                    if (!logDecodeLimits(r, lp) || !limitsPages.add(lp)) break;
+                    const Limits l = limitsPages.limits();  // a copy: reset() below clears it
+                    const bool same = haveLimits && l.info.crc == lastLimits.crc && l.info.version == lastLimits.version &&
+                                      l.info.source == lastLimits.source && l.info.error == lastLimits.error;
+                    limitsPages.reset();  // the next periodic copy completes again
+                    if (same) break;
+                    haveLimits = true;
+                    lastLimits = l.info;
+                    bypassed = bypassList(l);
+                    std::fprintf(events, "%.6f,limits,in_use,%s version %u CRC %08" PRIX32 " %s%s%s\n", t,
+                                 l.info.source == LimitsSource::File ? "file" : "built-in", l.info.version, l.info.crc,
+                                 limitsErrorText(l.info.error), bypassed.empty() ? "" : " BYPASS ", bypassed.c_str());
+                    if (!limitsCsv) {
+                        limitsCsv = std::fopen((prefix + "_limits.csv").c_str(), "w");
+                        if (!limitsCsv) { std::fprintf(stderr, "cannot write %s_limits.csv\n", prefix.c_str()); return 1; }
+                        std::fprintf(limitsCsv, "t_s,limits_crc,channel,pair,low,high,persist_ms,states_mask,placeholder,bypass\n");
+                    }
+                    for (uint8_t i = 0; i < l.redlineCount; ++i) {
+                        const Redline& rl = l.redlines[i];
+                        std::fprintf(limitsCsv, "%.6f,%08" PRIX32 ",%s,%s,%s,%s,%u,0x%04x,%d,%s\n", t, l.info.crc,
+                                     kChannels[rl.channel].tag, rl.pair < kChannelCount ? kChannels[rl.pair].tag : "",
+                                     rl.low > -kNoLimit ? limitNumber(rl.low).c_str() : "",
+                                     rl.high < kNoLimit ? limitNumber(rl.high).c_str() : "", rl.persistMs, rl.states,
+                                     rl.placeholder ? 1 : 0, rl.bypassed ? "BYPASS" : "");
+                    }
                     break;
                 }
                 case LogType::Event: {
@@ -266,6 +353,7 @@ int main(int argc, char** argv) {
     std::fclose(samples);
     std::fclose(events);
     if (raw) std::fclose(raw);
+    if (limitsCsv) std::fclose(limitsCsv);
     if (session == 0) {
         std::fprintf(stderr, "no HELIOS log header found in %s\n", inPath.c_str());
         return 1;
@@ -273,7 +361,17 @@ int main(int argc, char** argv) {
     if (nSessions > 1) std::printf("%lu sessions (see header rows in _events.csv)\n", nSessions);
     std::printf("session %08" PRIx32 ": %lu samples, %lu events/commands, %lu raw blocks, %lu records lost (ring full)\n",
                 session, nSamples, nEvents, nRaw, nLost);
-    std::printf("wrote %s_samples.csv, %s_events.csv%s\n", prefix.c_str(), prefix.c_str(),
-                raw ? (std::string(", ") + prefix + "_raw.csv").c_str() : "");
+    if (haveLimits) {
+        std::printf("limits: %s version %u, CRC %08" PRIX32 ", %s\n",
+                    lastLimits.source == LimitsSource::File ? "file" : "built-in", lastLimits.version, lastLimits.crc,
+                    limitsErrorText(lastLimits.error));
+        if (!bypassed.empty()) std::printf("BYPASS: abort limit OFF for %s (limits file: sensor not fitted)\n", bypassed.c_str());
+    } else {
+        std::printf("limits: no Limits record (log from firmware before v0.6)\n");
+    }
+    std::string written = prefix + "_samples.csv, " + prefix + "_events.csv";
+    if (limitsCsv) written += ", " + prefix + "_limits.csv";
+    if (raw) written += ", " + prefix + "_raw.csv";
+    std::printf("wrote %s\n", written.c_str());
     return 0;
 }

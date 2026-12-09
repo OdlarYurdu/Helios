@@ -41,6 +41,10 @@ public:
     const LimitsInfo& limitsInfo() const { return limitsInfo_; }
     const Redline* redlines() const { return redlines_; }
     uint8_t redlineCount() const { return redlineCount_; }
+    // Copy of the limits in use (owner texts point into kRedlines).
+    Limits limits() const;
+    // Bit per channel whose abort limit the limits file switched off.
+    uint64_t bypassedChannels() const { return bypassedCh_; }
 
     // Call once per millisecond. heartbeatOk = a ground-station heartbeat
     // arrived within cfg.heartbeatTimeoutMs.
@@ -92,10 +96,12 @@ private:
     bool tvcInPosition(const Snapshot& s) const;
     float chamberPressure(const Snapshot& s) const;
     void push(EventCode code, uint8_t channel, uint16_t arg, float value);
+    void reportBypass();
 
     SequencerConfig cfg_;
     Redline redlines_[kMaxRedlines] = {};
     uint8_t redlineCount_ = 0;
+    uint64_t bypassedCh_ = 0;
     LimitsInfo limitsInfo_;
     State state_ = State::Safe;
     uint32_t enteredAt_ = 0;

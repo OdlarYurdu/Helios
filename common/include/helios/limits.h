@@ -20,6 +20,7 @@
 //   pump.lox_krpm = 46
 //   redline.PT-28.low = 18.2
 //   redline.PT-28.low.ms = 20
+//   redline.TT-37-1.bypass = 1   sensor not fitted: limit OFF (TT-37-1..4 only)
 //
 // Plain C++17, no heap, no Qt: the Teensy firmware uses this file too.
 #pragma once
@@ -49,6 +50,7 @@ enum class LimitsError : uint8_t {
     MissingFormat,   // no "format = 1"
     MissingVersion,  // no "version = N"
     CrossCheck,      // values that do not fit together (see LimitsResult::key)
+    NotBypassable,   // "redline.TAG.bypass" for a limit that must never be off
     COUNT
 };
 
@@ -99,5 +101,14 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out);
 // built-in values this is config/helios1-limits.txt. Returns the length
 // without the closing '\0', or 0 if cap is too small.
 size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap);
+
+// The non-redline keys in file order, as raw 32-bit values (float, uint32 or
+// int32 bits). The PCU sends them to the console this way (MsgType::Limits):
+// both sides compile the same key table, and the protocol version changes
+// when the table does.
+size_t limitsKeyCount();
+const char* limitsKeyName(size_t i);
+uint32_t limitsKeyRaw(const SequencerConfig& c, size_t i);
+void setLimitsKeyRaw(SequencerConfig& c, size_t i, uint32_t raw);
 
 }  // namespace helios

@@ -99,10 +99,27 @@ stop.timeout_ms = 3000
 # Purge time [ms]. Allowed 0 .. 60000.
 stop.purge_ms = 5000
 
+# --- Propellant use (console burn-time warning only), PLACEHOLDER: owed by S3 and P3/P4 ---
+# LOX tank volume at 100 % on LT-06 [L]. Allowed 1 .. 100.
+tank.lox_litres = 6.6
+# Fuel tank volume at 100 % on LT-09 [L]. Allowed 1 .. 100.
+tank.fuel_litres = 6.6
+# LOX flow in mainstage [L/s]. Allowed 0.05 .. 10.
+burn.lox_lps = 0.52
+# Fuel flow in mainstage [L/s]. Allowed 0.05 .. 10.
+burn.fuel_lps = 0.52
+# LOX used by the chill-down, before READY [L]. Allowed 0 .. 20.
+burn.chill_lox_litres = 1.3
+# Used per tank from FIRE until mainstage (count and start) [L]. Allowed 0 .. 20.
+burn.start_litres = 0.7
+
 # --- Abort limits (redlines), checked 1000 times a second ---
 # redline.TAG.low / .high = the limit, inside the sensor range.
 # redline.TAG.low.ms / .high.ms = must be out of limits this long [ms], 1 .. 5000.
 # The states a limit is active in are fixed in the firmware (docs/SEQUENCE.md).
+# redline.TAG.bypass = 1 switches a limit OFF because its sensor is not fitted.
+# Only the pack temperatures TT-37-1..4 allow it. The console and the SD log
+# show every limit that is off. 0 = the limit works (the safe default).
 
 # PT-04-1 / PT-04-2: S3 (LOX tank MEOP), PLACEHOLDER. Sensor range 0 .. 10 bar.
 redline.PT-04-1.high = 5
@@ -195,18 +212,26 @@ redline.IT-36-2.high.ms = 50
 # TT-37-1: EL (pack hot), set. Sensor range 0 .. 80 °C.
 redline.TT-37-1.high = 60
 redline.TT-37-1.high.ms = 500
+# bypass = 1 only while no TT-37-1 sensor is fitted: then this limit is OFF.
+redline.TT-37-1.bypass = 0
 
 # TT-37-2: EL (pack hot), set. Sensor range 0 .. 80 °C.
 redline.TT-37-2.high = 60
 redline.TT-37-2.high.ms = 500
+# bypass = 1 only while no TT-37-2 sensor is fitted: then this limit is OFF.
+redline.TT-37-2.bypass = 0
 
 # TT-37-3: EL (pack hot), set. Sensor range 0 .. 80 °C.
 redline.TT-37-3.high = 60
 redline.TT-37-3.high.ms = 500
+# bypass = 1 only while no TT-37-3 sensor is fitted: then this limit is OFF.
+redline.TT-37-3.bypass = 0
 
 # TT-37-4: EL (pack hot), set. Sensor range 0 .. 80 °C.
 redline.TT-37-4.high = 60
 redline.TT-37-4.high.ms = 500
+# bypass = 1 only while no TT-37-4 sensor is fitted: then this limit is OFF.
+redline.TT-37-4.bypass = 0
 
 # TT-38: EL (controller hot), set. Sensor range 0 .. 120 °C.
 redline.TT-38.high = 80

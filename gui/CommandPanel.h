@@ -11,6 +11,8 @@
 #include <QVector>
 #include <QWidget>
 
+#include "helios/limits.h"
+#include "helios/propellant.h"
 #include "helios/protocol.h"
 
 // A button that needs two clicks within 3 s. The first click turns it
@@ -38,13 +40,23 @@ public:
     explicit CommandPanel(QWidget* parent = nullptr);
     void setTelemetry(const helios::Telemetry& t);
     void setLinkUp(bool up);
+    // The limits the PCU uses (nullptr = not known here): for the burn-time
+    // warning (tank.* and burn.* keys, LT-06 / LT-09 limits).
+    void setLimits(const helios::Limits* l);
 
 signals:
     void command(helios::Cmd cmd, quint32 arg);
+    // Something worth a line in the event log (e.g. a warning overridden).
+    void note(const QString& text);
 
 private:
     void updateEnabled();
     void updateHint();
+    void updateBurnWarning();
+    void resetSetStage();
+    // Empty if the burn time fits the propellant (or it cannot be told).
+    QString burnProblem(int stageSeconds) const;
+    int selectedStage() const;
     QWidget* buildChecks();
     QWidget* buildSwitches();
     QWidget* buildManual();
@@ -63,6 +75,10 @@ private:
     ConfirmButton* safe_ = nullptr;
     QPushButton* abort_ = nullptr;
     QLabel* hint_ = nullptr;  // why the next step's button is grey, or what the PCU waits for
+    QLabel* burn_ = nullptr;  // propellant for about N s (amber if the burn time does not fit)
+    bool setArmed_ = false;   // Set clicked once with a burn-time warning: next click sends
+    QTimer setTimeout_;
+    const helios::Limits* limits_ = nullptr;
 
     QVector<QLabel*> checkLabels_;
     QVector<quint16> checkBits_;

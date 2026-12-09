@@ -6,6 +6,7 @@
 #include <QMainWindow>
 #include <QPlainTextEdit>
 #include <QTabWidget>
+#include <QTableWidget>
 #include <QTimer>
 #include <QVector>
 #include <deque>
@@ -34,6 +35,9 @@ private:
     QWidget* buildHeader();
     QWidget* buildPlots();
     QWidget* buildRedlineTable();
+    void fillRedlineTable(const helios::Limits* l);
+    void checkActuators(const helios::Telemetry& t, bool first);
+    uint16_t actProblems(const helios::Telemetry& t) const;
     QWidget* buildLog();
     QString limitsText(const helios::Telemetry& t) const;
     void onTelemetry(const helios::Telemetry& t, quint32 pcuMs);
@@ -93,4 +97,14 @@ private:
     QLabel* rec_ = nullptr;
     QLabel* warn_ = nullptr;
     QLabel* limits_ = nullptr;  // limits file and SD card state
+    QLabel* act_ = nullptr;     // actuator problems (act:: bits, VESC fault codes)
+    QLabel* redlineNote_ = nullptr;
+    QTableWidget* redlineTable_ = nullptr;
+
+    // Actuators: a VESC is unpowered while its contactor is open, so
+    // "offline" only counts once the contactor has been closed a while.
+    qint64 contactorOnSince_[2] = {-1, -1};
+    uint16_t actShown_ = 0;  // problems already logged
+    uint8_t vescFaultShown_[2] = {0, 0};
+    QString lastBypass_;
 };

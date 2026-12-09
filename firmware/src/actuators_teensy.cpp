@@ -178,6 +178,12 @@ void actuatorsApplyCommand(uint32_t nowMs, const ActuatorCommand& cmd, const Sna
     if (g_act) g_act->update(nowMs, cmd, snap);
 }
 
+void actuatorsHealth(uint16_t& bits, uint8_t vescFault[2]) {
+    bits = g_act ? g_act->health() : 0;
+    vescFault[0] = g_act ? g_act->vesc(0).fault : 0;
+    vescFault[1] = g_act ? g_act->vesc(1).fault : 0;
+}
+
 const Actuators& actuators() { return *g_act; }
 
 }  // namespace helios::fw

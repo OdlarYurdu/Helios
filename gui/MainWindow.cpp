@@ -18,6 +18,7 @@
 #include "Link.h"
 #include "PlotWidget.h"
 #include "SchematicWidget.h"
+#include "helios/io.h"
 #include "helios/limits.h"
 #include "helios/redlines.h"
 
@@ -103,6 +104,32 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& li
         log(QStringLiteral("No answer from the PCU to %1").arg(cmdName(c)), QStringLiteral("#ff8a80"), Error);
     });
     connect(panel_, &CommandPanel::command, this, &MainWindow::sendCommand);
+    connect(panel_, &CommandPanel::note, this, [this](const QString& text) { log(text, QStringLiteral("#ffd54f"), Warning); });
+    connect(link_, &Link::limitsReceived, this, [this](const Limits& l) {
+        const bool firstTime = !limitView_.havePcu();
+        limitView_.setFromPcu(l);
+        knownSet_ = false;  // same storage, new values: redraw on the next packet
+        if (firstTime) {
+            log(QStringLiteral("Limits received from the PCU: %1 version %2, CRC %3")
+                    .arg(l.info.source == LimitsSource::File ? QStringLiteral("file") : QStringLiteral("built-in"))
+                    .arg(l.info.version)
+                    .arg(QString::number(l.info.crc, 16).toUpper().rightJustified(8, QLatin1Char('0'))),
+                QStringLiteral("#80cbc4"));
+        }
+        const QString bypass = LimitView::bypassText(l);
+        if (!bypass.isEmpty() && (firstTime || bypass != lastBypass_)) {
+            log(QStringLiteral("BYPASS in the PCU's limits file: abort limit OFF for %1 (sensor not fitted)").arg(bypass),
+                QStringLiteral("#ffb74d"), Warning);
+        }
+        lastBypass_ = bypass;
+    });
+    connect(link_, &Link::versionMismatch, this, [this](int v) {
+        log(QStringLiteral("The PCU speaks protocol v%1, this ground station v%2: its packets are ignored. "
+                           "Flash the PCU and install the ground station from the same release.")
+                .arg(v)
+                .arg(kProtocolVersion),
+            QStringLiteral("#ff8a80"), Error);
+    });
 
     repaint_.setInterval(40);  // 25 fps
     connect(&repaint_, &QTimer::timeout, this, [this] {
@@ -147,6 +174,9 @@ QWidget* MainWindow::buildHeader() {
     limits_ = new QLabel;
     limits_->setTextFormat(Qt::RichText);
     l->addWidget(limits_);
+    act_ = new QLabel;
+    act_->setTextFormat(Qt::RichText);
+    l->addWidget(act_);
     l->addWidget(warn_);
     l->addWidget(sim_);
     l->addWidget(rec_);
@@ -220,16 +250,25 @@ QString MainWindow::limitsText(const Telemetry& t) const {
         return QStringLiteral("<span style='color:#ff8a80; font-weight:bold;'>⛔ LIMITS: %1%2 — ARM refused</span>  %3")
             .arg(why.toHtmlEscaped(), line, sd);
     }
+    // A limit switched off by the file: always in sight while it is so.
+    QString bypass;
+    if (t.flags & flag::LimitBypass) {
+        const QString which = known_ ? LimitView::bypassShort(*known_) : QStringLiteral("?");
+        bypass = QStringLiteral(" <span style='background:#e65100; color:white; font-weight:bold;'>"
+                                "&nbsp;BYPASS %1&nbsp;</span>")
+                     .arg(which.toHtmlEscaped());
+    }
     if (t.limitsSource == static_cast<uint8_t>(LimitsSource::BuiltIn)) {
-        return QStringLiteral("<span style='color:#b0b8c0'>Limits: built-in</span>  %1").arg(sd);
+        return QStringLiteral("<span style='color:#b0b8c0'>Limits: built-in</span>%1  %2").arg(bypass, sd);
     }
     // The values of an unknown file are not shown anywhere (no limit lines,
-    // no near-limit colours): say so instead of guessing.
+    // no near-limit colours): say so instead of guessing. Since protocol v4
+    // the PCU sends them within a second of the link coming up.
     const QString unknown = known_ ? QString()
-                                   : QStringLiteral(" <span style='color:#ffd54f'>· values unknown here</span>");
-    return QStringLiteral("<span style='color:#b0b8c0'>Limits: file v%1 · CRC %2</span>%3  %4")
+                                   : QStringLiteral(" <span style='color:#ffd54f'>· values not received yet</span>");
+    return QStringLiteral("<span style='color:#b0b8c0'>Limits: file v%1 · CRC %2</span>%3%4  %5")
         .arg(t.limitsVersion)
-        .arg(QString::number(t.limitsCrc, 16).toUpper().rightJustified(8, QLatin1Char('0')), unknown, sd);
+        .arg(QString::number(t.limitsCrc, 16).toUpper().rightJustified(8, QLatin1Char('0')), unknown, bypass, sd);
 }
 
 QWidget* MainWindow::buildLog() {
@@ -263,24 +302,45 @@ QWidget* MainWindow::buildRedlineTable() {
     auto* box = new QWidget;
     auto* v = new QVBoxLayout(box);
     v->setContentsMargins(4, 4, 4, 4);
-    auto* note = new QLabel(QStringLiteral(
-        "Built-in values. The PCU uses the limits file on its SD card (helios1-limits.txt, see docs/LIMITS.md); "
-        "the version and CRC it loaded are shown at the top of the window. On the plots, \"?\" after a limit marks a "
-        "placeholder number."));
-    note->setWordWrap(true);
-    note->setStyleSheet(QStringLiteral("color:#b0b8c0;"));
-    v->addWidget(note);
-    auto* t = new QTableWidget(static_cast<int>(kRedlineCount), 5);
-    t->setHorizontalHeaderLabels({QStringLiteral("Sensor"), QStringLiteral("Stops the test when"),
-                                  QStringLiteral("Active in"), QStringLiteral("For at least"),
-                                  QStringLiteral("Number from")});
-    t->verticalHeader()->setVisible(false);
-    t->verticalHeader()->setDefaultSectionSize(20);
-    t->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    t->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-    for (size_t i = 0; i < kRedlineCount; ++i) {
-        const Redline& r = kRedlines[i];
-        const int row = static_cast<int>(i);
+    redlineNote_ = new QLabel;
+    redlineNote_->setWordWrap(true);
+    redlineNote_->setStyleSheet(QStringLiteral("color:#b0b8c0;"));
+    v->addWidget(redlineNote_);
+    redlineTable_ = new QTableWidget(0, 5);
+    redlineTable_->setHorizontalHeaderLabels({QStringLiteral("Sensor"), QStringLiteral("Stops the test when"),
+                                              QStringLiteral("Active in"), QStringLiteral("For at least"),
+                                              QStringLiteral("Number from")});
+    redlineTable_->verticalHeader()->setVisible(false);
+    redlineTable_->verticalHeader()->setDefaultSectionSize(20);
+    redlineTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    redlineTable_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
+    v->addWidget(redlineTable_);
+    fillRedlineTable(nullptr);
+    return box;
+}
+
+// The limits the PCU uses, or the built-in ones (marked so) if those are
+// not known here.
+void MainWindow::fillRedlineTable(const Limits* l) {
+    static const Limits builtIn = builtInLimits();
+    const Limits& use = l ? *l : builtIn;
+    if (!l) {
+        redlineNote_->setText(QStringLiteral(
+            "Built-in values: the PCU's own are not known here yet. The PCU uses the limits file on its SD card "
+            "(helios1-limits.txt, see docs/LIMITS.md) and sends its values within a second of the link coming up."));
+    } else {
+        redlineNote_->setText(QStringLiteral("The values the PCU uses: %1. \"?\" after a limit on the plots marks a "
+                                             "placeholder number. BYPASS = switched off in the limits file (sensor not fitted).")
+                                  .arg(use.info.source == LimitsSource::File
+                                           ? QStringLiteral("limits file version %1, CRC %2")
+                                                 .arg(use.info.version)
+                                                 .arg(QString::number(use.info.crc, 16).toUpper().rightJustified(8, QLatin1Char('0')))
+                                           : QStringLiteral("built-in")));
+    }
+    auto* t = redlineTable_;
+    t->setRowCount(use.redlineCount);
+    for (int row = 0; row < use.redlineCount; ++row) {
+        const Redline& r = use.redlines[row];
         QString sensor = QString::fromUtf8(kChannels[r.channel].tag);
         if (r.pair != kNoChannel) sensor += QStringLiteral(" / ") + QString::fromUtf8(kChannels[r.pair].tag);
         const QString unit = QString::fromUtf8(unitText(kChannels[r.channel].unit));
@@ -288,6 +348,7 @@ QWidget* MainWindow::buildRedlineTable() {
         if (r.low > -kNoLimit) when = QStringLiteral("below %1 %2").arg(static_cast<double>(r.low)).arg(unit);
         if (r.high < kNoLimit) when += (when.isEmpty() ? QString() : QStringLiteral(" or ")) +
                                        QStringLiteral("above %1 %2").arg(static_cast<double>(r.high)).arg(unit);
+        if (r.bypassed) when = QStringLiteral("BYPASS: never (limit off, sensor not fitted)");
         QStringList states;
         for (int s = 0; s < static_cast<int>(State::COUNT); ++s) {
             if (r.states & stateBit(static_cast<State>(s))) states << QString::fromUtf8(stateName(static_cast<State>(s)));
@@ -297,18 +358,86 @@ QWidget* MainWindow::buildRedlineTable() {
         const QString active = states.size() == all                   ? QStringLiteral("always")
                                : (notSafe && states.size() == all - 1) ? QStringLiteral("not SAFE")
                                                                       : states.join(QStringLiteral(", "));
-        auto* owner = new QTableWidgetItem(r.placeholder ? QStringLiteral("PLACEHOLDER — owed by %1").arg(QString::fromUtf8(r.owner))
-                                                         : QStringLiteral("Set — %1").arg(QString::fromUtf8(r.owner)));
+        const QString ownerName = QString::fromUtf8(r.owner ? r.owner : "");
+        auto* owner = new QTableWidgetItem(r.placeholder ? QStringLiteral("PLACEHOLDER — owed by %1").arg(ownerName)
+                                                         : QStringLiteral("Set — %1").arg(ownerName));
         if (r.placeholder) owner->setForeground(QColor(0xff, 0xd5, 0x4f));
+        auto* whenItem = new QTableWidgetItem(when);
+        if (r.bypassed) whenItem->setForeground(QColor(0xff, 0xb7, 0x4d));
         t->setItem(row, 0, new QTableWidgetItem(sensor));
-        t->setItem(row, 1, new QTableWidgetItem(when));
+        t->setItem(row, 1, whenItem);
         t->setItem(row, 2, new QTableWidgetItem(active));
         t->setItem(row, 3, new QTableWidgetItem(QStringLiteral("%1 ms").arg(r.persistMs)));
         t->setItem(row, 4, owner);
     }
     t->resizeColumnsToContents();
-    v->addWidget(t);
-    return box;
+}
+
+// Actuator problems worth showing: every act:: bit, except "VESC offline"
+// while its contactor is open or closed less than 2 s (the VESC is
+// unpowered or still booting then).
+uint16_t MainWindow::actProblems(const Telemetry& t) const {
+    uint16_t bits = t.actHealth;
+    const qint64 now = clock_.elapsed();
+    const uint16_t offline[2] = {act::Vesc1Offline, act::Vesc2Offline};
+    for (int i = 0; i < 2; ++i) {
+        if (contactorOnSince_[i] < 0 || now - contactorOnSince_[i] < 2000) bits &= static_cast<uint16_t>(~offline[i]);
+    }
+    return bits;
+}
+
+void MainWindow::checkActuators(const Telemetry& t, bool first) {
+    const qint64 now = clock_.elapsed();
+    const uint8_t k[2] = {out::K1_CONTACTOR, out::K2_CONTACTOR};
+    for (int i = 0; i < 2; ++i) {
+        const bool on = t.outputs & bit(k[i]);
+        if (!on) contactorOnSince_[i] = -1;
+        else if (contactorOnSince_[i] < 0) contactorOnSince_[i] = now;
+    }
+    const uint16_t bits = actProblems(t);
+    auto describe = [&](uint16_t b) {
+        QString s = QString::fromUtf8(actuatorBitText(b));
+        if (b == act::Vesc1Fault) s += QStringLiteral(": ") + QString::fromUtf8(vescFaultText(t.vescFault[0]));
+        if (b == act::Vesc2Fault) s += QStringLiteral(": ") + QString::fromUtf8(vescFaultText(t.vescFault[1]));
+        return s;
+    };
+    // A log line for each problem that appears (or a VESC fault code that changes).
+    const bool faultChanged = t.vescFault[0] != vescFaultShown_[0] || t.vescFault[1] != vescFaultShown_[1];
+    for (int b = 0; b < act::kBits; ++b) {
+        const uint16_t m = static_cast<uint16_t>(1u << b);
+        const bool isFault = m == act::Vesc1Fault || m == act::Vesc2Fault;
+        if ((bits & m) && (!(actShown_ & m) || (isFault && faultChanged)) && !first) {
+            log(QStringLiteral("Actuator: %1 (report only, the PCU does not abort on it)").arg(describe(m)),
+                QStringLiteral("#ffd54f"), Warning);
+        }
+        if (!(bits & m) && (actShown_ & m)) log(QStringLiteral("Actuator OK again: %1").arg(QString::fromUtf8(actuatorBitText(m))));
+    }
+    actShown_ = bits;
+    vescFaultShown_[0] = t.vescFault[0];
+    vescFaultShown_[1] = t.vescFault[1];
+
+    if (!bits) {
+        act_->clear();
+        act_->setToolTip(QString());
+        return;
+    }
+    QStringList all;
+    for (int b = 0; b < act::kBits; ++b)
+        if (bits & (1u << b)) all << describe(static_cast<uint16_t>(1u << b));
+    // Short in the header, everything in the tooltip and the log.
+    QString first1;
+    for (int b = 0; b < act::kBits && first1.isEmpty(); ++b) {
+        const uint16_t m = static_cast<uint16_t>(1u << b);
+        if (!(bits & m)) continue;
+        if (m == act::Vesc1Fault || m == act::Vesc2Fault)
+            first1 = QStringLiteral("VESC %1: %2").arg(m == act::Vesc1Fault ? 1 : 2)
+                         .arg(QString::fromUtf8(vescFaultText(t.vescFault[m == act::Vesc1Fault ? 0 : 1])));
+        else
+            first1 = all.first();
+    }
+    if (all.size() > 1) first1 += QStringLiteral(" (+%1)").arg(all.size() - 1);
+    act_->setText(QStringLiteral("<span style='color:#ffd54f'>⚠ %1</span>").arg(first1.toHtmlEscaped()));
+    act_->setToolTip(QStringLiteral("Actuator health from the PCU (reports, no abort):\n") + all.join(QLatin1Char('\n')));
 }
 
 void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
@@ -326,7 +455,10 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
         known_ = l;
         knownSet_ = true;
         updateLimitLines(l);
+        fillRedlineTable(l);
+        panel_->setLimits(l);
     }
+    checkActuators(t, first);
     for (int c = 0; c < kChannelCount; ++c) levels_[c] = l ? LimitView::level(*l, t, c) : 0;
 
     // A new abort: the reason appears (it is cleared by the next ARM). Not on
@@ -440,6 +572,7 @@ void MainWindow::updateLimitLines(const Limits* l) {
         QVector<QPair<double, bool>> seen;
         for (uint8_t i = 0; i < l->redlineCount; ++i) {
             const Redline& r = l->redlines[i];
+            if (r.bypassed) continue;  // off: no line
             if (!chans.contains(r.channel) && !(r.pair != kNoChannel && chans.contains(r.pair))) continue;
             // "< 18.2" / "> 26"; "?" marks a placeholder number.
             const QString ph = r.placeholder ? QStringLiteral(" ?") : QString();

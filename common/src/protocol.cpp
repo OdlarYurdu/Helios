@@ -87,7 +87,174 @@ size_t endFrame(Writer& w) {
 template <typename E>
 uint8_t u8of(E e) { return static_cast<uint8_t>(e); }
 
+constexpr uint8_t kRlPlaceholder = 1u << 0;
+constexpr uint8_t kRlBypassed = 1u << 1;
+
+void writeLimitsBody(Writer& w, const LimitsPage& p) {
+    w.u8(p.source);
+    w.u8(p.error);
+    w.u16(p.version);
+    w.u32(p.crc);
+    w.u8(p.page);
+    w.u8(p.pageCount);
+    if (p.page == 0) {
+        const uint8_t n = p.keyCount <= kLimitsMaxKeys ? p.keyCount : kLimitsMaxKeys;
+        w.u8(n);
+        for (uint8_t i = 0; i < n; ++i) w.u32(p.key[i]);
+        w.u8(p.redlineCount);
+    } else {
+        const uint8_t n = p.count <= kLimitsPerPage ? p.count : kLimitsPerPage;
+        w.u8(p.first);
+        w.u8(n);
+        for (uint8_t i = 0; i < n; ++i) {
+            const Redline& r = p.redline[i];
+            w.u8(r.channel);
+            w.u8(r.pair);
+            w.f32(r.low);
+            w.f32(r.high);
+            w.u16(r.states);
+            w.u16(r.persistMs);
+            w.u8(static_cast<uint8_t>((r.placeholder ? kRlPlaceholder : 0) | (r.bypassed ? kRlBypassed : 0)));
+        }
+    }
+}
+
+bool sameSide(const Redline& a, const Redline& b) {
+    return a.channel == b.channel && (a.low > -kNoLimit) == (b.low > -kNoLimit) &&
+           (a.high < kNoLimit) == (b.high < kNoLimit);
+}
+
 }  // namespace
+
+uint8_t limitsPageCount(const Limits& l) {
+    return static_cast<uint8_t>(1 + (l.redlineCount + kLimitsPerPage - 1) / kLimitsPerPage);
+}
+
+bool makeLimitsPage(const Limits& l, uint8_t page, LimitsPage& out) {
+    const uint8_t pages = limitsPageCount(l);
+    if (page >= pages) return false;
+    out = LimitsPage{};
+    out.source = static_cast<uint8_t>(l.info.source);
+    out.error = static_cast<uint8_t>(l.info.error);
+    out.version = l.info.version;
+    out.crc = l.info.crc;
+    out.page = page;
+    out.pageCount = pages;
+    if (page == 0) {
+        const size_t n = limitsKeyCount();
+        out.keyCount = static_cast<uint8_t>(n <= kLimitsMaxKeys ? n : kLimitsMaxKeys);
+        for (uint8_t i = 0; i < out.keyCount; ++i) out.key[i] = limitsKeyRaw(l.cfg, i);
+        out.redlineCount = l.redlineCount;
+    } else {
+        out.first = static_cast<uint8_t>((page - 1) * kLimitsPerPage);
+        const int left = static_cast<int>(l.redlineCount) - out.first;
+        out.count = static_cast<uint8_t>(left < kLimitsPerPage ? left : kLimitsPerPage);
+        for (uint8_t i = 0; i < out.count; ++i) {
+            out.redline[i] = l.redlines[out.first + i];
+            out.redline[i].owner = nullptr;
+        }
+    }
+    return true;
+}
+
+void LimitsAssembler::reset() {
+    limits_ = Limits{};
+    got_ = 0;
+    pageCount_ = 0;
+    started_ = false;
+    complete_ = false;
+}
+
+bool LimitsAssembler::add(const LimitsPage& p) {
+    if (p.pageCount == 0 || p.pageCount > 32 || p.page >= p.pageCount) return false;
+    const LimitsInfo& i = limits_.info;
+    const bool same = started_ && static_cast<uint8_t>(i.source) == p.source &&
+                      static_cast<uint8_t>(i.error) == p.error && i.version == p.version && i.crc == p.crc &&
+                      pageCount_ == p.pageCount;
+    if (!same) {
+        reset();
+        started_ = true;
+        pageCount_ = p.pageCount;
+        limits_.info.source = static_cast<LimitsSource>(p.source);
+        limits_.info.error = static_cast<LimitsError>(p.error);
+        limits_.info.version = p.version;
+        limits_.info.crc = p.crc;
+    }
+    if (p.page == 0) {
+        if (p.keyCount != limitsKeyCount() || p.redlineCount > kMaxRedlines) return false;  // other key table
+        for (uint8_t k = 0; k < p.keyCount; ++k) setLimitsKeyRaw(limits_.cfg, k, p.key[k]);
+        limits_.redlineCount = p.redlineCount;
+    } else {
+        if (p.first + p.count > kMaxRedlines) return false;
+        for (uint8_t k = 0; k < p.count; ++k) {
+            Redline r = p.redline[k];
+            r.owner = "";
+            for (size_t b = 0; b < kRedlineCount; ++b) {
+                if (sameSide(kRedlines[b], r)) {
+                    r.owner = kRedlines[b].owner;
+                    break;
+                }
+            }
+            limits_.redlines[p.first + k] = r;
+        }
+    }
+    got_ |= 1u << p.page;
+    const bool was = complete_;
+    complete_ = got_ == ((pageCount_ >= 32) ? 0xFFFFFFFFu : ((1u << pageCount_) - 1u)) &&
+                pageCount_ == 1 + (limits_.redlineCount + kLimitsPerPage - 1) / kLimitsPerPage;
+    return complete_ && !was;
+}
+
+size_t writeLimitsPayload(const LimitsPage& p, uint8_t* buf, size_t cap) {
+    Writer w(buf, cap);
+    writeLimitsBody(w, p);
+    return w.ok() ? w.pos() : 0;
+}
+
+size_t encodeLimitsPage(const Header& hdr, const LimitsPage& p, uint8_t* buf, size_t cap) {
+    Header h = hdr;
+    h.type = MsgType::Limits;
+    Writer w(buf, cap);
+    beginFrame(w, h);
+    writeLimitsBody(w, p);
+    return endFrame(w);
+}
+
+bool decodeLimitsPage(const uint8_t* p, size_t n, LimitsPage& out) {
+    Reader r(p, n);
+    out = LimitsPage{};
+    out.source = r.u8();
+    out.error = r.u8();
+    out.version = r.u16();
+    out.crc = r.u32();
+    out.page = r.u8();
+    out.pageCount = r.u8();
+    if (out.page == 0) {
+        out.keyCount = r.u8();
+        if (out.keyCount > kLimitsMaxKeys) return false;
+        for (uint8_t i = 0; i < out.keyCount; ++i) out.key[i] = r.u32();
+        out.redlineCount = r.u8();
+    } else {
+        out.first = r.u8();
+        out.count = r.u8();
+        if (out.count > kLimitsPerPage) return false;
+        for (uint8_t i = 0; i < out.count; ++i) {
+            Redline& rl = out.redline[i];
+            rl.channel = r.u8();
+            rl.pair = r.u8();
+            rl.low = r.f32();
+            rl.high = r.f32();
+            rl.states = r.u16();
+            rl.persistMs = r.u16();
+            const uint8_t f = r.u8();
+            rl.placeholder = (f & kRlPlaceholder) != 0;
+            rl.bypassed = (f & kRlBypassed) != 0;
+            rl.owner = nullptr;
+            if (rl.channel >= kChannelCount || (rl.pair != kNoChannel && rl.pair >= kChannelCount)) return false;
+        }
+    }
+    return r.ok() && r.atEnd() && out.pageCount > 0 && out.page < out.pageCount;
+}
 
 size_t encodeTelemetry(const Header& hdr, const Telemetry& t, uint8_t* buf, size_t cap) {
     Header h = hdr;
@@ -112,6 +279,9 @@ size_t encodeTelemetry(const Header& hdr, const Telemetry& t, uint8_t* buf, size
     w.u16(t.limitsVersion);
     w.u16(t.limitsLine);
     w.u32(t.limitsCrc);
+    w.u16(t.actHealth);
+    w.u8(t.vescFault[0]);
+    w.u8(t.vescFault[1]);
     w.u8(kChannelCount);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.f32(t.value[i]);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.u8(t.status[i]);
@@ -200,6 +370,9 @@ bool decodeTelemetry(const uint8_t* p, size_t n, Telemetry& t) {
     t.limitsVersion = r.u16();
     t.limitsLine = r.u16();
     t.limitsCrc = r.u32();
+    t.actHealth = r.u16();
+    t.vescFault[0] = r.u8();
+    t.vescFault[1] = r.u8();
     if (r.u8() != kChannelCount) return false;  // channel table out of step
     for (uint8_t i = 0; i < kChannelCount; ++i) t.value[i] = r.f32();
     for (uint8_t i = 0; i < kChannelCount; ++i) t.status[i] = r.u8();

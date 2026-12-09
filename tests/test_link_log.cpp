@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "../sim/plant.h"
+#include "helios/crc32.h"
+#include "helios/io.h"
 #include "helios/pcu_runtime.h"
 #include "helios/sdlog.h"
 
@@ -57,6 +59,10 @@ struct GroundSink : PacketSink {
     uint32_t lastIp = 0;
     Telemetry lastTelemetry;
     bool fail = false;
+    uint32_t limitsPages = 0;
+    uint32_t limitsSets = 0;  // complete sets put together
+    LimitsAssembler assembler;
+    Limits lastLimits;
 
     bool send(const uint8_t* data, size_t len, uint32_t ip) override {
         if (fail) return false;
@@ -73,6 +79,16 @@ struct GroundSink : PacketSink {
         } else if (h.type == MsgType::Event) {
             Event e;
             if (decodeEvent(p, n, e)) { ++events; eventList.push_back(e); } else ++bad;
+        } else if (h.type == MsgType::Limits) {
+            LimitsPage lp;
+            if (!decodeLimitsPage(p, n, lp)) { ++bad; return true; }
+            ++limitsPages;
+            if (len > kMaxPacket) ++bad;
+            if (assembler.add(lp)) {
+                ++limitsSets;
+                lastLimits = assembler.limits();
+                assembler.reset();
+            }
         } else {
             ++bad;
         }
@@ -510,13 +526,17 @@ TEST(safe_logging_is_decimated_hot_logging_is_full_rate) {
     q.card.bytes.clear();
     q.run(1000);
     q.card.close(q.log);
-    uint32_t armedSamples = 0;
-    for (const auto& r : q.card.records()) if (r.type == LogType::Sample) ++armedSamples;
     // The cleared card lost the file header, so look for samples directly.
+    // Count only ARMED ones: the first sector may still hold a SAFE sample
+    // from before the ARM.
+    uint32_t armedSamples = 0;
     LogRecord r;
     size_t pos = 0;
-    while (logNextRecord(q.card.bytes.data(), q.card.bytes.size(), &pos, 0x1234ABCDu, r, true))
-        if (r.type == LogType::Sample) ++armedSamples;
+    while (logNextRecord(q.card.bytes.data(), q.card.bytes.size(), &pos, 0x1234ABCDu, r, true)) {
+        uint32_t tick = 0;
+        Telemetry t;
+        if (logDecodeSample(r, tick, t) && t.state == State::Armed) ++armedSamples;
+    }
     CHECK(armedSamples == 1000);
 }
 
@@ -530,6 +550,215 @@ TEST(send_failures_are_counted_not_fatal) {
 }
 
 }  // namespace
+
+// ------------------------------------------------ v4: limits, actuators --
+
+namespace {
+
+Limits oddLimits() {
+    Limits l = builtInLimits();
+    l.cfg.pumpSetpointKrpm[1] = 44.5f;
+    l.cfg.countdownMs = 12000;
+    l.cfg.tankLitres[0] = 9.5f;
+    l.redlines[3].high = 4.25f;
+    l.redlines[5].persistMs = 333;
+    for (uint8_t i = 0; i < l.redlineCount; ++i)
+        if (l.redlines[i].channel == ch::TT37_2) l.redlines[i].bypassed = true;
+    l.info.source = LimitsSource::File;
+    l.info.version = 42;
+    l.info.crc = 0x0BADF00Du;
+    return l;
+}
+
+bool sameLimits(const Limits& a, const Limits& b) {
+    if (std::memcmp(&a.cfg, &b.cfg, sizeof a.cfg) != 0 || a.redlineCount != b.redlineCount) return false;
+    if (a.info.source != b.info.source || a.info.error != b.info.error || a.info.version != b.info.version ||
+        a.info.crc != b.info.crc)
+        return false;
+    for (uint8_t i = 0; i < a.redlineCount; ++i) {
+        const Redline& x = a.redlines[i];
+        const Redline& y = b.redlines[i];
+        if (x.channel != y.channel || x.pair != y.pair || x.low != y.low || x.high != y.high || x.states != y.states ||
+            x.persistMs != y.persistMs || x.placeholder != y.placeholder || x.bypassed != y.bypassed)
+            return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+TEST(limits_pages_fit_a_packet_and_put_the_limits_back_together) {
+    const Limits l = oddLimits();
+    const uint8_t pages = limitsPageCount(l);
+    CHECK(pages == 1 + (l.redlineCount + kLimitsPerPage - 1) / kLimitsPerPage);
+    CHECK(limitsKeyCount() <= kLimitsMaxKeys);
+    LimitsAssembler a;
+    bool done = false;
+    // Out of order, with a repeat: the set is only complete once.
+    const uint8_t order[] = {2, 0, 0, 1};
+    int completions = 0;
+    for (uint8_t pg : order) {
+        if (pg >= pages) continue;
+        LimitsPage p;
+        CHECK(makeLimitsPage(l, pg, p));
+        uint8_t buf[kMaxPacket];
+        Header h;
+        const size_t n = encodeLimitsPage(h, p, buf, sizeof buf);
+        CHECK(n > 0 && n <= kMaxPacket);
+        Header h2;
+        const uint8_t* pl = nullptr;
+        size_t pn = 0;
+        CHECK(decodeFrame(buf, n, h2, pl, pn) == DecodeError::None && h2.type == MsgType::Limits);
+        LimitsPage back;
+        CHECK(decodeLimitsPage(pl, pn, back));
+        if (a.add(back)) ++completions;
+        done = a.complete();
+    }
+    CHECK(done && completions == 1);
+    CHECK(sameLimits(a.limits(), l));
+    // Owners come from the built-in table.
+    CHECK(a.limits().redlines[0].owner != nullptr && std::strcmp(a.limits().redlines[0].owner, kRedlines[0].owner) == 0);
+    LimitsPage none;
+    CHECK(!makeLimitsPage(l, pages, none));
+}
+
+TEST(limits_assembler_starts_over_when_the_limits_change) {
+    const Limits a = oddLimits();
+    Limits b = a;
+    b.info.crc = 0x12345678u;
+    b.redlines[0].high = 4.5f;
+    LimitsAssembler as;
+    LimitsPage p;
+    makeLimitsPage(a, 0, p);
+    CHECK(!as.add(p));
+    makeLimitsPage(b, 1, p);  // other limits: the page of a is dropped
+    CHECK(!as.add(p));
+    for (uint8_t i = 0; makeLimitsPage(b, i, p); ++i) as.add(p);
+    CHECK(as.complete() && sameLimits(as.limits(), b));
+}
+
+TEST(pcu_sends_its_limits_and_logs_them) {
+    Pad p;
+    p.run(1000);
+    CHECK(p.ground.limitsSets >= 1);
+    CHECK(p.ground.bad == 0);
+    CHECK(sameLimits(p.ground.lastLimits, p.seq.limits()));
+    // The SD log has every page from the first tick on.
+    p.card.close(p.log);
+    LimitsAssembler a;
+    uint32_t sets = 0;
+    for (const auto& r : p.card.records()) {
+        LimitsPage lp;
+        if (logDecodeLimits(r, lp) && a.add(lp)) ++sets;
+    }
+    CHECK(sets >= 1);
+    CHECK(a.complete() && sameLimits(a.limits(), p.seq.limits()));
+}
+
+TEST(bypassed_limit_reaches_console_and_log) {
+    Pad p;
+    Limits l = builtInLimits();
+    for (uint8_t i = 0; i < l.redlineCount; ++i)
+        if (l.redlines[i].channel == ch::TT37_1) l.redlines[i].bypassed = true;
+    CHECK(p.seq.setLimits(l));
+    p.run(1000);
+    CHECK(p.ground.lastTelemetry.flags & flag::LimitBypass);
+    bool found = false;
+    for (uint8_t i = 0; i < p.ground.lastLimits.redlineCount; ++i)
+        if (p.ground.lastLimits.redlines[i].channel == ch::TT37_1) found = p.ground.lastLimits.redlines[i].bypassed;
+    CHECK(found);
+    // Logged: a new Limits set (the limits changed) and the event at boot and at ARM.
+    CHECK(p.cmd(Cmd::Arm) == AckResult::Ok);
+    p.run(100);
+    CHECK(p.ground.sawEvent(EventCode::LimitBypassed));
+    p.card.close(p.log);
+    int bypassEvents = 0;
+    bool loggedBypassedLimits = false;
+    LimitsAssembler a;
+    for (const auto& r : p.card.records()) {
+        Event e;
+        if (logDecodeEvent(r, e) && e.code == EventCode::LimitBypassed && e.channel == ch::TT37_1) ++bypassEvents;
+        LimitsPage lp;
+        if (logDecodeLimits(r, lp) && a.add(lp)) {
+            for (uint8_t i = 0; i < a.limits().redlineCount; ++i)
+                if (a.limits().redlines[i].channel == ch::TT37_1 && a.limits().redlines[i].bypassed) loggedBypassedLimits = true;
+        }
+    }
+    CHECK(bypassEvents == 2);  // setLimits and ARM
+    CHECK(loggedBypassedLimits);
+}
+
+TEST(actuator_health_reaches_telemetry_and_log) {
+    Pad p;
+    p.run(100);
+    p.rt.setActuatorHealth(act::Vesc1Fault | act::LoxMainMismatch, 5, 0);
+    p.run(100);
+    CHECK(p.ground.lastTelemetry.actHealth == (act::Vesc1Fault | act::LoxMainMismatch));
+    CHECK(p.ground.lastTelemetry.vescFault[0] == 5 && p.ground.lastTelemetry.vescFault[1] == 0);
+    p.card.close(p.log);
+    bool logged = false;
+    for (const auto& r : p.card.records()) {
+        uint32_t tick = 0;
+        Telemetry t;
+        if (logDecodeSample(r, tick, t) && t.actHealth == (act::Vesc1Fault | act::LoxMainMismatch) && t.vescFault[0] == 5)
+            logged = true;
+    }
+    CHECK(logged);
+    CHECK(std::strcmp(vescFaultText(5), "FET over temperature") == 0);
+    CHECK(std::strcmp(actuatorBitText(act::Tvc2NoFeedback), "TVC servo 2 no feedback") == 0);
+}
+
+TEST(simulated_vesc_and_servo_faults_are_reported) {
+    sim::Plant plant{3};
+    uint16_t bits = 0;
+    uint8_t fault[2] = {9, 9};
+    plant.actuatorHealth(bits, fault);
+    CHECK(bits == (act::Vesc1Offline | act::Vesc2Offline) && fault[0] == 0 && fault[1] == 0);  // contactors open
+    plant.setFault(SimFault::Vesc1Fault, true);
+    plant.setFault(SimFault::TvcServoStuck, true);
+    const float pumps[2] = {0, 0};
+    const float tvc[2] = {5, 5};
+    for (int i = 0; i < 300; ++i)
+        plant.step(1, bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR), pumps, tvc);
+    plant.actuatorHealth(bits, fault);
+    CHECK(bits == (act::Vesc1Fault | act::Tvc1Fault));
+    CHECK(fault[0] == 5);
+}
+
+// A log written by firmware before v0.6 (format 1: no actuator health in
+// the sample) must still decode.
+TEST(log_reader_reads_format_1_samples) {
+    const uint32_t session = 0x0F0F1234u;
+    std::vector<uint8_t> payload;
+    auto u8 = [&](uint8_t v) { payload.push_back(v); };
+    auto u16 = [&](uint16_t v) { u8(static_cast<uint8_t>(v)); u8(static_cast<uint8_t>(v >> 8)); };
+    auto u32 = [&](uint32_t v) { u16(static_cast<uint16_t>(v)); u16(static_cast<uint16_t>(v >> 16)); };
+    auto f32 = [&](float f) { uint32_t u; std::memcpy(&u, &f, 4); u32(u); };
+    u32(123);                                   // tick
+    u8(static_cast<uint8_t>(State::Armed)); u8(0); u8(kNoChannel); u8(3);
+    u32(static_cast<uint32_t>(-50));            // tMs
+    u16(0x0101); u16(0x00C0); u16(flag::LinkAlive); u16(check::Link);
+    f32(1); f32(2); f32(3); f32(4);
+    u8(kChannelCount);
+    for (uint8_t i = 0; i < kChannelCount; ++i) f32(static_cast<float>(i));
+    for (uint8_t i = 0; i < kChannelCount; ++i) u8(0);
+    std::vector<uint8_t> rec = {0x48, 0x4C, static_cast<uint8_t>(LogType::Sample), 0,
+                                static_cast<uint8_t>(payload.size()), static_cast<uint8_t>(payload.size() >> 8),
+                                10, 0, 0, 0};
+    rec.insert(rec.end(), payload.begin(), payload.end());
+    const uint32_t c = crc32(rec.data(), rec.size(), session);
+    for (int i = 0; i < 4; ++i) rec.push_back(static_cast<uint8_t>(c >> (8 * i)));
+    LogRecord r;
+    size_t pos = 0;
+    CHECK(logNextRecord(rec.data(), rec.size(), &pos, session, r, true));
+    uint32_t tick = 0;
+    Telemetry t;
+    t.actHealth = 0xFFFF;
+    CHECK(logDecodeSample(r, tick, t));
+    CHECK(tick == 123 && t.state == State::Armed && t.stageSeconds == 3 && t.tMs == -50);
+    CHECK(t.actHealth == 0 && t.vescFault[0] == 0);
+    CHECK(t.value[10] == 10.0f && t.tvcCmdDeg[1] == 4.0f);
+}
 
 int main() {
     for (const auto& t : registry()) {
