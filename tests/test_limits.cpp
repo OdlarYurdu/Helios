@@ -207,6 +207,31 @@ TEST(every_setting_round_trips_through_the_file) {
     CHECK(std::memcmp(&held.cfg, &l.cfg, sizeof l.cfg) == 0);
 }
 
+// The console's amber "close to a limit": not while the value sits in its
+// nominal band (Pc at 20 bar(a) is 1.8 bar above its floor, inside 5 % of
+// the 0 .. 40 range, and used to show amber all burn).
+TEST(near_limit_not_inside_the_nominal_band) {
+    const Limits l = builtInLimits();
+    const State m = State::Mainstage;
+    for (uint8_t pc : {static_cast<uint8_t>(ch::PT28), static_cast<uint8_t>(ch::PT29)}) {
+        CHECK(limitLevel(l, m, pc, 20.0f) == LimitLevel::Clear);
+        CHECK(limitLevel(l, m, pc, 19.0f) == LimitLevel::Clear);   // band edge
+        CHECK(limitLevel(l, m, pc, 18.9f) == LimitLevel::Near);    // out of band, 0.7 bar from the floor
+        CHECK(limitLevel(l, m, pc, 18.1f) == LimitLevel::Over);
+        CHECK(limitLevel(l, m, pc, 26.5f) == LimitLevel::Over);
+    }
+    // ST-12: overspeed 30 krpm, near band 3.5 krpm (5 % of 0 .. 70).
+    CHECK(limitLevel(l, m, ch::ST12, 27.0f) == LimitLevel::Clear);  // in band 24.7 .. 27.3
+    CHECK(limitLevel(l, m, ch::ST12, 28.0f) == LimitLevel::Near);
+    // Outside the band's states the plain 5 % rule applies: Pc floor is
+    // MAINSTAGE only, so nothing in START.
+    CHECK(limitLevel(l, State::Start, ch::PT28, 10.0f) == LimitLevel::Clear);
+    // A channel with no band keeps the 5 % rule.
+    Limits nb = l;
+    nb.chan[ch::PT28].nomStates = 0;
+    CHECK(limitLevel(nb, m, ch::PT28, 20.0f) == LimitLevel::Near);
+}
+
 TEST(state_lists_and_addresses) {
     uint16_t m = 0;
     CHECK(parseStates("MAINSTAGE", m) && m == stateBit(State::Mainstage));

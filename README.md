@@ -146,7 +146,7 @@ Use it to see every abort path before the real stand exists.
 | What | Where |
 |---|---|
 | **Abort** | A red box under the header: the reason, the sensor and its value against the limit, the state and T+ time, and whether it is a hot shutdown or a cold safing. Its border blinks until you press **Got it**; the short form stays in the header. The sensor blinks red on the flow diagram, and every plot gets a red **ABORT** line at that moment. |
-| **Close to a limit** | A sensor within 5 % of its sensor range from an active abort limit turns **amber** on the diagram, in the plot legend and in the channel table; over the limit it turns **red** (the PCU aborts after the limit's time filter). In the simulator the chamber pressure runs only 1–2 bar above its 18.2 bar floor, so PT-28 / PT-29 can turn amber in MAINSTAGE: that margin is small (see open item 4). |
+| **Close to a limit** | A sensor within 5 % of its sensor range from an active abort limit turns **amber** on the diagram, in the plot legend and in the channel table; over the limit it turns **red** (the PCU aborts after the limit's time filter). A value inside its own nominal band is not amber, even close to a limit: the chamber pressure (Pc 20 bar(a), band 19–21) sits only 1.8 bar above its 18.2 bar floor and turns amber below 19 bar(a). |
 | **Limits on the plots** | Red dashed lines with the number (`abort < 18.2`); `?` marks a placeholder number. Cyan is a target, not an abort (`cold enough -170`). |
 | **Why a button is grey** | One line under the sequence buttons says what the next step needs, e.g. `FIRE needs: LOX pump cold, IGNITER switch.` |
 | **LINK DOWN** | The header blinks red with the age of the last data; plots, diagram and channel table are greyed and marked as old. ABORT stays enabled. |
@@ -204,7 +204,7 @@ way to stop the stand.
 | 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor), servo centres and direction, VESC ids and pole pairs, and the TVC hold angle are placeholders. They are all in the settings file now (`pump.*`, `vesc.*`, `flow.*`, `tvc.*`): set them from the parts and measurements, no firmware change needed. | EL, TVC |
 | 7 | **ADS131M08** is out of stock at DigiKey until June 2027: order early or choose an alternative. | EL |
 | 8 | **Pack temperatures TT-37-1..4 have no sensor chosen yet**, so the firmware reports them as "not fitted". With the default limits file **every ARM aborts after 0.5 s** ("no healthy sensor"). Until the sensor is chosen, `redline.TT-37-N.bypass = 1` in the limits file switches off that one limit; the console, the event log and the SD log show it as **BYPASS** ([docs/LIMITS.md](docs/LIMITS.md)). The pack then has **no over-temperature abort**: watch it another way, and choose the sensor and its scaling before a hot fire. | EL |
-| 9 | **Nominal bands** in the settings file are placeholders (±10 % of the design point, pumps ±5 %), and the ranges of the 4-20 mA transmitters must match the parts that are fitted: the PCU scales with `range.TAG` (PT-28 is now 0 .. 40 bar(a)). | P1–P4, EL |
+| 9 | **Nominal bands** in the settings file are placeholders (±10 % of the design point, pumps and Pc ±5 %), and the ranges of the 4-20 mA transmitters must match the parts that are fitted: the PCU scales with `range.TAG` (PT-28 is now 0 .. 40 bar(a)). | P1–P4, EL |
 
 The PCU reads every setting from the SD card file ([docs/LIMITS.md](docs/LIMITS.md)); the built-in
 values are in [`common/include/helios/config.h`](common/include/helios/config.h),

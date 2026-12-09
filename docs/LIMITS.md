@@ -87,7 +87,9 @@ net.pcu_ip = 10.10.0.10
   and the event log gets a warning line; another line when it is back. The
   first 2 s after each state change are not checked (the plant is still
   settling, e.g. TT-16 at mainstage start). The built-in bands are
-  PLACEHOLDERS (±10 % of the design point, pumps ±5 %) until the owners set them.
+  PLACEHOLDERS (±10 % of the design point, pumps and Pc ±5 %) until the owners set them.
+  The band also quiets the console's "close to a limit" amber: a value inside
+  its active band is never shown as close to a limit.
 
 ## Switching off a pack temperature limit (sensor not fitted)
 

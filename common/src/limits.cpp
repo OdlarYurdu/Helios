@@ -415,8 +415,8 @@ const NominalBand kNominalBands[] = {
     {ch::PT22,    27.0f,   33.0f,  kMainOnly},    // jacket inlet ~30 bar
     {ch::PT25,    22.5f,   27.5f,  kMainOnly},    // jacket outlet ~25 bar
     {ch::PT27,    22.5f,   27.5f,  kMainOnly},    // fuel injector manifold ~25 bar
-    {ch::PT28,    18.2f,   22.0f,  kMainOnly},    // Pc 20 bar(a), floor 18.2
-    {ch::PT29,    18.2f,   22.0f,  kMainOnly},
+    {ch::PT28,    19.0f,   21.0f,  kMainOnly},    // Pc 20 bar(a) +-5 %, floor 18.2
+    {ch::PT29,    19.0f,   21.0f,  kMainOnly},
     {ch::WT34,     2.0f,    2.5f,  kMainOnly},    // thrust 2.2 kN (RPA: 2.31 kN at sea level)
 };
 // clang-format on
@@ -434,6 +434,30 @@ ChannelSetup builtInChannel(uint8_t channel) {
         c.nomStates = kNominalBands[i].states;
     }
     return c;
+}
+
+// ------------------------------------------------------- near a limit ----
+
+LimitLevel limitLevel(const Limits& l, State state, uint8_t c, float v) {
+    if (c >= kChannelCount || !std::isfinite(v)) return LimitLevel::Clear;
+    const ChannelSetup& cs = l.chan[c];
+    const bool inBand = nominalActive(cs, state) && v >= cs.nomLow && v <= cs.nomHigh;
+    const float near = kNearFraction * (cs.max - cs.min);
+    LimitLevel worst = LimitLevel::Clear;
+    for (uint8_t i = 0; i < l.redlineCount && i < kMaxRedlines; ++i) {
+        const Redline& r = l.redlines[i];
+        if (r.channel != c && r.pair != c) continue;
+        if (r.bypassed || !(r.states & stateBit(state))) continue;
+        if (r.low > -kNoLimit) {
+            if (v < r.low) return LimitLevel::Over;
+            if (!inBand && v < r.low + near) worst = LimitLevel::Near;
+        }
+        if (r.high < kNoLimit) {
+            if (v > r.high) return LimitLevel::Over;
+            if (!inBand && v > r.high - near) worst = LimitLevel::Near;
+        }
+    }
+    return worst;
 }
 
 // --------------------------------------------------------- state names ----

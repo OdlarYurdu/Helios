@@ -119,6 +119,16 @@ struct Limits {
     LimitsInfo info;
 };
 
+// How a reading stands against the abort limits active in `state`, for the
+// console's colours. Near: within kNearFraction of the sensor range from an
+// active limit, on the safe side. A value inside its own nominal band (active
+// in that state) is never Near: the band is where it should be, even when the
+// limit is close to it (the chamber pressure runs 1.8 bar above its 18.2 bar
+// floor, less than 5 % of the 0 .. 40 bar range).
+enum class LimitLevel : uint8_t { Clear = 0, Near = 1, Over = 2 };
+constexpr float kNearFraction = 0.05f;
+LimitLevel limitLevel(const Limits& l, State state, uint8_t channel, float value);
+
 // Built-in sensor ranges (kChannels) and nominal bands (kNominalBands).
 ChannelSetup builtInChannel(uint8_t channel);
 
