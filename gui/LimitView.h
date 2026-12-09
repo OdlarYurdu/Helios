@@ -35,8 +35,8 @@ public:
 
     // How a channel stands against the limits active in the current state.
     enum Level : uint8_t { Clear = 0, Near = 1, Over = 2 };
-    // Near: within kNearFraction of the sensor span on the safe side.
-    static constexpr float kNearFraction = 0.05f;
+    // Near: within 5 % of the sensor range on the safe side, and not inside
+    // the channel's nominal band (helios::limitLevel).
     static Level level(const helios::Limits& l, const helios::Telemetry& t, int channel);
 
     // The limit a channel crossed (for the abort panel): the redline on

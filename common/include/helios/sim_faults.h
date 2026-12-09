@@ -12,7 +12,8 @@ enum class SimFault : uint8_t {
     LoxTankOverpressure,    // regulator fails high on the LOX side
     LoxPumpOverspeed,       // LOX pump loses load and runs 10 krpm above its command
                             // (26 + 10 = 36 > 30 krpm limit)
-    BrokenWirePT04A,        // PT-04-1 loop open: the pair falls back to PT-04-2
+    PT04Fails,              // PT-04 loop open: the single LOX tank sensor has no
+                            // backup, so "no healthy sensor" aborts the run
     SlowPrecharge,          // controller 1 bus charges too slowly
     TvcServoStuck,          // TVC servo 1 does not move: FIRE stays blocked
     PumpRiseLow,            // pumps miss their curve: 30 % less head rise at the
@@ -22,6 +23,11 @@ enum class SimFault : uint8_t {
     PackTempsNotFitted,     // TT-37-1..4 "not fitted", like the real PCU today: ARM
                             // aborts after 0.5 s unless the limits file bypasses them
     Vesc1Fault,             // VESC 1 reports FET over temperature (report only, no abort)
+    PairDrift,              // PT-20-2 drifts up to 3 bar above PT-20-1: group
+                            // disagreement warning, the safe value is used
+    GaugeAsAbsolute,        // PT-04 is a gauge transmitter set as "absolute" in the
+                            // limits file: it reads 1 atm low, tanks never reach
+                            // their band (the sim fakes the reading, not the file)
     COUNT
 };
 
@@ -31,13 +37,15 @@ inline const char* simFaultName(SimFault f) {
         case SimFault::ChamberPressureLow: return "Chamber pressure low";
         case SimFault::LoxTankOverpressure: return "LOX tank overpressure";
         case SimFault::LoxPumpOverspeed: return "LOX pump overspeed";
-        case SimFault::BrokenWirePT04A: return "Broken wire on PT-04-1";
+        case SimFault::PT04Fails: return "PT-04 fails (wire broken)";
         case SimFault::SlowPrecharge: return "Slow pre-charge, channel 1";
         case SimFault::TvcServoStuck: return "TVC servo 1 stuck";
         case SimFault::PumpRiseLow: return "Pumps: 30 % less rise";
         case SimFault::SdCardMissing: return "SD card missing (ARM refused)";
         case SimFault::PackTempsNotFitted: return "Pack temps TT-37 not fitted";
         case SimFault::Vesc1Fault: return "VESC 1 fault (FET hot)";
+        case SimFault::PairDrift: return "PT-20-2 drifts high";
+        case SimFault::GaugeAsAbsolute: return "PT-04 gauge set as absolute";
         case SimFault::COUNT: break;
     }
     return "?";

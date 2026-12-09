@@ -93,7 +93,7 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
         if (align & Qt::AlignHCenter) r.moveLeft(at.x() - w / 2);
         // Abort sensor: thick red, blinking until acknowledged. Over a limit:
         // red. Near a limit: amber. Sensor fault: red outline and text.
-        const bool culprit = have_ && (c == abortA_ || c == abortB_);
+        const bool culprit = have_ && isCulprit(c);
         const uint8_t lv = have_ && ok && levels_ ? levels_[c] : 0;
         const bool flash = culprit && blink_ && (QDateTime::currentMSecsSinceEpoch() / 400) % 2;
         QColor border = ok || !have_ ? QColor(0x45, 0x50, 0x5a) : kBad;
@@ -103,6 +103,48 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
         if (lv == 2) { border = kBad; fill = QColor(0x7a, 0x1c, 0x1c); text = Qt::white; }
         if (culprit) { border = kBad; fill = flash ? QColor(0xc6, 0x28, 0x28) : QColor(0x5d, 0x1a, 0x1a); text = Qt::white; }
         p.setPen(QPen(border, culprit ? 2.5 : 1));
+        p.setBrush(fill);
+        p.drawRoundedRect(r, 3, 3);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(text);
+        p.drawText(r, Qt::AlignCenter, txt);
+    };
+    // Redundant group: "PT-07  3.80 bar" with the voted value, "≠" while the
+    // sensors disagree; worst member's limit colour; red if a member faults.
+    auto gtag = [&](QPointF at, int g, Qt::Alignment align = Qt::AlignLeft) {
+        const SensorGroup& sg = kGroups[g];
+        const Reading rd = have_ ? fmt::groupReading(g, t_, tol_) : Reading{};
+        bool memberBad = false, culprit = false;
+        uint8_t lv = 0;
+        for (uint8_t m = 0; m < sg.count; ++m) {
+            const uint8_t c = sg.member[m];
+            const bool ok = t_.status[c] == static_cast<uint8_t>(ChannelStatus::Ok);
+            memberBad |= have_ && !ok;
+            culprit |= have_ && isCulprit(c);
+            if (have_ && ok && levels_) lv = std::max(lv, levels_[c]);
+        }
+        const bool warn = have_ && ((t_.groupWarn >> g) & 1u);
+        const QString val = !have_ ? QStringLiteral("—")
+                            : rd.valid ? fmt::value(sg.member[0], rd.value)
+                                       : QStringLiteral("no sensor");
+        const QString txt = QStringLiteral("%1%2  %3%4")
+                                .arg(QString::fromUtf8(sg.tag))
+                                .arg(sg.count > 1 ? QStringLiteral("×%1").arg(sg.count) : QString())
+                                .arg(warn || rd.disagree ? QStringLiteral("≠ ") : QString())
+                                .arg(val);
+        const double w = p.fontMetrics().horizontalAdvance(txt) + 10;
+        QRectF r(at.x(), at.y() - 8, w, 16);
+        if (align & Qt::AlignRight) r.moveRight(at.x());
+        if (align & Qt::AlignHCenter) r.moveLeft(at.x() - w / 2);
+        const bool flash = culprit && blink_ && (QDateTime::currentMSecsSinceEpoch() / 400) % 2;
+        QColor border = memberBad || !rd.valid ? kBad : QColor(0x45, 0x50, 0x5a);
+        QColor fill(0x22, 0x28, 0x2e);
+        QColor text = have_ && !rd.valid ? kBad : kText;
+        if (warn || rd.disagree) { border = QColor(0xff, 0xc1, 0x07); text = QColor(0xff, 0xe0, 0x82); }
+        if (lv == 1) { border = QColor(0xff, 0xc1, 0x07); fill = QColor(0x4a, 0x3a, 0x05); text = QColor(0xff, 0xe0, 0x82); }
+        if (lv == 2) { border = kBad; fill = QColor(0x7a, 0x1c, 0x1c); text = Qt::white; }
+        if (culprit) { border = kBad; fill = flash ? QColor(0xc6, 0x28, 0x28) : QColor(0x5d, 0x1a, 0x1a); text = Qt::white; }
+        p.setPen(QPen(border, culprit ? 2.5 : (memberBad ? 1.5 : 1)));
         p.setBrush(fill);
         p.drawRoundedRect(r, 3, 3);
         p.setBrush(Qt::NoBrush);
@@ -132,10 +174,11 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
     p.setBrush(Qt::NoBrush);
     p.setPen(kText);
     p.drawText(QRectF(130, 40, 22, 20), Qt::AlignCenter, QStringLiteral("R1"));
-    tag(QPointF(300, 34), ch::PT03, Qt::AlignHCenter);
+    gtag(QPointF(300, 34), grp::PT03, Qt::AlignHCenter);
 
     // --- Tanks ---------------------------------------------------------------
-    auto tank = [&](double cx, const QColor& c, const QString& name, int level, uint8_t vent, int pA, int pB, int temp) {
+    // pressure: a channel (pGroup < 0) or a group; temp: a channel.
+    auto tank = [&](double cx, const QColor& c, const QString& name, int level, uint8_t vent, int pChan, int pGroup, int temp) {
         const QRectF body(cx - tankHalf, tankTop, 2 * tankHalf, tankBottom - tankTop);
         const double lvl = have_ ? std::clamp<double>(t_.value[level], 0, 100) / 100.0 : 0;
         QColor fill = c;
@@ -161,21 +204,23 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
         p.drawText(QRectF(vx + dir * 40 - 20, tankTop - 24, 40, 14), Qt::AlignCenter, QStringLiteral("vent"));
         const double tx = left ? body.left() - 6 : body.right() + 6;
         const Qt::Alignment al = left ? Qt::AlignRight : Qt::AlignLeft;
-        tag(QPointF(tx, tankTop + 52), pA, al);
-        tag(QPointF(tx, tankTop + 72), pB, al);
-        if (temp >= 0) tag(QPointF(tx, tankTop + 92), temp, al);
+        if (pGroup >= 0) gtag(QPointF(tx, tankTop + 52), pGroup, al);
+        else tag(QPointF(tx, tankTop + 52), pChan, al);
+        if (temp >= 0) tag(QPointF(tx, tankTop + 72), temp, al);
     };
-    tank(loxX, kLox, QStringLiteral("LOX"), ch::LT06, out::V4_LOX_VENT, ch::PT04_1, ch::PT04_2, ch::TT05);
-    tank(fuelX, kFuel, QStringLiteral("FUEL"), ch::LT09, out::V6_FUEL_VENT, ch::PT07_1, ch::PT07_2, ch::TT08);
+    tank(loxX, kLox, QStringLiteral("LOX"), ch::LT06, out::V4_LOX_VENT, ch::PT04, -1, ch::TT05);
+    tank(fuelX, kFuel, QStringLiteral("FUEL"), ch::LT09, out::V6_FUEL_VENT, -1, grp::PT07, ch::TT08);
 
     // --- Feed lines, pumps, mains --------------------------------------------
+    // Groups: speed, and pIn / pOut / flow when the matching *Group flag is set.
     auto feed = [&](double x, const QColor& c, uint8_t outlet, uint8_t mainValve, int pump, int speed, int pIn,
-                    int pOut, int flow, const QString& pumpName, bool left) {
+                    bool pInGroup, int pOut, bool pOutGroup, int flow, bool flowGroup, const QString& pumpName,
+                    bool left) {
         line(c, {{x, tankBottom}, {x, 430}});
         valve(QPointF(x, 278), true, outlet, false);
         // pump
         const QPointF pc(x, 330);
-        const bool spinning = have_ && t_.value[speed] > 1.0f;
+        const bool spinning = have_ && t_.value[kGroups[speed].member[0]] > 1.0f;
         p.setPen(QPen(c, 2));
         p.setBrush(spinning ? QColor(c.red(), c.green(), c.blue(), 90) : QColor(0x22, 0x28, 0x2e));
         p.drawEllipse(pc, 20, 20);
@@ -185,17 +230,18 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
         Q_UNUSED(pump);
         const double side = left ? -1 : 1;
         const Qt::Alignment al = left ? Qt::AlignRight : Qt::AlignLeft;
-        tag(QPointF(x + side * 26, 304), pIn, al);
-        tag(QPointF(x + side * 26, 330), speed, al);
-        tag(QPointF(x + side * 26, 356), pOut, al);
+        auto any = [&](QPointF at, int id, bool group) { group ? gtag(at, id, al) : tag(at, id, al); };
+        any(QPointF(x + side * 26, 304), pIn, pInGroup);
+        gtag(QPointF(x + side * 26, 330), speed, al);
+        any(QPointF(x + side * 26, 356), pOut, pOutGroup);
         valve(QPointF(x, 400), true, mainValve, false);
-        tag(QPointF(x + side * (left ? 26 : 46), 400), flow, al);  // clear of the valve tag
+        any(QPointF(x + side * (left ? 26 : 46), 400), flow, flowGroup);  // clear of the valve tag
     };
-    feed(loxX, kLox, out::V8_LOX_TANK_OUTLET, out::V10_LOX_MAIN, 0, ch::ST12, ch::PT11, ch::PT13, ch::FT14,
-         QStringLiteral("PU1"), true);
-    feed(fuelX, kFuel, out::V13_FUEL_TANK_OUTLET, out::V15_FUEL_MAIN, 1, ch::ST19, ch::PT18, ch::PT20, ch::FT21,
-         QStringLiteral("PU2"), false);
-    tag(QPointF(loxX - 26, 278), ch::TT10, Qt::AlignRight);
+    feed(loxX, kLox, out::V8_LOX_TANK_OUTLET, out::V10_LOX_MAIN, 0, grp::ST12, ch::PT11, false, ch::PT13, false,
+         ch::FT14, false, QStringLiteral("PU1"), true);
+    feed(fuelX, kFuel, out::V13_FUEL_TANK_OUTLET, out::V15_FUEL_MAIN, 1, grp::ST19, grp::PT18, true, grp::PT20, true,
+         grp::FT21, true, QStringLiteral("PU2"), false);
+    gtag(QPointF(loxX - 26, 278), grp::TT10, Qt::AlignRight);
 
     // LOX chill-down bleed from the pump outlet
     line(kLox, {{loxX, 362}, {loxX + 52, 362}, {loxX + 52, 378}});
@@ -217,7 +263,8 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
     chamber.lineTo(cx - 10, 496);
     chamber.lineTo(cx - 30, 482);
     chamber.closeSubpath();
-    const float pc = have_ ? t_.value[ch::PT28] : 0.0f;
+    const Reading pcRead = have_ ? fmt::groupReading(grp::PC, t_, tol_) : Reading{};
+    const float pc = pcRead.valid ? pcRead.value : 0.0f;
     if (pc > 5.0f) {  // flame
         QLinearGradient g(QPointF(cx, 536), QPointF(cx, 560));
         g.setColorAt(0, QColor(255, 180, 60, 230));
@@ -238,12 +285,12 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
     p.setPen(spark ? QColor(0xff, 0xee, 0x58) : QColor(0x78, 0x90, 0x9c));
     p.drawText(QRectF(cx - 30, 452, 60, 14), Qt::AlignCenter, spark ? QStringLiteral("E1 spark") : QStringLiteral("E1"));
 
-    tag(QPointF(cx + 42, 452), ch::PT28);
-    tag(QPointF(cx + 42, 472), ch::PT29);
+    gtag(QPointF(cx + 42, 452), grp::PC);
+    tag(QPointF(cx + 42, 472), ch::PT28D);
     tag(QPointF(cx + 42, 492), ch::WT34);
-    tag(QPointF(cx + 42, 512), ch::IT35);
-    tag(QPointF(cx - 42, 472), ch::TT31, Qt::AlignRight);
-    tag(QPointF(cx - 42, 492), ch::TT26, Qt::AlignRight);
+    gtag(QPointF(cx + 42, 512), grp::IT35);
+    gtag(QPointF(cx - 42, 472), grp::TT31, Qt::AlignRight);
+    gtag(QPointF(cx - 42, 492), grp::TT26, Qt::AlignRight);
     tag(QPointF(cx - 42, 512), ch::VT33, Qt::AlignRight);
 
     if (!have_ || !linkUp_) {

@@ -43,7 +43,7 @@
 namespace helios {
 
 constexpr size_t kMaxRedlines = 32;          // Sequencer::persist_ size
-constexpr size_t kMaxLimitsFileBytes = 32768;
+constexpr size_t kMaxLimitsFileBytes = 65536;  // the Rev B example is ~31 kB
 constexpr const char* kLimitsFileName = "helios1-limits.txt";
 
 enum class LimitsError : uint8_t {
@@ -82,15 +82,22 @@ struct LimitsInfo {
     bool ok() const { return error == LimitsError::None; }
 };
 
-// Per channel: the sensor range and the nominal band.
+// What a pressure sensor measures against (range.TAG.reference).
+enum class PressureRef : uint8_t { Absolute = 0, Gauge = 1 };
+
+// Per channel: the sensor range, the pressure reference and the nominal band.
 struct ChannelSetup {
-    // Sensor range. For a 4-20 mA transmitter on an ADS131M08 (pressure,
-    // level, flow, thrust) this IS the calibration: min at 4 mA, max at 20 mA.
-    // Battery volts / amps: max at 1 V on the ADC; vibration: max at 0.8 V rms.
-    // Other channels: the range the console draws. Abort limits must lie
-    // inside it.
+    // Sensor range. For a 4-20 mA transmitter (min at 4 mA, max at 20 mA) or
+    // a 0.5-4.5 V sensor (min at 0.5 V, max at 4.5 V) this IS the
+    // calibration. Other channels: the range the console draws. Abort limits
+    // must lie inside it.
     float min = 0;
     float max = 0;
+    // Pressure channels: the sensor reads against vacuum or the air around
+    // it. On a bar(a) channel the PCU adds ambient.bar_a to a gauge sensor;
+    // on a bar channel it takes it off an absolute sensor. Not used for
+    // other units.
+    PressureRef reference = PressureRef::Gauge;
     // Nominal band: where the value should be in the states in nomStates.
     // Console only (amber value, a log line): it never aborts.
     // nomStates == 0: no band.
@@ -118,6 +125,16 @@ struct Limits {
     ChannelSetup chan[kChannelCount] = {};
     LimitsInfo info;
 };
+
+// How a reading stands against the abort limits active in `state`, for the
+// console's colours. Near: within kNearFraction of the sensor range from an
+// active limit, on the safe side. A value inside its own nominal band (active
+// in that state) is never Near: the band is where it should be, even when the
+// limit is close to it (the chamber pressure runs 1.8 bar above its 18.2 bar
+// floor, less than 5 % of the 0 .. 40 bar range).
+enum class LimitLevel : uint8_t { Clear = 0, Near = 1, Over = 2 };
+constexpr float kNearFraction = 0.05f;
+LimitLevel limitLevel(const Limits& l, State state, uint8_t channel, float value);
 
 // Built-in sensor ranges (kChannels) and nominal bands (kNominalBands).
 ChannelSetup builtInChannel(uint8_t channel);

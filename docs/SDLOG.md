@@ -7,22 +7,21 @@ The Teensy writes it, `helios1-logdecode` reads it; both compile the same file.
 
 | Record | When | Content |
 |---|---|---|
-| Sample | **every 1 ms** when not SAFE, and for 10 s after returning to SAFE; 50 Hz in SAFE | state, abort reason, T time, outputs, inputs, flags (incl. *limit bypassed*), checks, pump and TVC commands, actuator health and VESC fault codes, all 53 channel values and status |
+| Sample | **every 1 ms** when not SAFE, and for 10 s after returning to SAFE; 50 Hz in SAFE | state, abort reason, T time, outputs, inputs, flags (incl. *limit bypassed*), checks, pump and TVC commands, actuator health and VESC fault codes, group warnings, FT-14 from the LT-06 level, all 78 channel values and status |
 | Event | when it happens | every sequencer event (state change, abort, sensor fault …) |
 | Command | each command received | ground sequence number, sender IP, command, argument, result |
 | Link | once a second | packets good/bad, heartbeats, packets sent/failed, longest heartbeat gap |
 | Raw ADC | if the sensor drivers log it | raw ADC codes of one chip, `LogWriter::rawAdc()` |
 | Overrun | after records were lost | how many records the full RAM ring dropped |
 | Text | rarely | boot and SD messages |
-| Limits | at boot, when they change, once a minute | the settings in use: every key, redline (with its states), sensor range and nominal band, BYPASS marks (same pages as the protocol) |
+| Limits | at boot, when they change, once a minute | the settings in use: every key, redline (with its states and START hold time), sensor range, pressure reference and nominal band, BYPASS marks (same pages as the protocol) |
 
-About 320 kB/s at 1 kHz (1 GB ≈ 55 min), 16 kB/s in SAFE.
+About 450 kB/s at 1 kHz (1 GB ≈ 37 min), 23 kB/s in SAFE.
 
-Log format **3** (v0.7): the Limits records carry a page kind and the channel
-pages (protocol v5). The decoder reads formats 1 to 3; the Limits records of a
-format 2 log (v0.6.x firmware) are counted and skipped ("not decoded"), the
-samples and events are read as before. Format 1 logs have actuator health
-columns of 0.
+Log format **4** (v0.8, sensor list Rev B): 78 channels, group warnings and
+FT-14 in each sample, the Limits records as in protocol v6. The channel table
+changed, so the decoder reads **only format 4**: decode older logs with the
+`helios1-logdecode` of their own release (v0.7.x for format 3).
 
 ## How it is written (Teensy 4.1)
 
@@ -54,13 +53,19 @@ ignored. Use a good card (A1/A2, U3) and format it **FAT32** (≤ 32 GB) or exFA
 
 `_samples.csv` has one row per logged tick with a column per channel tag and a
 `<tag>_status` column (0 OK, 1 wire broken, 2 short, 3 stale, 4 not fitted),
-plus `act_health` (act:: bits, see PROTOCOL.md), `vesc1_fault` and `vesc2_fault`.
+plus `act_health` (act:: bits, see PROTOCOL.md), `vesc1_fault`, `vesc2_fault`,
+`group_warn` (bit per redundant group that disagrees) and `ft14_level_lps`
+(the LOX flow from the LT-06 fall; compare with the `FT-14` column).
 `_events.csv` also has an `actuators,health` row each time the actuator health
 changes (in words, e.g. `VESC 1 (LOX pump) fault: FET over temperature`) and a
 `limits,in_use` row for each set of limits (file version, CRC, `BYPASS …`).
 `_limits.csv` lists every abort limit the PCU used, with `BYPASS` in the last
-column for a switched-off one; the decoder also prints `BYPASS: …` at the end.
+column for a switched-off one (`limit, low, high, persist_ms, start_ms, …`:
+the limit is the group tag for redundant sensors); the decoder also prints
+`BYPASS: …` at the end. `_events.csv` writes a disagreeing group and a
+FT-14 mismatch in words.
 `_ranges.csv` lists every channel's sensor range and nominal band for each set
-of limits (`t_s, limits_crc, channel, unit, range_min, range_max, nominal_low,
-nominal_high, nominal_states`).
+of limits (`t_s, limits_crc, channel, unit, reference, range_min, range_max,
+nominal_low, nominal_high, nominal_states`; `reference` is `gauge` or
+`absolute` for pressure channels).
 `_raw.csv` is only written if raw ADC records exist.

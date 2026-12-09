@@ -74,7 +74,7 @@ class TeensyAsyncSpi : public AsyncSpiBus {
 public:
     void begin(void (*done)(EventResponderRef)) { event_.attachImmediate(done); }
     void start(uint8_t chip, const uint8_t* tx, uint8_t* rx, size_t n) override {
-        cs_ = pins::kAdcCs[chip & 3];
+        cs_ = pins::kAdcCs[chip < pins::kAdcPinned ? chip : 0];  // the scheduler only starts pinned chips
         SPI.beginTransaction(kAdcSpi);
         digitalWriteFast(cs_, LOW);
         SPI.transfer(tx, rx, n, event_);
@@ -95,41 +95,47 @@ public:
     void delayMicros(uint32_t us) override { delayMicroseconds(us); }
 };
 
-TeensySpiDevice g_adcSpi[kAdcCount] = {
+// Stage 1: chips with a chip select on this Teensy (pins.h); the frontend
+// reports the others (S5, R.6, T.6, T.7) NotFitted.
+static_assert(pins::kAdcPinned == 4 && pins::kRtdPinned == 6 && pins::kTcPinned == 6,
+              "update the chip arrays below with pins.h");
+static_assert(pins::kAdcPinned <= kAdcCount && pins::kRtdPinned <= kRtdCount && pins::kTcPinned <= kTcCount,
+              "more chip selects than channels");
+TeensySpiDevice g_adcSpi[pins::kAdcPinned] = {
     {SPI, kAdcSpi, pins::kAdcCs[0]}, {SPI, kAdcSpi, pins::kAdcCs[1]},
     {SPI, kAdcSpi, pins::kAdcCs[2]}, {SPI, kAdcSpi, pins::kAdcCs[3]},
 };
-TeensyIn g_drdy[kAdcCount] = {TeensyIn(pins::kAdcDrdy[0]), TeensyIn(pins::kAdcDrdy[1]),
-                              TeensyIn(pins::kAdcDrdy[2]), TeensyIn(pins::kAdcDrdy[3])};
-TeensySpiDevice g_rtdSpi[kRtdCount] = {
+TeensyIn g_drdy[pins::kAdcPinned] = {TeensyIn(pins::kAdcDrdy[0]), TeensyIn(pins::kAdcDrdy[1]),
+                                     TeensyIn(pins::kAdcDrdy[2]), TeensyIn(pins::kAdcDrdy[3])};
+TeensySpiDevice g_rtdSpi[pins::kRtdPinned] = {
     {SPI1, kSlowSpi, pins::kRtdCs[0]}, {SPI1, kSlowSpi, pins::kRtdCs[1]},
     {SPI1, kSlowSpi, pins::kRtdCs[2]}, {SPI1, kSlowSpi, pins::kRtdCs[3]},
     {SPI1, kSlowSpi, pins::kRtdCs[4]}, {SPI1, kSlowSpi, pins::kRtdCs[5]},
 };
-TeensySpiDevice g_tcSpi[kTcCount] = {
+TeensySpiDevice g_tcSpi[pins::kTcPinned] = {
     {SPI1, kSlowSpi, pins::kTcCs[0]}, {SPI1, kSlowSpi, pins::kTcCs[1]},
     {SPI1, kSlowSpi, pins::kTcCs[2]}, {SPI1, kSlowSpi, pins::kTcCs[3]},
     {SPI1, kSlowSpi, pins::kTcCs[4]}, {SPI1, kSlowSpi, pins::kTcCs[5]},
 };
 TeensyOut g_syncReset(pins::kAdcSyncReset);
 TeensyAsyncSpi g_asyncSpi;
-DigitalIn* const g_drdyPtr[kAdcCount] = {&g_drdy[0], &g_drdy[1], &g_drdy[2], &g_drdy[3]};
-constexpr uint8_t kFastAdc = 3;  // F board
+DigitalIn* const g_drdyPtr[AdcScheduler::kChips] = {&g_drdy[0], &g_drdy[1], &g_drdy[2], &g_drdy[3], nullptr};
+static_assert(kFastAdc < pins::kAdcPinned, "the fast ADC needs a chip select");
 AdcScheduler g_scheduler(g_asyncSpi, g_drdyPtr, kFastAdc);
 TeensyClock g_clock;
 
-Ads131m08 g_adc[kAdcCount] = {{g_adcSpi[0], g_drdy[0]}, {g_adcSpi[1], g_drdy[1]},
+Ads131m08 g_adc[pins::kAdcPinned] = {{g_adcSpi[0], g_drdy[0]}, {g_adcSpi[1], g_drdy[1]},
                               {g_adcSpi[2], g_drdy[2]}, {g_adcSpi[3], g_drdy[3]}};
-Max31865 g_rtd[kRtdCount] = {Max31865(g_rtdSpi[0]), Max31865(g_rtdSpi[1]), Max31865(g_rtdSpi[2]),
+Max31865 g_rtd[pins::kRtdPinned] = {Max31865(g_rtdSpi[0]), Max31865(g_rtdSpi[1]), Max31865(g_rtdSpi[2]),
                              Max31865(g_rtdSpi[3]), Max31865(g_rtdSpi[4]), Max31865(g_rtdSpi[5])};
-Max31856 g_tc[kTcCount] = {Max31856(g_tcSpi[0]), Max31856(g_tcSpi[1]), Max31856(g_tcSpi[2]),
+Max31856 g_tc[pins::kTcPinned] = {Max31856(g_tcSpi[0]), Max31856(g_tcSpi[1]), Max31856(g_tcSpi[2]),
                            Max31856(g_tcSpi[3]), Max31856(g_tcSpi[4]), Max31856(g_tcSpi[5])};
 
 SensorFrontend::Hardware hardware() {
     SensorFrontend::Hardware h;
-    for (int i = 0; i < kAdcCount; ++i) h.adc[i] = &g_adc[i];
-    for (int i = 0; i < kRtdCount; ++i) h.rtd[i] = &g_rtd[i];
-    for (int i = 0; i < kTcCount; ++i) h.tc[i] = &g_tc[i];
+    for (int i = 0; i < pins::kAdcPinned; ++i) h.adc[i] = &g_adc[i];
+    for (int i = 0; i < pins::kRtdPinned; ++i) h.rtd[i] = &g_rtd[i];
+    for (int i = 0; i < pins::kTcPinned; ++i) h.tc[i] = &g_tc[i];
     h.syncReset = &g_syncReset;
     h.clock = &g_clock;
     h.scheduler = &g_scheduler;
@@ -164,7 +170,7 @@ void sensorsBegin() {
 
 void sensorsConfigure(const Limits& limits) {
     for (uint8_t c = 0; c < kChannelCount; ++c) {
-        if (SensorFrontend::parseDaq(kChannels[c].daq).source == SensorFrontend::Source::Adc)
+        if (SensorFrontend::parseDaq(kChannels[c].daq).source == SensorFrontend::Source::Adc)  // by its Signal
             g_frontend.setCal(c, defaultCal(c, limits));
     }
 }

@@ -97,12 +97,51 @@ struct SequencerConfig {
     uint32_t pumpPolePairs = 1;            // motor pole pairs: VESC ERPM = rpm x pole pairs
     float speedPulsesPerRev = 1.0f;        // ST-12 / ST-19 speed pickup pulses per revolution
     uint32_t vescCanId[2] = {10, 11};      // VESC 1 (LOX, CAN1), VESC 2 (fuel, CAN2): set the same in VESC Tool
-    float ft21PulsesPerLitre = 0;          // FT-21 fuel flow meter K factor; 0 = not known: "not fitted"
+    float ft21PulsesPerLitre[2] = {0, 0};  // FT-21-1 / FT-21-2 (LWGY-15) K factor, each calibrated with ethanol; 0 = not known: "not fitted"
     uint32_t tvcCenterUs[2] = {1500, 1500};  // servo pulse at 0 deg
     float tvcUsPerDeg[2] = {10.0f, 10.0f};   // pulse change per degree; negative = servo mirrored
     float tvcFbVoltsAtMinus10[2] = {0.3f, 0.3f};  // ZT-40 feedback pot at -10 deg
     float tvcFbVoltsAtPlus10[2] = {3.0f, 3.0f};   // ... and at +10 deg
     uint32_t pcuIp = (10u << 24) | (10u << 16) | (0u << 8) | 10u;  // 10.10.0.10 on the fiber link
+
+    // Signal conditioning on the ADS131M08 boards (sensor list Rev B; the
+    // firmware sensor frontend takes them at boot). Input range +-1.2 V.
+    // Divider = volts at the ADC per volt at the sensor. PLACEHOLDERS until
+    // the PCU schematic fixes the resistors.
+    float loopShuntOhms = 56.0f;           // 4-20 mA transmitters (20 mA -> 1.12 V)
+    float ratioDivider = 0.25f;            // 0.5-4.5 V sensors (4.75 V -> 1.19 V)
+    float hass400ZeroV = 2.5f;             // IT-36: LEM HASS 400-S output at 0 A (5 V supply)
+    float hass400VPerA = 0.0015625f;       //   0.625 V at 400 A
+    float hass400Divider = 0.36f;          //   3.125 V -> 1.125 V
+    float acs724ZeroV = 0.5f;              // IT-35: ACS724 0-20 A output at 0 A
+    float acs724VPerA = 0.2f;              //   4.5 V at 20 A
+    float acs724Divider = 0.25f;
+    float batteryDivider = 0.02f;          // ET-36: 50.4 V -> 1.008 V
+    float ntcR25Ohms = 10000.0f;           // TT-37/38/39: NTC 10k B3950 to ground,
+    float ntcBeta = 3950.0f;               //   pull-up to the excitation voltage,
+    float ntcPullupOhms = 10000.0f;        //   the node through a divider to the ADC
+    float ntcExciteV = 2.5f;
+    float ntcDivider = 0.45f;
+    float lp06WetBelowV = 0;               // LP-06 point level: wet below this [V]; 0 = not fitted (circuit not drawn yet)
+
+    // Redundant sensors (kGroups): when two healthy members disagree. PLACEHOLDER.
+    float votePct = 5.0f;                  // apart by more than this % of their mean
+    float voteSpanPct = 1.0f;              // ... and by more than this % of the sensor range
+    uint32_t voteWarnMs = 200;             // for this long -> SensorsDisagree event and console flag
+
+    // Gauge sensors on bar(a) channels (range.TAG.reference = gauge) read
+    // this much low: the PCU adds it. A barometric sensor can replace it later.
+    float ambientBarA = 1.013f;
+
+    // FT-14 LOX flow is calculated (no flow meter on the LOX side, Rev B):
+    // Q = CdA x sqrt(2 x (PT-15 + ambient - Pc) / rho), Pc = the PT-28 vote.
+    // CdA PLACEHOLDER until the cold-flow water test: from 0.52 L/s at a 6 bar
+    // injector drop. Cross-checked against the LT-06 level fall (slow).
+    float ft14CdAmm2 = 16.0f;              // LOX injector CdA [mm^2]
+    float loxDensityKgM3 = 1140.0f;        // LOX density [kg/m^3] (also LT-06 kg -> %)
+    float fuelDensityKgM3 = 820.0f;        // 90 % ethanol density [kg/m^3] (LT-09)
+    float ft14CheckPct = 20.0f;            // FT-14 vs LT-06 fall apart by more -> event
+    uint32_t ft14CheckWindowMs = 1000;     // LT-06 fall measured over this window
 };
 
 }  // namespace helios

@@ -345,6 +345,7 @@ struct Rig {
     void step() {
         ++ms;
         plant.read(snap);
+        seq.condition(snap, ms);
         seq.step(ms, snap, true);
         const size_t before = can1.tx.size();
         act.update(ms, ActuatorCommand::from(seq), snap);
@@ -354,8 +355,8 @@ struct Rig {
         v1.serviceTx();
         v2.serviceTx();
         if (ms % 20 == 0) {  // VESC status at 50 Hz, speed from ST-12 / ST-19
-            v1.sendStatus(snap.value[ch::ST12]);
-            v2.sendStatus(snap.value[ch::ST19]);
+            v1.sendStatus(snap.value[ch::ST12_1]);
+            v2.sendStatus(snap.value[ch::ST19_1]);
         }
         const float pumps[2] = {v1.krpm, v2.krpm};
         const float tvc[2] = {pwmToDeg(0), pwmToDeg(1)};
@@ -374,6 +375,7 @@ struct Rig {
     }
     AckResult cmd(Cmd c, uint32_t arg = 0) {
         plant.read(snap);
+        seq.condition(snap, ms);
         return seq.command(Command{c, arg}, ms, snap);
     }
 };

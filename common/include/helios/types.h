@@ -85,13 +85,15 @@ enum class EventCode : uint8_t {
     CommandRejected = 3,  // arg = Cmd, value = AckResult
     SensorFault = 4,      // channel, arg = ChannelStatus
     SensorRecovered = 5,  // channel
-    PairDisagree = 6,     // channel = first of the pair
+    PairDisagree = 6,     // redundant sensors apart (vote.warn_ms): channel = first member, arg = group (grp::)
     PrechargeDone = 7,    // arg = channel 1 or 2
     HeartbeatLost = 8,
     HeartbeatBack = 9,
     StageSet = 10,        // arg = seconds
     OutputSet = 11,       // arg = output, value = 0/1
     LimitBypassed = 12,   // channel = sensor whose limit is OFF (limits file), at boot and at each ARM
+    FlowMismatch = 13,    // FT-14 (calculated) and the LT-06 fall apart by more than ft14.check_pct for a window;
+                          // value = flow from the level [L/s]. Warning only
 };
 
 // Bits of Telemetry::checks: the go/no-go list shown before FIRE.
@@ -120,7 +122,7 @@ enum : uint16_t {
     SimMode = 1u << 0,        // data comes from the simulator, not hardware
     LinkAlive = 1u << 1,      // PCU hears the ground station heartbeat
     ConfigLocked = 1u << 2,   // stage and limits frozen (not SAFE)
-    PairWarning = 1u << 3,    // a redundant pair disagrees by more than 5 %
+    PairWarning = 1u << 3,    // redundant sensors disagree (Telemetry::groupWarn: which groups)
     CountdownActive = 1u << 4,
     SdOk = 1u << 5,           // SD card mounted and the log is being written
     LimitsOk = 1u << 6,       // limits usable: ARM allowed (see Telemetry::limits*)

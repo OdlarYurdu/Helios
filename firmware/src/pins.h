@@ -6,19 +6,27 @@
 
 namespace helios::pins {
 
-// ---- [sensors] SPI (fast): 4 x ADS131M08 -------------------------------------
+// ---- [sensors] SPI (fast): ADS131M08 -----------------------------------------
 // SPI: MOSI 11, MISO 12, SCK 13. One CS and one DRDY per chip.
-// SYNC/RESET is one line to all four chips. CLKIN (8.192 MHz) comes from one
-// external oscillator shared by all four, so their samples line up.
-constexpr uint8_t kAdcCs[4] = {10, 9, 8, 7};      // S1, S2, S3, F
-constexpr uint8_t kAdcDrdy[4] = {6, 5, 4, 3};     // active low
+// SYNC/RESET is one line to all chips. CLKIN (8.192 MHz) comes from one
+// external oscillator shared by all of them, so their samples line up.
+// Sensor list Rev B has five (S1..S5); there are pins for four. S5 (TT-37
+// pack temps, TT-38-1/39-1) and the extra RTD/TC chips below wait for the
+// chip select decoder of the stage 2 board (v0.9): until then they read
+// NotFitted.
+constexpr uint8_t kAdcCs[] = {10, 9, 8, 7};       // S1, S2, S3, S4
+constexpr uint8_t kAdcDrdy[] = {6, 5, 4, 3};      // active low
 constexpr uint8_t kAdcSyncReset = 2;              // active low
+constexpr uint8_t kAdcPinned = sizeof(kAdcCs);
 
-// ---- [sensors] SPI1 (slow): 6 x MAX31865 RTD, 6 x MAX31856 thermocouple -----
-// SPI1: MOSI1 26, MISO1 39, SCK1 27. Each chip reads ONE sensor, so the six
-// RTD channels R.0..R.5 and six TC channels T.0..T.5 need 12 chips and 12 CS.
-constexpr uint8_t kRtdCs[6] = {28, 29, 30, 31, 32, 33};
-constexpr uint8_t kTcCs[6] = {34, 35, 36, 37, 38, 40};
+// ---- [sensors] SPI1 (slow): MAX31865 RTD, MAX31856 thermocouple ---------------
+// SPI1: MOSI1 26, MISO1 39, SCK1 27. Each chip reads ONE sensor. Rev B has
+// 7 RTD (R.0..R.6) and 8 TC (T.0..T.7) channels; six of each have a CS today
+// (R.6 TT-17, T.6 TT-31-2, T.7 TT-32 wait for stage 2).
+constexpr uint8_t kRtdCs[] = {28, 29, 30, 31, 32, 33};
+constexpr uint8_t kTcCs[] = {34, 35, 36, 37, 38, 40};
+constexpr uint8_t kRtdPinned = sizeof(kRtdCs);
+constexpr uint8_t kTcPinned = sizeof(kTcCs);
 
 // ---- [can] VESC CAN1/CAN2 ----------------------------------------------------
 // FlexCAN_T4 default pins. Each bus goes through its own ISOW1044 isolated
@@ -36,10 +44,13 @@ constexpr uint8_t kServoPwm[] = {49, 50};
 constexpr uint8_t kServoCount = sizeof(kServoPwm);
 
 // ---- [io] local inputs: Teensy ADC, pulse inputs -----------------------------
-// A0–A5 as in the channel table: TT-37-1..4 pack temps, ZT-40-1/2 TVC position.
+// A0–A5 as in the channel table: LP-06 point levels (25/50/75/100 %),
+// ZT-40-1/2 TVC position.
 constexpr uint8_t kAnalogIn[6] = {14, 15, 16, 17, 18, 19};  // A0..A5
-// HS0 ST-12 LOX pump speed, HS1 ST-19 fuel pump speed, HS2 FT-21 fuel flow.
-constexpr uint8_t kPulseIn[3] = {51, 52, 53};
+// HS0 ST-12-1 LOX pump speed, HS1 ST-19-1 fuel pump speed, HS2 FT-21-1 fuel
+// flow. HS3..HS5 (ST-12-2, ST-19-2, FT-21-2) have no pin until stage 2.
+constexpr uint8_t kPulseIn[] = {51, 52, 53};
+constexpr uint8_t kPulsePinned = sizeof(kPulseIn);
 
 // ---- [io] valves, contactors, switches ---------------------------------------
 // Too few free pins for 16 outputs + 10 inputs, so both go through one

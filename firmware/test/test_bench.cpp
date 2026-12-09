@@ -205,13 +205,13 @@ TEST(read_watch_and_inputs) {
     Bench b;
     b.snap.value[ch::PT28] = 1.25f;
     b.snap.status[ch::PT28] = static_cast<uint8_t>(ChannelStatus::Ok);
-    b.snap.status[ch::PT29] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+    b.snap.status[ch::PT29_1] = static_cast<uint8_t>(ChannelStatus::WireBroken);
     b.type("read pt-28");
     CHECK(b.text.has("PT-28"));
     CHECK(b.text.has("1.250"));
     b.text.clear();
     b.type("read");
-    CHECK(b.text.has("PT-29"));
+    CHECK(b.text.has("PT-29-1"));
     CHECK(b.text.has(statusText(ChannelStatus::WireBroken)));
     b.type("read XX-99");
     CHECK(b.text.has("no channel 'XX-99'"));

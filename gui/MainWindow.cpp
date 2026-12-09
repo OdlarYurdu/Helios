@@ -36,11 +36,8 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& li
     panel_ = new CommandPanel;
     abortPanel_ = new AbortPanel;
     connect(abortPanel_, &AbortPanel::acknowledgedNow, this, [this] {
-        int a = -1, b = -1;
-        if (last_.abortChannel < kChannelCount) a = last_.abortChannel;
-        for (size_t i = 0; a >= 0 && i < kRedlineCount; ++i)
-            if (kRedlines[i].channel == a && kRedlines[i].pair != kNoChannel) b = kRedlines[i].pair;
-        schematic_->setAbortChannels(a, b, false);  // steady red until the next ARM
+        const int a = last_.abortChannel < kChannelCount ? last_.abortChannel : -1;
+        schematic_->setAbortChannel(a, false);  // steady red until the next ARM
         log(QStringLiteral("Abort acknowledged by the operator"), QStringLiteral("#8a949e"), Command);
     });
 
@@ -202,27 +199,30 @@ QWidget* MainWindow::buildPlots() {
 
     auto* pc = new PlotWidget(QStringLiteral("Chamber pressure"), &history_);
     pc->addSeries(ch::PT28, red);
-    pc->addSeries(ch::PT29, orange);
+    pc->addSeries(ch::PT29_1, orange);
+    pc->addSeries(ch::PT29_2, yellow);
     pc->setRange(0, 30);
     add(pc, 0, 0);
 
     auto* tanks = new PlotWidget(QStringLiteral("Tank pressure"), &history_);
-    tanks->addSeries(ch::PT04_1, blue);
-    tanks->addSeries(ch::PT04_2, cyan);
+    tanks->addSeries(ch::PT04, blue);
     tanks->addSeries(ch::PT07_1, amber);
     tanks->addSeries(ch::PT07_2, yellow);
     tanks->setRange(0, 6);
     add(tanks, 0, 1);
 
     auto* speed = new PlotWidget(QStringLiteral("Pump speed"), &history_);
-    speed->addSeries(ch::ST12, blue);
-    speed->addSeries(ch::ST19, amber);
+    speed->addSeries(ch::ST12_1, blue);
+    speed->addSeries(ch::ST12_2, cyan);
+    speed->addSeries(ch::ST19_1, amber);
+    speed->addSeries(ch::ST19_2, yellow);
     speed->setRange(0, 70);
     add(speed, 1, 0);
 
     auto* outlet = new PlotWidget(QStringLiteral("Pump outlet pressure"), &history_);
     outlet->addSeries(ch::PT13, blue);
-    outlet->addSeries(ch::PT20, amber);
+    outlet->addSeries(ch::PT20_1, amber);
+    outlet->addSeries(ch::PT20_2, yellow);
     outlet->setRange(0, 40);
     add(outlet, 1, 1);
 
@@ -232,7 +232,8 @@ QWidget* MainWindow::buildPlots() {
     add(thrust, 2, 0);
 
     auto* cold = new PlotWidget(QStringLiteral("LOX pump inlet temperature"), &history_);
-    cold->addSeries(ch::TT10, blue);
+    cold->addSeries(ch::TT10_1, blue);
+    cold->addSeries(ch::TT10_2, cyan);
     cold->setRange(-200, 40);
     add(cold, 2, 1);
     coldPlot_ = cold;
@@ -342,8 +343,14 @@ void MainWindow::fillRedlineTable(const Limits* l) {
     t->setRowCount(use.redlineCount);
     for (int row = 0; row < use.redlineCount; ++row) {
         const Redline& r = use.redlines[row];
-        QString sensor = QString::fromUtf8(kChannels[r.channel].tag);
-        if (r.pair != kNoChannel) sensor += QStringLiteral(" / ") + QString::fromUtf8(kChannels[r.pair].tag);
+        QString sensor = QString::fromUtf8(redlineTag(r));
+        const uint8_t g = groupOf(r.channel);
+        if (g != kNoGroup) {
+            QStringList m;
+            for (uint8_t k = 0; k < kGroups[g].count; ++k) m << QString::fromUtf8(kChannels[kGroups[g].member[k]].tag);
+            sensor += QStringLiteral(" (%1 of %2)").arg(kGroups[g].count == 3 ? QStringLiteral("median") : QStringLiteral("vote"),
+                                                       m.join(QStringLiteral(", ")));
+        }
         const QString unit = QString::fromUtf8(unitText(kChannels[r.channel].unit));
         QString when;
         if (r.low > -kNoLimit) when = QStringLiteral("below %1 %2").arg(static_cast<double>(r.low)).arg(unit);
@@ -459,6 +466,7 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
         fillRedlineTable(l);
         panel_->setLimits(l);
         channels_.setLimits(l);
+        schematic_->setVoteTolerance(l ? VoteTolerance{l->cfg.votePct, l->cfg.voteSpanPct} : VoteTolerance{});
     }
     checkActuators(t, first);
     for (int c = 0; c < kChannelCount; ++c) levels_[c] = l ? LimitView::level(*l, t, c) : 0;
@@ -555,7 +563,7 @@ void MainWindow::onEvent(const Event& e, quint32 pcuMs) {
         color = QStringLiteral("#ff8a80");
         level = Error;
     } else if (e.code == EventCode::CommandRejected || e.code == EventCode::PairDisagree ||
-               e.code == EventCode::HeartbeatLost) {
+               e.code == EventCode::FlowMismatch || e.code == EventCode::HeartbeatLost) {
         color = QStringLiteral("#ffd54f");
         level = Warning;
     } else if (e.code == EventCode::StateChanged) {
@@ -631,7 +639,9 @@ void MainWindow::updateLimitLines(const Limits* l) {
         for (uint8_t i = 0; i < l->redlineCount; ++i) {
             const Redline& r = l->redlines[i];
             if (r.bypassed) continue;  // off: no line
-            if (!chans.contains(r.channel) && !(r.pair != kNoChannel && chans.contains(r.pair))) continue;
+            bool covered = false;
+            for (int c : chans) covered |= redlineCovers(r, static_cast<uint8_t>(c));
+            if (!covered) continue;
             // "< 18.2" / "> 26"; "?" marks a placeholder number.
             const QString ph = r.placeholder ? QStringLiteral(" ?") : QString();
             auto add = [&](float v, bool high) {
@@ -660,7 +670,6 @@ void MainWindow::newAbort(const Telemetry& t, State before, double now) {
     a.countdown = t.flags & flag::CountdownActive;
     a.wall = QDateTime::currentDateTime();
 
-    int pair = -1;
     if (a.channel < kChannelCount) {
         const int c = a.channel;
         auto valueOf = [&](int ch) {
@@ -668,11 +677,14 @@ void MainWindow::newAbort(const Telemetry& t, State before, double now) {
                        ? fmt::value(ch, t.value[ch])
                        : QString::fromUtf8(statusText(static_cast<ChannelStatus>(t.status[ch])));
         };
-        // The pairs are fixed in the firmware; the file only changes values.
-        for (size_t i = 0; i < kRedlineCount; ++i)
-            if (kRedlines[i].channel == c && kRedlines[i].pair != kNoChannel) pair = kRedlines[i].pair;
-        a.valueText = valueOf(c);
-        if (pair >= 0) a.valueText += QStringLiteral(" (%1: %2)").arg(QString::fromUtf8(kChannels[pair].tag), valueOf(pair));
+        // The groups are fixed in the firmware; the file only changes values.
+        const uint8_t g = groupOf(static_cast<uint8_t>(c));
+        if (g == kNoGroup) {
+            a.valueText = valueOf(c);
+        } else {
+            const VoteTolerance tol = known_ ? VoteTolerance{known_->cfg.votePct, known_->cfg.voteSpanPct} : VoteTolerance{};
+            a.valueText = fmt::groupText(g, t, tol);
+        }
         if (a.reason == AbortReason::Redline) {
             if (known_) {
                 const Redline* r = LimitView::redlineFor(*known_, c, a.before, t.value[c]);
@@ -686,14 +698,14 @@ void MainWindow::newAbort(const Telemetry& t, State before, double now) {
     }
     abortPanel_->showAbort(a);
     abortShown_ = true;
-    schematic_->setAbortChannels(a.channel < kChannelCount ? a.channel : -1, pair, true);
+    schematic_->setAbortChannel(a.channel < kChannelCount ? a.channel : -1, true);
     for (PlotWidget* p : plots_) p->setMarker(now, QStringLiteral("ABORT"));
 }
 
 void MainWindow::clearAbort() {
     abortShown_ = false;
     abortPanel_->clear();
-    schematic_->setAbortChannels(-1, -1, false);
+    schematic_->setAbortChannel(-1, false);
     for (PlotWidget* p : plots_) p->clearMarker();
 }
 

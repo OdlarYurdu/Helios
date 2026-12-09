@@ -19,11 +19,13 @@ tested on the PC by `test/test_actuators.cpp`), Teensy glue in
 
 | Channels | Source | Status |
 |---|---|---|
-| TT-38/39, BUS-1/2 | VESC STATUS 4 / 5 (FET temp, input voltage) | Stale while the VESC is offline |
-| ST-12, ST-19 | pulse inputs HS0/HS1 (pins 51/52), 1 pulse/rev (placeholder) | 0 after 200 ms without an edge |
-| FT-21 | pulse input HS2 (pin 53) | NotFitted: K factor unknown |
+| TT-38-CAN/TT-39-CAN, BUS-1/2 | VESC STATUS 4 / 5 (FET temp, input voltage) | Stale while the VESC is offline |
+| ST-12-1, ST-19-1 | pulse inputs HS0/HS1 (pins 51/52), 1 pulse/rev (placeholder) | 0 after 200 ms without an edge |
+| FT-21-1 | pulse input HS2 (pin 53) | NotFitted until `flow.ft21_1_pulses_per_litre` is set |
+| ST-12-2, ST-19-2, FT-21-2 | pulse inputs HS3/HS4/HS5 | NotFitted: no pins until stage 2 (`pulseWired` = 0x07) |
+| LP-06-25/50/75/100 | Teensy ADC A0–A3, point level sensors | NotFitted until `lp06.wet_below_v` is set; then Wet (1) below it |
 | ZT-40-1/2 | Teensy ADC A4/A5, 0.3 V = −10°, 3.0 V = +10° (placeholder) | WireBroken / Short outside the travel |
-| TT-37-1..4 | Teensy ADC A0–A3 | NotFitted: sensor not chosen (`redline.TT-37-N.bypass = 1` in the limits file, or every ARM aborts) |
+| TT-37-1..4 | NTC on ADS131M08 S5 (Rev B) | NotFitted: no S5 chip select until stage 2 (`redline.TT-37-N.bypass = 1` in the limits file, or every ARM aborts) |
 | inputs (10) | 2 x 74HC165 behind 24 V optocouplers, same shift chain | — |
 
 Pins (DRAFT, see `src/pins.h`): shift chain CLK 20, TPIC SER 21, 165 Q7 41,

@@ -21,37 +21,41 @@ constexpr float N = kNoLimit;
 
 // clang-format off
 const Redline kRedlines[] = {
-    // channel     pair         low     high    active         ms   placeholder owner
-    {ch::PT04_1,  ch::PT04_2,   -N,     5.0f,   kTanksPressed,  50, true,  "S3 (LOX tank MEOP)"},
-    {ch::PT07_1,  ch::PT07_2,   -N,     5.0f,   kTanksPressed,  50, true,  "S3 (fuel tank MEOP)"},
-    {ch::PT11,    kNoChannel,   2.5f,   N,      kMain,          50, true,  "P4 (LOX NPSH)"},
-    {ch::PT18,    kNoChannel,   2.5f,   N,      kMain,          50, true,  "P3 (fuel NPSH)"},
-    {ch::TT10,    kNoChannel,   -N,     -165.f, kMain,         100, true,  "P4 (LOX too warm)"},
-    {ch::LT06,    kNoChannel,   5.0f,   N,      kHotRun,       100, true,  "S3 (LOX tank low level)"},
-    {ch::LT09,    kNoChannel,   5.0f,   N,      kHotRun,       100, true,  "S3 (fuel tank low level)"},
+    // channel (group: first member) low  high    active         ms   placeholder owner                      START ms
+    {ch::PT04,    -N,     5.0f,   kTanksPressed,  50, true,  "S3 (LOX tank MEOP)"},
+    {ch::PT07_1,  -N,     5.0f,   kTanksPressed,  50, true,  "S3 (fuel tank MEOP)"},
+    {ch::PT11,    2.5f,   N,      kMain,          50, true,  "P4 (LOX NPSH)"},
+    {ch::PT18_1,  2.5f,   N,      kMain,          50, true,  "P3 (fuel NPSH)"},
+    {ch::TT10_1,  -N,     -165.f, kMain,         100, true,  "P4 (LOX too warm)"},
+    {ch::LT06,    5.0f,   N,      kHotRun,       100, true,  "S3 (LOX tank low level)"},
+    {ch::LT09,    5.0f,   N,      kHotRun,       100, true,  "S3 (fuel tank low level)"},
     // Pump speed: set point 26 krpm; overspeed 26 x 1.15 = 30, underspeed
     // 26 x 0.85 = 22. PLACEHOLDER until the pump team confirms them.
-    {ch::ST12,    kNoChannel,   -N,     30.0f,  kAll,           10, true,  "P4 (LOX pump overspeed)"},
-    {ch::ST19,    kNoChannel,   -N,     30.0f,  kAll,           10, true,  "P3 (fuel pump overspeed)"},
-    {ch::ST12,    kNoChannel,   22.0f,  N,      kMain,         100, true,  "P4 (LOX pump underspeed)"},
-    {ch::ST19,    kNoChannel,   22.0f,  N,      kMain,         100, true,  "P3 (fuel pump underspeed)"},
-    {ch::VT12,    kNoChannel,   -N,     40.0f,  kMain,         100, true,  "P4 (pump vibration)"},
-    {ch::VT19,    kNoChannel,   -N,     40.0f,  kMain,         100, true,  "P3 (pump vibration)"},
-    {ch::PT28,    ch::PT29,     18.2f,  N,      kMain,          20, false, "P1/P2 (Pc floor)"},
-    {ch::PT28,    ch::PT29,     -N,     26.0f,  kMain,          10, true,  "P1/P2 (Pc maximum)"},
-    {ch::TT26,    kNoChannel,   -N,     200.f,  kMain,          50, true,  "P1 (jacket outlet)"},
-    {ch::TT31,    kNoChannel,   -N,     700.f,  kMain,          50, true,  "P1 (throat wall)"},
-    {ch::VT33,    kNoChannel,   -N,     150.f,  kMain,          20, true,  "P2 (instability)"},
-    {ch::ET36_1,  kNoChannel,   39.6f,  N,      kHotRun,        50, false, "EL (battery 1 low)"},
-    {ch::ET36_2,  kNoChannel,   39.6f,  N,      kHotRun,        50, false, "EL (battery 2 low)"},
-    {ch::IT36_1,  kNoChannel,   -N,     150.f,  kPowered,       50, false, "EL (battery 1 current)"},
-    {ch::IT36_2,  kNoChannel,   -N,     150.f,  kPowered,       50, false, "EL (battery 2 current)"},
-    {ch::TT37_1,  kNoChannel,   -N,     60.0f,  kPowered,      500, false, "EL (pack hot)"},
-    {ch::TT37_2,  kNoChannel,   -N,     60.0f,  kPowered,      500, false, "EL (pack hot)"},
-    {ch::TT37_3,  kNoChannel,   -N,     60.0f,  kPowered,      500, false, "EL (pack hot)"},
-    {ch::TT37_4,  kNoChannel,   -N,     60.0f,  kPowered,      500, false, "EL (pack hot)"},
-    {ch::TT38,    kNoChannel,   -N,     80.0f,  kPowered,      500, false, "EL (controller hot)"},
-    {ch::TT39,    kNoChannel,   -N,     80.0f,  kPowered,      500, false, "EL (controller hot)"},
+    {ch::ST12_1,  -N,     30.0f,  kAll,           10, true,  "P4 (LOX pump overspeed)"},
+    {ch::ST19_1,  -N,     30.0f,  kAll,           10, true,  "P3 (fuel pump overspeed)"},
+    {ch::ST12_1,  22.0f,  N,      kMain,         100, true,  "P4 (LOX pump underspeed)"},
+    {ch::ST19_1,  22.0f,  N,      kMain,         100, true,  "P3 (fuel pump underspeed)"},
+    {ch::VT12_1,  -N,     40.0f,  kMain,         100, true,  "P4 (pump vibration)"},
+    {ch::VT19_1,  -N,     40.0f,  kMain,         100, true,  "P3 (pump vibration)"},
+    // Chamber pressure: median of PT-28, PT-29-1, PT-29-2 (2 out of 3).
+    {ch::PT28,    18.2f,  N,      kMain,          20, false, "P1/P2 (Pc floor)"},
+    {ch::PT28,    -N,     26.0f,  kMain,          10, true,  "P1/P2 (Pc maximum)"},
+    {ch::TT26_1,  -N,     200.f,  kMain,          50, true,  "P1 (jacket outlet)"},
+    {ch::TT31_1,  -N,     700.f,  kMain,          50, true,  "P1 (throat wall)"},
+    {ch::VT33,    -N,     150.f,  kMain,          20, true,  "P2 (instability)"},
+    {ch::ET36_1A, 39.6f,  N,      kHotRun,        50, false, "EL (battery 1 low)"},
+    {ch::ET36_2A, 39.6f,  N,      kHotRun,        50, false, "EL (battery 2 low)"},
+    // Battery current: Rev B expects > 250 A while the pumps spin up and
+    // ~195 A at the end of the discharge, so the old 150 A / 50 ms aborted
+    // every start. 300 A, and 300 ms in START: PLACEHOLDER until EL sets it.
+    {ch::IT36_1A, -N,     300.f,  kPowered,       50, true,  "EL (battery 1 current)",   300},
+    {ch::IT36_2A, -N,     300.f,  kPowered,       50, true,  "EL (battery 2 current)",   300},
+    {ch::TT37_1,  -N,     60.0f,  kPowered,      500, false, "EL (pack hot)"},
+    {ch::TT37_2,  -N,     60.0f,  kPowered,      500, false, "EL (pack hot)"},
+    {ch::TT37_3,  -N,     60.0f,  kPowered,      500, false, "EL (pack hot)"},
+    {ch::TT37_4,  -N,     60.0f,  kPowered,      500, false, "EL (pack hot)"},
+    {ch::TT38_1,  -N,     80.0f,  kPowered,      500, false, "EL (controller hot)"},
+    {ch::TT39_1,  -N,     80.0f,  kPowered,      500, false, "EL (controller hot)"},
 };
 // clang-format on
 
@@ -71,25 +75,69 @@ Reading readChannel(const float* value, const uint8_t* status, uint8_t ch) {
     return r;
 }
 
-Reading readPair(const float* value, const uint8_t* status, uint8_t a, uint8_t b, bool safeSideHigh) {
-    if (b == kNoChannel) return readChannel(value, status, a);
-    const Reading ra = readChannel(value, status, a);
-    const Reading rb = readChannel(value, status, b);
-    if (ra.valid && !rb.valid) return ra;
-    if (!ra.valid && rb.valid) return rb;
-    if (!ra.valid && !rb.valid) return Reading{};
+const char* redlineTag(const Redline& r) {
+    const uint8_t g = groupOf(r.channel);
+    if (g != kNoGroup) return kGroups[g].tag;
+    return r.channel < kChannelCount ? kChannels[r.channel].tag : "?";
+}
 
-    Reading r;
-    r.valid = true;
-    const float span = kChannels[a].max - kChannels[a].min;
-    const float mean = 0.5f * (std::fabs(ra.value) + std::fabs(rb.value));
-    const float tolerance = std::fmax(0.05f * mean, 0.01f * span);
-    if (std::fabs(ra.value - rb.value) <= tolerance) {
-        r.value = 0.5f * (ra.value + rb.value);
-    } else {
-        r.disagree = true;
-        r.value = safeSideHigh ? std::fmax(ra.value, rb.value) : std::fmin(ra.value, rb.value);
+bool redlineCovers(const Redline& r, uint8_t channel) {
+    if (r.channel == channel) return true;
+    const uint8_t g = groupOf(r.channel);
+    return g != kNoGroup && g == groupOf(channel);
+}
+
+namespace {
+bool apart(float a, float b, float span, const VoteTolerance& tol) {
+    const float mean = 0.5f * (std::fabs(a) + std::fabs(b));
+    const float tolerance = std::fmax(tol.pct / 100.0f * mean, tol.spanPct / 100.0f * span);
+    return std::fabs(a - b) > tolerance;
+}
+}  // namespace
+
+Reading readGroup(const float* value, const uint8_t* status, uint8_t group, bool safeSideHigh,
+                  const VoteTolerance& tol) {
+    if (group >= kGroupCount) return Reading{};
+    const SensorGroup& g = kGroups[group];
+    float v[kMaxGroupSize];
+    uint8_t n = 0;
+    for (uint8_t m = 0; m < g.count && m < kMaxGroupSize; ++m) {
+        const Reading r = readChannel(value, status, g.member[m]);
+        if (r.valid) v[n++] = r.value;
     }
+    Reading r;
+    r.used = n;
+    if (n == 0) return r;
+    r.valid = true;
+    for (uint8_t i = 1; i < n; ++i) r.spread = std::fmax(r.spread, std::fabs(v[i] - v[0]));
+    if (n == 3) r.spread = std::fmax(r.spread, std::fabs(v[2] - v[1]));
+    const float span = kChannels[g.member[0]].max - kChannels[g.member[0]].min;
+    if (n == 1) {
+        r.value = v[0];
+    } else if (n == 2) {
+        if (!apart(v[0], v[1], span, tol)) {
+            r.value = 0.5f * (v[0] + v[1]);
+        } else {
+            r.disagree = true;
+            r.value = safeSideHigh ? std::fmax(v[0], v[1]) : std::fmin(v[0], v[1]);
+        }
+    } else {
+        // Median of three (by comparison: exactly one of the readings).
+        const float lo = std::fmin(v[0], std::fmin(v[1], v[2]));
+        const float hi = std::fmax(v[0], std::fmax(v[1], v[2]));
+        const float med = std::fmax(std::fmin(v[0], v[1]), std::fmin(std::fmax(v[0], v[1]), v[2]));
+        r.value = med;
+        r.disagree = apart(lo, med, span, tol) || apart(hi, med, span, tol);
+    }
+    return r;
+}
+
+Reading readVoted(const float* value, const uint8_t* status, uint8_t channel, bool safeSideHigh,
+                  const VoteTolerance& tol) {
+    const uint8_t g = groupOf(channel);
+    if (g != kNoGroup) return readGroup(value, status, g, safeSideHigh, tol);
+    Reading r = readChannel(value, status, channel);
+    r.used = r.valid ? 1 : 0;
     return r;
 }
 

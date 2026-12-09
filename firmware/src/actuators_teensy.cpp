@@ -142,7 +142,8 @@ void actuatorsBegin() {
 
     analogReadResolution(12);
     analogReadAveraging(4);
-    for (uint8_t i = 0; i < LocalIoConfig::kPulseCount; ++i) pinMode(pins::kPulseIn[i], INPUT);
+    static_assert(pins::kPulsePinned == 3, "attach one interrupt per pulse pin below");
+    for (uint8_t i = 0; i < pins::kPulsePinned; ++i) pinMode(pins::kPulseIn[i], INPUT);
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[0]), onPulse<0>, RISING);
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[1]), onPulse<1>, RISING);
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[2]), onPulse<2>, RISING);
@@ -151,7 +152,9 @@ void actuatorsBegin() {
 void actuatorsConfigure(const Limits& limits) {
     if (g_act) return;  // once: the limits are locked after boot
     static Actuators act(g_can1, g_can2, g_servos, g_io, actuatorConfigFrom(limits));
-    static LocalInputs local(localIoConfigFrom(limits));
+    LocalIoConfig cfg = localIoConfigFrom(limits);
+    cfg.pulseWired = static_cast<uint8_t>((1u << pins::kPulsePinned) - 1u);  // HS3..HS5: stage 2
+    static LocalInputs local(cfg);
     g_local = &local;
     g_act = &act;
 }

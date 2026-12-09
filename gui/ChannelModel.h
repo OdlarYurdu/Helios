@@ -1,5 +1,6 @@
-// Table of all channels: tag, name, value, status, range, nominal band,
-// where it lands.
+// Table of all channels: tag, name, value, status, the redundant group's
+// voted value, range (gauge / absolute in the tooltip), nominal band, where
+// it lands (chip and signal).
 #pragma once
 
 #include <QAbstractTableModel>
@@ -10,7 +11,7 @@
 class ChannelModel : public QAbstractTableModel {
     Q_OBJECT
 public:
-    enum Column { Tag, Name, Value, Status, Range, Nominal, Daq, Bus, ColumnCount };
+    enum Column { Tag, Name, Value, Status, Group, Range, Nominal, Daq, Bus, ColumnCount };
 
     // Nominal check of one channel (MainWindow keeps it up to date).
     enum Nom : uint8_t { NomNone = 0, NomInside, NomSettling, NomLow, NomHigh };

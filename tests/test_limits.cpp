@@ -71,8 +71,8 @@ bool sameRedlines(const Limits& a, const Limits& b) {
     for (uint8_t i = 0; i < a.redlineCount; ++i) {
         const Redline& x = a.redlines[i];
         const Redline& y = b.redlines[i];
-        if (x.channel != y.channel || x.pair != y.pair || x.low != y.low || x.high != y.high ||
-            x.states != y.states || x.persistMs != y.persistMs)
+        if (x.channel != y.channel || x.low != y.low || x.high != y.high || x.states != y.states ||
+            x.persistMs != y.persistMs || x.persistStartMs != y.persistStartMs)
             return false;
     }
     return true;
@@ -96,10 +96,16 @@ struct Stand {
     uint32_t ms = 0;
     uint32_t mainstageMs = 0;
 
-    explicit Stand(const Limits& l) : seq(l) {}
+    explicit Stand(const Limits& l) : seq(l) { plant.setReferences(l); }
+    // What the PCU sees: the transmitters, then Sequencer::condition()
+    // (gauge/absolute, FT-14 calculated), as PcuRuntime::tick does.
+    void read() {
+        plant.read(snap);
+        seq.condition(snap, ms);
+    }
     void step() {
         ++ms;
-        plant.read(snap);
+        read();
         seq.step(ms, snap, true);
         const float pumps[2] = {seq.pumpCommandKrpm(0), seq.pumpCommandKrpm(1)};
         const float tvc[2] = {seq.tvcCommandDeg(0), seq.tvcCommandDeg(1)};
@@ -120,7 +126,7 @@ struct Stand {
         return seq.state() == s;
     }
     AckResult cmd(Cmd c, uint32_t arg = 0) {
-        plant.read(snap);
+        read();
         return seq.command(Command{c, arg}, ms, snap);
     }
     bool toReady() {
@@ -157,7 +163,8 @@ TEST(every_setting_round_trips_through_the_file) {
         "net.pcu_ip = 192.168.7.21\n"
         "pump.pole_pairs = 7\n"
         "vesc.fuel_can_id = 33\n"
-        "flow.ft21_pulses_per_litre = 1250\n"
+        "flow.ft21_1_pulses_per_litre = 1250\n"
+        "range.PT-15.reference = absolute\n"
         "tvc.us_per_deg2 = -11.5\n"
         "range.PT-13 = 0 .. 100\n"
         "range.TT-24 = -10 .. 300\n"
@@ -170,7 +177,8 @@ TEST(every_setting_round_trips_through_the_file) {
     CHECK(r.ok());
     if (!r.ok()) std::printf("    line %u: %s (%s)\n", r.line, limitsErrorText(r.error), r.key);
     CHECK(l.cfg.pcuIp == ((192u << 24) | (168u << 16) | (7u << 8) | 21u));
-    CHECK(l.cfg.pumpPolePairs == 7 && l.cfg.vescCanId[1] == 33 && l.cfg.ft21PulsesPerLitre == 1250.0f);
+    CHECK(l.cfg.pumpPolePairs == 7 && l.cfg.vescCanId[1] == 33 && l.cfg.ft21PulsesPerLitre[0] == 1250.0f);
+    CHECK(l.chan[ch::PT15].reference == PressureRef::Absolute && l.chan[ch::PT13].reference == PressureRef::Gauge);
     CHECK(l.cfg.tvcUsPerDeg[1] == -11.5f);
     CHECK(l.chan[ch::PT13].min == 0.0f && l.chan[ch::PT13].max == 100.0f);
     CHECK(l.chan[ch::TT24].nomLow == 40.0f && l.chan[ch::TT24].nomHigh == 90.0f);
@@ -179,7 +187,7 @@ TEST(every_setting_round_trips_through_the_file) {
     bool lt06 = false, it36 = false;
     for (uint8_t i = 0; i < l.redlineCount; ++i) {
         if (l.redlines[i].channel == ch::LT06) lt06 = l.redlines[i].states == stateBit(State::Mainstage);
-        if (l.redlines[i].channel == ch::IT36_1) it36 = l.redlines[i].states == 0x0FFF;
+        if (l.redlines[i].channel == ch::IT36_1A) it36 = l.redlines[i].states == 0x0FFF;
     }
     CHECK(lt06 && it36);
 
@@ -191,6 +199,7 @@ TEST(every_setting_round_trips_through_the_file) {
     CHECK(text.find("nominal.TT-24.states = START MAINSTAGE\n") != std::string::npos);
     CHECK(text.find("redline.IT-36-1.high.states = ALL\n") != std::string::npos);
     CHECK(text.find("nominal.PT-01 = none\n") != std::string::npos);
+    CHECK(text.find("range.PT-15.reference = absolute\n") != std::string::npos);
     Limits back;
     CHECK(parse(text, back).ok());
     CHECK(std::memcmp(&back.cfg, &l.cfg, sizeof l.cfg) == 0);
@@ -205,6 +214,33 @@ TEST(every_setting_round_trips_through_the_file) {
     CHECK(sameChannels(held, l));
     CHECK(sameRedlines(held, l));
     CHECK(std::memcmp(&held.cfg, &l.cfg, sizeof l.cfg) == 0);
+}
+
+// The console's amber "close to a limit": not while the value sits in its
+// nominal band (Pc at 20 bar(a) is 1.8 bar above its floor, inside 5 % of
+// the 0 .. 40 range, and used to show amber all burn).
+TEST(near_limit_not_inside_the_nominal_band) {
+    const Limits l = builtInLimits();
+    const State m = State::Mainstage;
+    for (uint8_t pc : {static_cast<uint8_t>(ch::PT28), static_cast<uint8_t>(ch::PT29_1), static_cast<uint8_t>(ch::PT29_2)}) {
+        CHECK(limitLevel(l, m, pc, 20.0f) == LimitLevel::Clear);
+        CHECK(limitLevel(l, m, pc, 19.0f) == LimitLevel::Clear);   // band edge
+        CHECK(limitLevel(l, m, pc, 18.9f) == LimitLevel::Near);    // out of band, 0.7 bar from the floor
+        CHECK(limitLevel(l, m, pc, 18.1f) == LimitLevel::Over);
+        CHECK(limitLevel(l, m, pc, 26.5f) == LimitLevel::Over);
+    }
+    // ST-12: overspeed 30 krpm, near band 2 krpm (5 % of 0 .. 40), both units.
+    for (uint8_t st : {static_cast<uint8_t>(ch::ST12_1), static_cast<uint8_t>(ch::ST12_2)}) {
+        CHECK(limitLevel(l, m, st, 27.0f) == LimitLevel::Clear);  // in band 24.7 .. 27.3
+        CHECK(limitLevel(l, m, st, 28.5f) == LimitLevel::Near);
+    }
+    // Outside the band's states the plain 5 % rule applies: Pc floor is
+    // MAINSTAGE only, so nothing in START.
+    CHECK(limitLevel(l, State::Start, ch::PT28, 10.0f) == LimitLevel::Clear);
+    // A channel with no band keeps the 5 % rule.
+    Limits nb = l;
+    nb.chan[ch::PT28].nomStates = 0;
+    CHECK(limitLevel(nb, m, ch::PT28, 20.0f) == LimitLevel::Near);
 }
 
 TEST(state_lists_and_addresses) {
@@ -274,7 +310,7 @@ TEST(nominal_bands_fit_and_a_good_burn_stays_inside) {
 // good idea on the stand).
 TEST(redline_states_from_the_file_take_effect) {
     Limits l;
-    CHECK(parseWith("redline.PT-04-1.high.states = MAINSTAGE\n", l).ok());
+    CHECK(parseWith("redline.PT-04.high.states = MAINSTAGE\n", l).ok());
     Stand s(l);
     s.plant.setFault(SimFault::LoxTankOverpressure, true);
     s.run(10);
@@ -282,7 +318,7 @@ TEST(redline_states_from_the_file_take_effect) {
     s.run(1000);
     CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
     s.run(20000);
-    CHECK(s.seq.abortReason() != AbortReason::Redline || s.seq.abortChannel() != ch::PT04_1);
+    CHECK(s.seq.abortReason() != AbortReason::Redline || s.seq.abortChannel() != ch::PT04);
     // Built-in states: it aborts.
     Stand b(builtInLimits());
     b.plant.setFault(SimFault::LoxTankOverpressure, true);
@@ -291,7 +327,7 @@ TEST(redline_states_from_the_file_take_effect) {
     b.run(1000);
     CHECK(b.cmd(Cmd::Pressurize) == AckResult::Ok);
     CHECK(b.runUntil(State::Safing, 60000));
-    CHECK(b.seq.abortReason() == AbortReason::Redline && b.seq.abortChannel() == ch::PT04_1);
+    CHECK(b.seq.abortReason() == AbortReason::Redline && b.seq.abortChannel() == ch::PT04);
 }
 
 TEST(committed_example_file_matches_built_in) {
@@ -444,7 +480,16 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\nversion = 3\nredline.PT-28.low.ms = 0\n", LimitsError::OutOfRange, 3},
         {"format = 1\nversion = 3\nredline.PT-28.middle = 5\n", LimitsError::UnknownKey, 3},
         {"format = 1\nversion = 3\nredline.PT-01.high = 5\n", LimitsError::UnknownKey, 3},  // no redline on PT-01
-        {"format = 1\nversion = 3\nredline.PT-29.low = 18\n", LimitsError::UnknownKey, 3},  // pair partner: use PT-28
+        {"format = 1\nversion = 3\nredline.PT-29.low = 18\n", LimitsError::UnknownKey, 3},  // no such tag in Rev B
+        {"format = 1\nversion = 3\nredline.PT-29-1.low = 18\n", LimitsError::UnknownKey, 3},  // group member: use PT-28
+        {"format = 1\nversion = 3\nredline.PT-07-2.high = 5\n", LimitsError::UnknownKey, 3},  // group member: use PT-07
+        {"format = 1\nversion = 3\nredline.IT-36-1.high.start_ms = 6000\n", LimitsError::OutOfRange, 3},
+        {"format = 1\nversion = 3\nredline.IT-36-1.high.start_ms = 300\nredline.IT-36-1A.high.start_ms = 300\n",
+         LimitsError::Duplicate, 4},  // the first member's tag is the same limit
+        {"format = 1\nversion = 3\nrange.PT-28.reference = relative\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\nrange.TT-24.reference = gauge\n", LimitsError::UnknownKey, 3},  // not a pressure
+        {"format = 1\nversion = 3\nambient.bar_a = 1.5\n", LimitsError::OutOfRange, 3},
+        {"format = 1\nversion = 3\nvote.tolerance_pct = 0\n", LimitsError::OutOfRange, 3},
         {"format = 1\nversion = 3\npump.lox_krpm = 26\npump.lox_krpm = 26\n", LimitsError::Duplicate, 4},
         {"format = 1\nversion = 3\nversion = 4\n", LimitsError::Duplicate, 3},
         {"format = 1\nversion = 3\npump.lox_krpm 26\n", LimitsError::BadLine, 3},
@@ -469,7 +514,7 @@ TEST(each_error_is_reported_with_its_line) {
         // The range moves under a limit: the limit's own line, or the cross-check.
         {"format = 1\nversion = 3\nredline.PT-28.low = 18.2\nrange.PT-28 = 0 .. 15\n", LimitsError::OutOfRange, 3},
         {"format = 1\nversion = 3\nrange.PT-28 = 0 .. 15\n", LimitsError::CrossCheck, 0},
-        {"format = 1\nversion = 3\nrange.PT-29 = 0 .. 15\n", LimitsError::CrossCheck, 0},  // pair partner too
+        {"format = 1\nversion = 3\nrange.PT-29-2 = 0 .. 15\n", LimitsError::CrossCheck, 0},  // group member too
         {"format = 1\nversion = 3\nnominal.TT-24 = 40 .. 90\n", LimitsError::CrossCheck, 0},  // no states
         {"format = 1\nversion = 3\nnominal.TT-24.states = MAINSTAGE\n", LimitsError::CrossCheck, 0},  // no band
         {"format = 1\nversion = 3\nnominal.PT-28 = 22 .. 18\n", LimitsError::OutOfRange, 3},
@@ -578,7 +623,7 @@ TEST(file_redline_takes_effect) {
     const LimitsResult r = parseWith(
         "tank.band_low_bar = 2.0\n"
         "tank.band_high_bar = 2.5\n"
-        "redline.PT-04-1.high = 3.0\n",
+        "redline.PT-04.high = 3.0\n",
         l);
     CHECK(r.ok());
     if (!r.ok()) std::printf("    %s (%s)\n", limitsErrorText(r.error), r.key);
@@ -588,7 +633,7 @@ TEST(file_redline_takes_effect) {
     s.run(1000);
     CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
     CHECK(s.runUntil(State::Safing, 60000));
-    CHECK(s.seq.abortReason() == AbortReason::Redline && s.seq.abortChannel() == ch::PT04_1);
+    CHECK(s.seq.abortReason() == AbortReason::Redline && s.seq.abortChannel() == ch::PT04);
 }
 
 TEST(zero_pump_ramp_down_never_commands_nan) {
@@ -696,8 +741,9 @@ TEST(tt37_bypass_lets_a_full_test_run) {
     Telemetry t;
     s.seq.fillTelemetry(t);
     CHECK(t.flags & flag::LimitBypass);
-    CHECK(s.seq.bypassedChannels() == ((uint64_t{1} << ch::TT37_1) | (uint64_t{1} << ch::TT37_2) |
-                                       (uint64_t{1} << ch::TT37_3) | (uint64_t{1} << ch::TT37_4)));
+    for (uint8_t c = 0; c < kChannelCount; ++c)
+        CHECK(s.seq.channelBypassed(c) == (c >= ch::TT37_1 && c <= ch::TT37_4));
+    CHECK(s.seq.anyBypassed());
     CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
     CHECK(s.toReady());
     // The not-fitted sensors do not hold FIRE back: their limit is off.
@@ -755,19 +801,76 @@ TEST(bypass_is_reported_at_boot_and_at_every_arm) {
     CHECK(atArm == 1);
 }
 
+// ------------------------------------------------- gauge / absolute ----
+
+// range.TAG.reference: what the transmitter measures. The PCU adds the
+// ambient (ambient.bar_a) to a gauge sensor on a bar(a) channel and takes it
+// off an absolute sensor on a bar(g) channel; a failed sensor is left alone.
+TEST(pressure_reference_converts_to_the_channel_unit) {
+    Limits l;
+    CHECK(parseWith("ambient.bar_a = 0.95\n"
+                    "range.PT-04.reference = absolute\n"
+                    "range.PT-29-2.reference = absolute\n",
+                    l).ok());
+    CHECK(l.chan[ch::PT28].reference == PressureRef::Gauge);  // the default
+    Sequencer seq(l);
+    Snapshot sn;
+    for (auto& st : sn.status) st = 0;
+    sn.value[ch::PT28] = 19.0f;     // gauge sensor, bar(a) channel
+    sn.value[ch::PT29_2] = 19.95f;  // absolute sensor, bar(a) channel
+    sn.value[ch::PT04] = 4.75f;     // absolute sensor, bar(g) channel
+    sn.value[ch::PT07_1] = 3.8f;    // gauge sensor, bar(g) channel
+    sn.value[ch::PT11] = 7.0f;
+    sn.status[ch::PT11] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+    seq.condition(sn, 1);
+    CHECK(std::fabs(sn.value[ch::PT28] - 19.95f) < 1e-4f);
+    CHECK(sn.value[ch::PT29_2] == 19.95f);
+    CHECK(std::fabs(sn.value[ch::PT04] - 3.8f) < 1e-4f);
+    CHECK(sn.value[ch::PT07_1] == 3.8f);
+    CHECK(sn.value[ch::PT11] == 7.0f);  // not touched: failed
+    // Written back by writeLimits, so the console and the log see it.
+    static char buf[kMaxLimitsFileBytes];
+    const std::string text(buf, writeLimits(l, 1, buf, sizeof buf));
+    CHECK(text.find("range.PT-04.reference = absolute\n") != std::string::npos);
+    CHECK(text.find("range.PT-28.reference = gauge\n") != std::string::npos);
+    CHECK(text.find("ambient.bar_a = 0.95\n") != std::string::npos);
+}
+
+// The sim reads what the configured transmitters would: a full run with
+// every pressure sensor set "absolute" behaves like the gauge default.
+TEST(absolute_transmitters_run_like_gauge_ones) {
+    std::string extra;
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        const Unit u = kChannels[c].unit;
+        if (u == Unit::Bar || u == Unit::BarA) extra += std::string("range.") + kChannels[c].tag + ".reference = absolute\n";
+    }
+    Limits l;
+    CHECK(parseWith(extra, l).ok());
+    Stand s(l);
+    CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(1000);
+    CHECK(std::fabs(s.snap.value[ch::PT28] - 20.0f) < 1.0f);
+    CHECK(std::fabs(s.snap.value[ch::PT04] - 3.8f) < 0.3f);
+    CHECK(s.runUntil(State::Safing, 20000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+}
+
 // ----------------------------------------------- burn time vs propellant ----
 
 TEST(burn_estimate_matches_the_simulated_burn) {
     const Limits l = builtInLimits();
     Stand s(l);
-    s.plant.read(s.snap);
+    s.read();
     // In SAFE, with full tanks, a 10 s burn does not fit 6.6 L, 5 s does.
     const BurnFit safe = burnTimeAvailable(l, State::Safe, s.snap.value, s.snap.status);
     CHECK(safe.known && safe.tank == 0);
     CHECK(burnTooLong(safe, 10.0f) && !burnTooLong(safe, 5.0f));
     CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
     CHECK(s.toReady());
-    s.plant.read(s.snap);
+    s.read();
     const BurnFit ready = burnTimeAvailable(l, State::Ready, s.snap.value, s.snap.status);
     CHECK(ready.known && ready.tank == 0);
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
@@ -787,7 +890,7 @@ TEST(bigger_tanks_in_the_file_clear_the_warning) {
     CHECK(parseWith("tank.lox_litres = 10\ntank.fuel_litres = 10\n", l).ok());
     Stand s(l);
     s.plant.setTankLitres(10.0f);
-    s.plant.read(s.snap);
+    s.read();
     const BurnFit f = burnTimeAvailable(l, State::Safe, s.snap.value, s.snap.status);
     CHECK(f.known && !burnTooLong(f, 10.0f));
     CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);

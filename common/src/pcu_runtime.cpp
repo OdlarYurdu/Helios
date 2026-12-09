@@ -140,6 +140,7 @@ void PcuRuntime::sendLimits(uint32_t nowMs, uint32_t nowUs) {
 
 void PcuRuntime::tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s) {
     snap_ = s;
+    seq_.condition(snap_, nowMs);  // gauge -> absolute, calculated FT-14
     seq_.step(nowMs, snap_, heartbeatOk(nowMs));
     if (seq_.state() != State::Safe) {
         everNotSafe_ = true;

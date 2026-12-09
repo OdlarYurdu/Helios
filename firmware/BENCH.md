@@ -22,8 +22,8 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 | Command | What it does |
 |---|---|
 | `status` | Each ADS131M08 (answers? frames, bad frames), MAX31865 1–6, MAX31856 1–6, SD card, limits file (would the PCU allow ARM?), Ethernet cable, VESC 1/2, watchdog kicks |
-| `read` / `read PT-28` | All 53 channels, or one: value, unit, health |
-| `watch PT-04-1` | One channel 5 times a second. Any typed line stops it. |
+| `read` / `read PT-28` | All 78 channels, or one: value, unit, health |
+| `watch PT-04` | One channel 5 times a second. Any typed line stops it. |
 | `inputs` | The 10 discrete inputs: valve position switches, K1/K2 aux, E-stop chain, ARM key, VALVES and IGNITER switches |
 | `can` | VESC 1 and 2: speed, currents, voltage, temperatures, fault |
 | `out V10 on` / `out V10 off` | One output. Allowed: V10 V15 V8 V13 V11 V1 V4 V6 KP1 KP2 HL1 HA1 OUT15 |
@@ -57,7 +57,7 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 4. 24 V on, E-stop closed, VALVES switch on: `out` each valve, listen for it,
    check ZSO/ZSC on the mains with `inputs`.
 5. VESCs on a bench supply: `can` shows both online; `pump 1 1.5` without the
-   impeller (or with liquid), watch `ST-12`.
+   impeller (or with liquid), watch `ST-12-1`.
 6. TVC: `servo 1 3`, `watch ZT-40-1`.
 
 The pin map in `src/pins.h` is still a placeholder and differs from ELEC-002:
