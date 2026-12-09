@@ -23,6 +23,8 @@ public:
     // A file given with --limits. Returns false (and why) if it has an error.
     bool loadFile(const QString& path, QString* error);
     QString filePath() const { return path_; }
+    // The values of that file, or nullptr if none was loaded.
+    const helios::Limits* fileLimits() const { return haveFile_ ? &file_ : nullptr; }
 
     // The values the PCU sent (Link::limitsReceived).
     void setFromPcu(const helios::Limits& l);

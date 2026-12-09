@@ -196,6 +196,15 @@ TEST(every_setting_round_trips_through_the_file) {
     CHECK(std::memcmp(&back.cfg, &l.cfg, sizeof l.cfg) == 0);
     CHECK(sameRedlines(back, l));
     CHECK(sameChannels(back, l));
+
+    // The PCU sends and logs what its sequencer holds: all of it, ranges and
+    // nominal bands included (they were lost here once: the console showed
+    // 0 … 0 for every range).
+    const Sequencer seq(l);
+    const Limits held = seq.limits();
+    CHECK(sameChannels(held, l));
+    CHECK(sameRedlines(held, l));
+    CHECK(std::memcmp(&held.cfg, &l.cfg, sizeof l.cfg) == 0);
 }
 
 TEST(state_lists_and_addresses) {

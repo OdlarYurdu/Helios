@@ -61,7 +61,7 @@ const Limits* LimitView::active(const Telemetry& t) const {
 LimitView::Level LimitView::level(const Limits& l, const Telemetry& t, int c) {
     if (t.status[c] != static_cast<uint8_t>(ChannelStatus::Ok) || !std::isfinite(t.value[c])) return Clear;
     const float v = t.value[c];
-    const float near = kNearFraction * (kChannels[c].max - kChannels[c].min);
+    const float near = kNearFraction * (l.chan[c].max - l.chan[c].min);
     Level worst = Clear;
     for (uint8_t i = 0; i < l.redlineCount; ++i) {
         const Redline& r = l.redlines[i];

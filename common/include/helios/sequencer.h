@@ -101,6 +101,9 @@ private:
     SequencerConfig cfg_;
     Redline redlines_[kMaxRedlines] = {};
     uint8_t redlineCount_ = 0;
+    // Sensor ranges and nominal bands: not used here, kept so that limits()
+    // gives the ground station and the log the whole file.
+    ChannelSetup chan_[kChannelCount] = {};
     uint64_t bypassedCh_ = 0;
     LimitsInfo limitsInfo_;
     State state_ = State::Safe;
