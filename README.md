@@ -1,6 +1,7 @@
 # HELIOS 1 — test stand software
 
 [![build](https://github.com/OdlarYurdu/Helios/actions/workflows/build.yml/badge.svg)](https://github.com/OdlarYurdu/Helios/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/OdlarYurdu/Helios?label=release)](https://github.com/OdlarYurdu/Helios/releases/latest)
 
 Software for the HELIOS 1 engine test stand (LOX / 90 % ethanol, electric pumps at
 **46 krpm**).
@@ -10,8 +11,8 @@ the test sequence and the Teensy 4.1 firmware drivers are written and tested on 
 PC: the console runs against a simulator, and the firmware drivers are tested
 against fake chips. **The firmware has not run on a real Teensy yet.**
 
-Latest release: **v0.4.0** ([Releases](https://github.com/OdlarYurdu/Helios/releases)). What changed in each
-version is in [CHANGELOG.md](CHANGELOG.md).
+The newest version is always on [Releases → latest](https://github.com/OdlarYurdu/Helios/releases/latest)
+(the *release* badge above updates by itself). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 ![Ground station during a 10 s simulated burn at 46 krpm](docs/screenshot-mainstage.png)
 

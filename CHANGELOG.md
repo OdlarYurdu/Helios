@@ -2,7 +2,7 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## 9 Dec — console: clearer errors (next: v0.5.0)
+## v0.5.0 — 9 Dec — console: clearer errors
 
 - **Abort box** under the header: reason, sensor and its value against the limit
   (`PT-28 …: 14.14 bar(a) · limit: below 18.2 bar(a) for 20 ms`), state and T+ time,
@@ -23,7 +23,7 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 - Fits a 1366 × 768 laptop screen (smaller minimum sizes; maximised on small screens).
 - New screenshots.
 
-## 8 Dec (review) — full review: 3 bugs, console, limits ranges (next: v0.4.0)
+## v0.4.0 — 8 Dec (review) — full review: 3 bugs, console, limits ranges
 
 Bugs:
 
