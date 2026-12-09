@@ -2,6 +2,58 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## v0.8.0 — 9 Dec — sensor list Rev B, stage 1
+
+Protocol **v6** and SD log format **4**: flash the PCU and install the console
+from the same release. Copy the new `config/helios1-limits.txt` to the SD card:
+the channel tags changed, so an old file is refused (*unknown key*). The log
+decoder reads only format 4 (use v0.7.x for older logs).
+
+Sensor list Rev B (1 Dec 2026) replaces ELEC-002 Rev A §5.2 for the channels.
+Not changed: valve and output map, sequence timing, pump set points (26 krpm),
+Pc limit values, TVC, the pressure ranges, the PLACEHOLDER marks.
+
+- **78 channels** (was 53), with **redundant groups**: two units
+  (PT-03, PT-07, TT-10, ST-12, VT-12, PT-18, ST-19, VT-19, PT-20, FT-21,
+  TT-26, TT-31, IT-35, IT-36-1/2, ET-36-1/2, TT-38, TT-39: 19 groups) or
+  three (chamber pressure PT-28, PT-29-1, PT-29-2). New channels include the
+  PT-28D dynamic Pc, the LP-06 point levels, thrust WT-34, the VESC
+  temperatures as separate monitor channels. FT-14 is calculated (no meter).
+- **Vote.** Three units: the median. Two: the average, or the safe side when
+  they disagree (`vote.*`). Disagreeing for 200 ms: *PairDisagree* warning
+  with the spread, a bit per group in the telemetry, amber *Group* column and
+  `≠` on the diagram. Abort limits use the group tag (`redline.PT-28.low`);
+  the first unit's tag is accepted too.
+- **IT-36 battery current: 300 A, and 300 ms in START** (new key
+  `redline.TAG.high.start_ms`): the pumps draw over 250 A while they spin up,
+  so the old 150 A / 50 ms limit aborted every start. PLACEHOLDER, owner EL.
+- **Gauge or absolute** per pressure transmitter (`range.TAG.reference`,
+  built-in `gauge`) and `ambient.bar_a = 1.013`: the PCU converts to the
+  channel's unit (bar or bar(a)). New simulator fault *PT-04 gauge set as
+  absolute* shows a 1 atm error.
+- **FT-14 calculated** from the injector drop (`ft14.cda_mm2` = 16 mm²,
+  `density.*`) and cross-checked with the LT-06 fall in MAINSTAGE:
+  *FlowMismatch* warning, never an abort.
+- **Signal conditioning in the firmware**, all from the settings file:
+  4-20 mA on 56 Ω (was 47 Ω), ratiometric 0.5-4.5 V (divider 0.25), Hall
+  current sensors (LEM HASS 400-S for IT-36, ACS724 for IT-35), battery
+  divider, NTC (TT-37/38/39), LP-06 point levels, FT-21-1/-2 K factors. The
+  file is refused when a sensor would not fit the ADC's ±1.2 V.
+- **Firmware stage 1**: 5 ADS131M08 (S1..S5; S3 at 8 kSPS for Pc), 7 RTD,
+  8 TC, 6 pulse inputs. Only S1..S4, R.0..R.5, T.0..T.5 and HS0..HS2 have
+  pins: the rest read *not fitted* on the real PCU. **v0.8 firmware is for
+  the simulator and the bench, not for a hot fire** (README open item 12).
+- Simulator: outputs per sensor reference, new faults *PT-20-2 drifts high*
+  and *PT-04 gauge set as absolute*; *Broken wire PT-04-A* is now
+  *PT-04 fails (wire broken)*.
+- Limits file may be 64 kB (example ~31 kB), 128 keys. Protocol packets up
+  to 1024 bytes.
+- PT-28/29 no longer turn amber inside their nominal band (19–21 bar(a)).
+- 167 tests (was 149).
+
+Stage 2 (v0.9): AD7606 and ADS1220 drivers, the CS decoder and the final pin
+map, so every Rev B channel is read on the real PCU.
+
 ## v0.7.0 — 9 Dec — one settings file for everything, pumps at 26 krpm
 
 Protocol **v5** and SD log format **3**: flash the PCU and install the console

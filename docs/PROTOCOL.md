@@ -21,7 +21,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **5**) |
+| 2 | 1 | Protocol version (now **6**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -39,7 +39,7 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | 1 | Telemetry | PCU → ground | 50 Hz | see below |
 | 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 |
 | 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 |
-| 4 | Limits | PCU → ground | one page every 100 ms | the settings in use, see below (version 4; pages with a kind byte and the channel pages since version 5) |
+| 4 | Limits | PCU → ground | one page every 100 ms | the settings in use, see below (version 4; pages with a kind byte and the channel pages since version 5; START hold time and pressure reference since version 6) |
 | 16 | Command | ground → PCU | on operator action | command u8, argument u32 |
 | 17 | Heartbeat | ground → PCU | 20 Hz | empty |
 
@@ -54,7 +54,7 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | t | i32 | ms from T0, negative during the count |
 | outputs | u16 | bit per output OUT0–OUT15 (commanded) |
 | inputs | u16 | bit per input IN0–IN9 |
-| flags | u16 | bit 0 SIM, 1 link alive, 2 config locked, 3 pair warning, 4 countdown, 5 SD OK, 6 limits OK (version 3), 7 a limit is bypassed (version 4) |
+| flags | u16 | bit 0 SIM, 1 link alive, 2 config locked, 3 pair warning (a redundant group disagrees), 4 countdown, 5 SD OK, 6 limits OK (version 3), 7 a limit is bypassed (version 4) |
 | checks | u16 | go/no-go bits |
 | pump commands | 2 × f32 | krpm |
 | TVC commands | 2 × f32 | degrees, 0 in SAFE (added in protocol version 2) |
@@ -65,9 +65,11 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | limits CRC | u32 | CRC-32 of the whole limits file: which file the PCU uses |
 | actuator health | u16 | `act::` bits (version 4): 0 VESC 1 offline, 1 VESC 2 offline, 2 VESC 1 fault, 3 VESC 2 fault, 4/5 TVC servo 1/2 off its command, 6/7 TVC servo 1/2 no feedback, 8 LOX main and 9 fuel main position switches disagree with the command, 10 CAN frame dropped |
 | VESC fault codes | 2 × u8 | VESC `mc_fault_code` of VESC 1 and 2, 0 = none (e.g. 5 = FET over temperature) |
-| channel count | u8 | must equal the receiver's table (53) or the packet is rejected |
-| values | 53 × f32 | engineering units, see `channels.cpp` |
-| status | 53 × u8 | OK, broken wire, short, no data, not fitted |
+| group warnings | u32 | bit per redundant group (`grp::`) whose units disagree for `vote.warn_ms` (version 6) |
+| FT-14 from level | f32 | L/s, the LOX flow from the LT-06 fall, the cross-check of the calculated FT-14 (version 6) |
+| channel count | u8 | must equal the receiver's table (78) or the packet is rejected |
+| values | 78 × f32 | engineering units, see `channels.cpp`; FT-14 is calculated by the PCU |
+| status | 78 × u8 | OK, broken wire, short, no data, not fitted |
 
 Actuator health is a **report**: the PCU never aborts on it (a new abort
 limit needs team sign-off). The console shows it in the header (amber) and
@@ -82,23 +84,23 @@ the ground station's CSV is the backup copy.
 The PCU sends the settings it uses (the whole limits file, see
 [LIMITS.md](LIMITS.md)) so the console can draw them without a copy of the
 file. The set is split in pages that each fit a packet; one page goes out
-every 100 ms, so the console has all of them within a second (6 pages today:
-1 keys + 2 redlines + 3 channels).
+every 100 ms, so the console has all of them within a second (7 pages today:
+1 keys + 2 redlines + 4 channels). Packets are at most 1024 bytes (version 6).
 
 | Field | Type | Notes |
 |---|---|---|
 | source, error | u8, u8 | as in the telemetry |
 | version | u16 | |
 | CRC | u32 | the console only puts together pages with the same source, error, version and CRC |
-| page, page count | u8, u8 | page count = 1 + ⌈redlines / 16⌉ + ⌈53 / 20⌉ |
+| page, page count | u8, u8 | page count = 1 + ⌈redlines / 16⌉ + ⌈78 / 20⌉ |
 | kind | u8 | 0 keys, 1 redlines, 2 channels (version 5) |
-| *keys:* key count | u8 | at most 96; the console drops the set if it is not its own key count (other key table) |
+| *keys:* key count | u8 | at most 128; the console drops the set if it is not its own key count (other key table) |
 | *keys:* keys | count × u32 | every non-redline key of the file in file order, raw float / u32 / i32 bits (`net.pcu_ip`: a.b.c.d as a<<24 \| b<<16 \| c<<8 \| d) |
 | *keys:* redline count | u8 | |
 | *redlines:* first, count | u8, u8 | up to 16 redlines per page |
-| *redlines:* redlines | count × 15 bytes | channel u8, pair u8 (255 = none), low f32, high f32, states u16, persist ms u16, flags u8 (bit 0 placeholder, bit 1 bypassed) |
+| *redlines:* redlines | count × 16 bytes | channel u8 (the group's first unit: the limit uses the voted group value), low f32, high f32, states u16, persist ms u16, START persist ms u16 (0 = the same; version 6), flags u8 (bit 0 placeholder, bit 1 bypassed) |
 | *channels:* first, count | u8, u8 | up to 20 channels per page, in channel order |
-| *channels:* channels | count × 18 bytes | range min f32, range max f32, nominal low f32, nominal high f32, nominal states u16 (bit per state, 0 = no band) |
+| *channels:* channels | count × 19 bytes | range min f32, range max f32, nominal low f32, nominal high f32, nominal states u16 (bit per state, 0 = no band), pressure reference u8 (0 absolute, 1 gauge; non-pressure channels send 1 and ignore it; version 6) |
 
 The SD log stores the same pages (record type 9).
 

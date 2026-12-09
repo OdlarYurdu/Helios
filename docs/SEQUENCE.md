@@ -49,39 +49,71 @@ The numbers below are the built-in values. The PCU takes the limit values, the
 pump speeds from `helios1-limits.txt` on its SD card, read once at power-on
 ([LIMITS.md](LIMITS.md)). The file cannot add or remove a limit.
 
-| Sensor | Stops the test when | Active in | Persist | Status |
+A **group** is two or three units on one point (sensor list Rev B); the
+limit uses their voted value (next section). The limit key is the group tag.
+
+| Sensor (group: units) | Stops the test when | Active in | Persist | Status |
 |---|---|---|---|---|
-| PT-04-1 / PT-04-2 | above 5.0 bar | PRESSURIZE … SHUTDOWN | 50 ms | PLACEHOLDER — S3 (MEOP) |
-| PT-07-1 / PT-07-2 | above 5.0 bar | PRESSURIZE … SHUTDOWN | 50 ms | PLACEHOLDER — S3 (MEOP) |
+| PT-04 | above 5.0 bar | PRESSURIZE … SHUTDOWN | 50 ms | PLACEHOLDER — S3 (MEOP) |
+| PT-07: PT-07-1, PT-07-2 | above 5.0 bar | PRESSURIZE … SHUTDOWN | 50 ms | PLACEHOLDER — S3 (MEOP) |
 | PT-11 | below 2.5 bar(a) | MAINSTAGE | 50 ms | PLACEHOLDER — P4 (NPSH) |
-| PT-18 | below 2.5 bar(a) | MAINSTAGE | 50 ms | PLACEHOLDER — P3 (NPSH) |
-| TT-10 | above −165 °C | MAINSTAGE | 100 ms | PLACEHOLDER — P4 |
+| PT-18: PT-18-1, PT-18-2 | below 2.5 bar(a) | MAINSTAGE | 50 ms | PLACEHOLDER — P3 (NPSH) |
+| TT-10: TT-10-1, TT-10-2 | above −165 °C | MAINSTAGE | 100 ms | PLACEHOLDER — P4 |
 | LT-06, LT-09 | below 5 % | START, MAINSTAGE | 100 ms | PLACEHOLDER — S3 (new, not in ELEC-002) |
-| ST-12, ST-19 | above 30 krpm | always | 10 ms | PLACEHOLDER — P3/P4 (26 krpm × 1.15) |
-| ST-12, ST-19 | below 22 krpm | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 (26 krpm × 0.85) |
-| VT-12, VT-19 | above 40 g rms | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 |
-| PT-28 / PT-29 | below 18.2 bar(a) | MAINSTAGE | 20 ms | set — P1/P2 floor |
-| PT-28 / PT-29 | above 26 bar(a) | MAINSTAGE | 10 ms | PLACEHOLDER — P1/P2 |
-| TT-26 | above 200 °C | MAINSTAGE | 50 ms | PLACEHOLDER — P1 |
-| TT-31 | above 700 °C | MAINSTAGE | 50 ms | PLACEHOLDER — P1 |
+| ST-12, ST-19: -1, -2 each | above 30 krpm | always | 10 ms | PLACEHOLDER — P3/P4 (26 krpm × 1.15) |
+| ST-12, ST-19: -1, -2 each | below 22 krpm | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 (26 krpm × 0.85) |
+| VT-12, VT-19: -1, -2 each | above 40 g rms | MAINSTAGE | 100 ms | PLACEHOLDER — P3/P4 |
+| PT-28: PT-28, PT-29-1, PT-29-2 (median) | below 18.2 bar(a) | MAINSTAGE | 20 ms | set — P1/P2 floor |
+| PT-28: PT-28, PT-29-1, PT-29-2 (median) | above 26 bar(a) | MAINSTAGE | 10 ms | PLACEHOLDER — P1/P2 |
+| TT-26: TT-26-1, TT-26-2 | above 200 °C | MAINSTAGE | 50 ms | PLACEHOLDER — P1 |
+| TT-31: TT-31-1, TT-31-2 | above 700 °C | MAINSTAGE | 50 ms | PLACEHOLDER — P1 |
 | VT-33 | above 150 g rms | MAINSTAGE | 20 ms | PLACEHOLDER — P2 |
-| ET-36-1, ET-36-2 | below 39.6 V | START, MAINSTAGE | 50 ms | set — EL |
-| IT-36-1, IT-36-2 | above 150 A | not SAFE | 50 ms | set — EL |
+| ET-36-1, ET-36-2: A, B each | below 39.6 V | START, MAINSTAGE | 50 ms | set — EL |
+| IT-36-1, IT-36-2: A, B each | above 300 A | not SAFE | 50 ms, **300 ms in START** | PLACEHOLDER — EL (was 150 A) |
 | TT-37-1 … 4 | above 60 °C (each can be switched off with `redline.TT-37-N.bypass = 1` while no sensor is fitted) | not SAFE | 500 ms | set — EL |
-| TT-38, TT-39 | above 80 °C | not SAFE | 500 ms | set — EL |
+| TT-38, TT-39: -1, -2 each | above 80 °C | not SAFE | 500 ms | set — EL |
 
-If an abort sensor (and its partner, if it has one) has failed while its limit is
-active, the sequencer aborts with "no healthy sensor left".
+If every unit of an abort group has failed while its limit is active, the
+sequencer aborts with "no healthy sensor left".
 
-## Two sensors on one point
+**IT-36 in START.** The pumps spin up in START and draw over 250 A from each
+pack for a few hundred ms (about 195 A at the end of the discharge), so the
+old 150 A / 50 ms limit would abort every start. The limit is 300 A, and in
+START it must hold for 300 ms (`redline.IT-36-1.high.start_ms`) before it
+aborts; a short circuit far above 300 A still trips the pack fuse. PLACEHOLDER
+until EL sets it from the pack and contactor ratings.
 
-For PT-04, PT-07 and PT-28/PT-29 (rule from "Electronics: sensors and communication" §5):
+## Redundant sensors (vote)
 
-- both healthy and within 5 % → use the average;
-- both healthy but more than 5 % apart → warning (after 200 ms) and use the value on
-  the safe side: the higher one for a high limit, the lower one for a low limit;
-- one failed (broken wire, short, no data) → use the other one;
-- both failed → no healthy sensor → abort if that limit is active.
+Rule from "Electronics: sensors and communication" §5, extended to the Rev B
+groups (`kGroups` in `channels.cpp`):
+
+- three healthy units (chamber pressure) → the **median**: one stuck unit
+  changes nothing;
+- two healthy and within tolerance → their average;
+- two healthy but further apart than `vote.tolerance_pct` (5 %) of their mean
+  and `vote.tolerance_span_pct` (1 %) of the range → the value on the safe
+  side: the higher one for a high limit, the lower one for a low limit;
+  after `vote.warn_ms` (200 ms) apart: warning *PairDisagree* (group, spread),
+  cleared after as long in agreement;
+- one healthy (others broken wire, short, no data, not fitted) → that one;
+- none → no healthy sensor → abort if that limit is active.
+
+## Pressure reference (gauge or absolute)
+
+Channels are in bar (gauge: tanks, pump outlets, injectors) or bar(a)
+(PT-11, PT-18, PT-28/29: NPSH and chamber). Each pressure transmitter is
+`gauge` or `absolute` (`range.TAG.reference`, built-in `gauge`); the PCU
+adds or takes off `ambient.bar_a` (1.013) so the sequencer always sees the
+channel's unit. A wrong setting shifts the value by 1 atm (see LIMITS.md).
+
+## FT-14: calculated LOX flow
+
+FT-14 has no meter in Rev B. The PCU calculates it every tick from the
+injector drop (PT-15 + ambient − Pc median, CdA `ft14.cda_mm2`) and in
+MAINSTAGE compares it with the fall of LT-06 over 1 s: more than 20 % apart is
+a *FlowMismatch* warning, never an abort. The simulator gives 0.52 L/s
+(calculated) against 0.51 L/s (from the level).
 
 ## Assumptions to confirm with the team
 
