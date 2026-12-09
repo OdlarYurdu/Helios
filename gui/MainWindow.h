@@ -1,14 +1,19 @@
 #pragma once
 
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QMainWindow>
 #include <QPlainTextEdit>
+#include <QTabWidget>
 #include <QTimer>
 #include <QVector>
+#include <deque>
 
+#include "AbortPanel.h"
 #include "ChannelModel.h"
 #include "History.h"
+#include "LimitView.h"
 #include "Recorder.h"
 #include "helios/protocol.h"
 
@@ -20,22 +25,32 @@ class CommandPanel;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    MainWindow(Link* link, const QString& recordDir, QWidget* parent = nullptr);
+    MainWindow(Link* link, const QString& recordDir, const LimitView& limits, QWidget* parent = nullptr);
 
 private:
+    // Event log severity: what the filter keeps.
+    enum Level { Info = 0, Command = 1, Warning = 2, Error = 3, Abort = 4 };
+
     QWidget* buildHeader();
     QWidget* buildPlots();
     QWidget* buildRedlineTable();
-    static QString limitsText(const helios::Telemetry& t);
+    QWidget* buildLog();
+    QString limitsText(const helios::Telemetry& t) const;
     void onTelemetry(const helios::Telemetry& t, quint32 pcuMs);
     void onEvent(const helios::Event& e, quint32 pcuMs);
     void onAck(const helios::Ack& a);
     void onLink(bool up);
     void sendCommand(helios::Cmd cmd, quint32 arg);
-    void log(const QString& text, const QString& color = QStringLiteral("#d0d6dc"));
+    void log(const QString& text, const QString& color = QStringLiteral("#d0d6dc"), Level level = Info);
+    void appendLogLine(const QString& html);
+    void rebuildLog();
     void refreshHeader();
+    void updateLimitLines(const helios::Limits* l);
+    void newAbort(const helios::Telemetry& t, helios::State before, double now);
+    void clearAbort();
 
     Link* link_;
+    LimitView limitView_;
     History history_;
     ChannelModel channels_;
     Recorder recorder_;
@@ -44,11 +59,31 @@ private:
 
     helios::Telemetry last_;
     bool have_ = false;
+    const helios::Limits* known_ = nullptr;  // limits the PCU uses, if known here
+    bool knownSet_ = false;
+    uint8_t levels_[helios::kChannelCount] = {};  // LimitView::Level per channel
+
+    // Abort shown in the panel, the plots and the schematic.
+    bool abortShown_ = false;
+    bool abortEventSeen_ = false;
+    helios::State abortEventState_ = helios::State::Safe;
 
     SchematicWidget* schematic_ = nullptr;
     CommandPanel* panel_ = nullptr;
+    AbortPanel* abortPanel_ = nullptr;
     QVector<PlotWidget*> plots_;
+    PlotWidget* coldPlot_ = nullptr;
+
+    struct LogLine {
+        QString html;
+        Level level;
+    };
+    std::deque<LogLine> logLines_;
     QPlainTextEdit* log_ = nullptr;
+    QComboBox* logFilter_ = nullptr;
+    QWidget* logPage_ = nullptr;
+    QTabWidget* tabs_ = nullptr;
+    int unread_ = 0;  // warnings and errors logged while another tab was open
 
     QLabel* state_ = nullptr;
     QLabel* clockLabel_ = nullptr;

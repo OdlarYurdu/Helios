@@ -5,8 +5,10 @@
 #include <QDir>
 #include <QMessageBox>
 #include <QPalette>
+#include <QScreen>
 #include <QStyleFactory>
 
+#include "LimitView.h"
 #include "Link.h"
 #include "MainWindow.h"
 
@@ -50,8 +52,22 @@ int main(int argc, char** argv) {
                                  QStringLiteral("port"), QString::number(helios::kGroundPort));
     QCommandLineOption recordDir(QStringLiteral("record-dir"), QStringLiteral("Folder for CSV recordings."),
                                  QStringLiteral("dir"), QDir::home().filePath(QStringLiteral("helios1-recordings")));
-    parser.addOptions({pcu, pcuPort, localPort, recordDir});
+    QCommandLineOption limits(QStringLiteral("limits"),
+                              QStringLiteral("The limits file on the PCU's SD card, to show its values (limit lines, abort "
+                                             "panel). Not needed for the built-in values or config/helios1-limits.txt."),
+                              QStringLiteral("file"));
+    parser.addOptions({pcu, pcuPort, localPort, recordDir, limits});
     parser.process(app);
+
+    LimitView limitView;
+    if (parser.isSet(limits)) {
+        QString why;
+        if (!limitView.loadFile(parser.value(limits), &why)) {
+            QMessageBox::warning(nullptr, QStringLiteral("HELIOS 1"),
+                                 QStringLiteral("Cannot use the limits file %1: %2\n\nThe console runs without it.")
+                                     .arg(parser.value(limits), why));
+        }
+    }
 
     Link link(QHostAddress(parser.value(pcu)), static_cast<quint16>(parser.value(pcuPort).toUInt()),
               static_cast<quint16>(parser.value(localPort).toUInt()));
@@ -62,8 +78,15 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    MainWindow w(&link, parser.value(recordDir));
-    w.resize(1600, 980);
-    w.show();
+    MainWindow w(&link, parser.value(recordDir), limitView);
+    // A laptop screen (1366 x 768, 1536 x 864 at 125 %) is smaller than the
+    // default size: fill it instead of hanging over the edges.
+    const QRect avail = app.primaryScreen() ? app.primaryScreen()->availableGeometry() : QRect(0, 0, 1600, 980);
+    if (avail.width() < 1600 || avail.height() < 980) {
+        w.showMaximized();
+    } else {
+        w.resize(1600, 980);
+        w.show();
+    }
     return app.exec();
 }

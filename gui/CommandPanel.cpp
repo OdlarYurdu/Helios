@@ -132,6 +132,11 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
     g->addWidget(fire_, 3, 0, 1, 2);
     g->addWidget(hold_, 3, 2);
     g->addWidget(safe_, 4, 0, 1, 3);
+    hint_ = new QLabel;
+    hint_->setWordWrap(true);
+    hint_->setTextFormat(Qt::RichText);
+    hint_->setMinimumHeight(34);
+    g->addWidget(hint_, 5, 0, 1, 3);
     layout->addWidget(seqBox);
 
     layout->addWidget(buildChecks());
@@ -306,4 +311,58 @@ void CommandPanel::updateEnabled() {
     hold_->setEnabled(ok && s == State::Terminal);
     safe_->setEnabled(ok && (s == State::Armed || s == State::Safing));
     manualBox_->setEnabled(ok && s == State::Safe);
+    updateHint();
+}
+
+// One line under the buttons: what the next step needs, so the operator does
+// not have to hover over a grey button to find out.
+void CommandPanel::updateHint() {
+    auto show = [this](const QString& text, bool blocked) {
+        hint_->setText(QStringLiteral("<span style='color:%1'>%2 %3</span>")
+                           .arg(blocked ? QStringLiteral("#ffd54f") : QStringLiteral("#9aa4ae"),
+                                blocked ? QStringLiteral("⚠") : QStringLiteral("ⓘ"), text.toHtmlEscaped()));
+    };
+    if (!have_) return show(QStringLiteral("Waiting for the PCU. Commands are off until telemetry arrives."), true);
+    if (!linkUp_) return show(QStringLiteral("LINK DOWN: commands are off. ABORT still works."), true);
+    const uint16_t in = t_.inputs;
+    QStringList missing;
+    switch (t_.state) {
+        case State::Safe:
+            if (!(t_.flags & flag::LimitsOk)) return show(QStringLiteral("ARM: no valid limits file on the PCU's SD card (see the header)."), true);
+            if (!(in & bit(in::SAFE_CHAIN))) missing << QStringLiteral("E-stop chain closed");
+            if (!(in & bit(in::ARM_KEY))) missing << QStringLiteral("ARM key on");
+            if (!missing.isEmpty()) return show(QStringLiteral("ARM needs: %1.").arg(missing.join(QStringLiteral(", "))), true);
+            return show(QStringLiteral("Set the burn time, then ARM."), false);
+        case State::Armed:
+            if (!(t_.checks & check::Precharge)) return show(QStringLiteral("PRESSURIZE: waiting for pre-charge of both motor controllers."), true);
+            if (!(in & bit(in::VALVES_SW))) return show(QStringLiteral("PRESSURIZE needs the VALVES switch on."), true);
+            return show(QStringLiteral("Ready to PRESSURIZE."), false);
+        case State::Pressurize:
+            return show(QStringLiteral("Filling the tanks: the PCU waits until both hold the pressure band, then chills down."), false);
+        case State::Chilldown:
+            return show(QStringLiteral("Chill-down: the PCU waits until the LOX pump inlet is cold."), false);
+        case State::Ready:
+            for (int i = 0; i < checkLabels_.size(); ++i) {
+                if ((checkBits_[i] & check::kAllForFire) && !(t_.checks & checkBits_[i])) {
+                    missing << checkLabels_[i]->property("text0").toString();
+                }
+            }
+            if (!missing.isEmpty()) return show(QStringLiteral("FIRE needs: %1.").arg(missing.join(QStringLiteral(", "))), true);
+            return show(QStringLiteral("All checks green: FIRE starts the T-10 s count."), false);
+        case State::Terminal:
+            return show(QStringLiteral("Count running. HOLD stops it before ignition."), false);
+        case State::Ignition:
+        case State::Start:
+        case State::Mainstage:
+            return show(QStringLiteral("Burn in progress. ABORT stops it at once."), false);
+        case State::Shutdown:
+        case State::Purge:
+            return show(QStringLiteral("Shutting down: wait until the PCU is in SAFING."), false);
+        case State::Safing:
+            if (!(t_.checks & check::PumpsStopped)) return show(QStringLiteral("SAFING: wait for the pumps to stop, then SAFE."), false);
+            return show(QStringLiteral("Pumps stopped: SAFE returns the stand to SAFE."), false);
+        default:
+            break;
+    }
+    hint_->clear();
 }

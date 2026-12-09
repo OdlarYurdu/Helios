@@ -44,6 +44,7 @@ signals:
 
 private:
     void updateEnabled();
+    void updateHint();
     QWidget* buildChecks();
     QWidget* buildSwitches();
     QWidget* buildManual();
@@ -61,6 +62,7 @@ private:
     QPushButton* hold_ = nullptr;
     ConfirmButton* safe_ = nullptr;
     QPushButton* abort_ = nullptr;
+    QLabel* hint_ = nullptr;  // why the next step's button is grey, or what the PCU waits for
 
     QVector<QLabel*> checkLabels_;
     QVector<quint16> checkBits_;

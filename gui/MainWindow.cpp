@@ -12,6 +12,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "AbortPanel.h"
 #include "CommandPanel.h"
 #include "Format.h"
 #include "Link.h"
@@ -22,13 +23,24 @@
 
 using namespace helios;
 
-MainWindow::MainWindow(Link* link, const QString& recordDir, QWidget* parent)
-    : QMainWindow(parent), link_(link), recorder_(recordDir) {
+MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& limits, QWidget* parent)
+    : QMainWindow(parent), link_(link), limitView_(limits), recorder_(recordDir) {
     setWindowTitle(QStringLiteral("HELIOS 1 — Ground Station"));
     clock_.start();
 
     schematic_ = new SchematicWidget;
+    schematic_->setLevels(levels_);
+    channels_.setLevels(levels_);
     panel_ = new CommandPanel;
+    abortPanel_ = new AbortPanel;
+    connect(abortPanel_, &AbortPanel::acknowledgedNow, this, [this] {
+        int a = -1, b = -1;
+        if (last_.abortChannel < kChannelCount) a = last_.abortChannel;
+        for (size_t i = 0; a >= 0 && i < kRedlineCount; ++i)
+            if (kRedlines[i].channel == a && kRedlines[i].pair != kNoChannel) b = kRedlines[i].pair;
+        schematic_->setAbortChannels(a, b, false);  // steady red until the next ARM
+        log(QStringLiteral("Abort acknowledged by the operator"), QStringLiteral("#8a949e"), Command);
+    });
 
     // Centre: schematic + plots on top, tables and log below.
     auto* top = new QSplitter(Qt::Horizontal);
@@ -39,6 +51,7 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, QWidget* parent)
     top->setSizes({600, 640});
 
     auto* tabs = new QTabWidget;
+    tabs_ = tabs;
     auto* table = new QTableView;
     table->setModel(&channels_);
     table->verticalHeader()->setVisible(false);
@@ -50,11 +63,13 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, QWidget* parent)
     table->setColumnWidth(ChannelModel::Range, 140);
     table->setAlternatingRowColors(true);
     table->setSelectionMode(QAbstractItemView::NoSelection);
-    log_ = new QPlainTextEdit;
-    log_->setReadOnly(true);
-    log_->setMaximumBlockCount(5000);
-    log_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    tabs->addTab(log_, QStringLiteral("Event log"));
+    tabs->addTab(buildLog(), QStringLiteral("Event log"));
+    connect(tabs, &QTabWidget::currentChanged, this, [this](int i) {
+        if (tabs_->widget(i) != logPage_) return;
+        unread_ = 0;
+        tabs_->setTabText(0, QStringLiteral("Event log"));
+        tabs_->tabBar()->setTabTextColor(0, QColor());
+    });
     tabs->addTab(table, QStringLiteral("All channels (%1)").arg(kChannelCount));
     tabs->addTab(buildRedlineTable(), QStringLiteral("Abort limits"));
 
@@ -74,6 +89,7 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, QWidget* parent)
     auto* rootLayout = new QVBoxLayout(root);
     rootLayout->setContentsMargins(4, 4, 4, 4);
     rootLayout->addWidget(buildHeader());
+    rootLayout->addWidget(abortPanel_);
     rootLayout->addWidget(body, 1);
     setCentralWidget(root);
 
@@ -84,7 +100,7 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, QWidget* parent)
     connect(link_, &Link::ackReceived, this, &MainWindow::onAck);
     connect(link_, &Link::linkChanged, this, &MainWindow::onLink);
     connect(link_, &Link::commandUnanswered, this, [this](Cmd c, quint32) {
-        log(QStringLiteral("No answer from the PCU to %1").arg(cmdName(c)), QStringLiteral("#ff8a80"));
+        log(QStringLiteral("No answer from the PCU to %1").arg(cmdName(c)), QStringLiteral("#ff8a80"), Error);
     });
     connect(panel_, &CommandPanel::command, this, &MainWindow::sendCommand);
 
@@ -146,7 +162,9 @@ QWidget* MainWindow::buildPlots() {
     const QColor red(0xef, 0x53, 0x50), orange(0xff, 0xa7, 0x26), blue(0x4f, 0xc3, 0xf7), cyan(0x80, 0xde, 0xea),
         amber(0xff, 0xd5, 0x4f), yellow(0xff, 0xee, 0x58), green(0x81, 0xc7, 0x84);
 
+    // Limit lines come from the limits the PCU uses (updateLimitLines).
     auto add = [&](PlotWidget* p, int row, int col) {
+        p->setLevels(levels_);
         plots_.push_back(p);
         g->addWidget(p, row, col);
     };
@@ -155,7 +173,6 @@ QWidget* MainWindow::buildPlots() {
     pc->addSeries(ch::PT28, red);
     pc->addSeries(ch::PT29, orange);
     pc->setRange(0, 30);
-    pc->addLimit(18.2, QStringLiteral("floor 18.2 bar (built-in)"));
     add(pc, 0, 0);
 
     auto* tanks = new PlotWidget(QStringLiteral("Tank pressure"), &history_);
@@ -164,14 +181,12 @@ QWidget* MainWindow::buildPlots() {
     tanks->addSeries(ch::PT07_1, amber);
     tanks->addSeries(ch::PT07_2, yellow);
     tanks->setRange(0, 6);
-    tanks->addLimit(5.0, QStringLiteral("MEOP 5.0 bar (built-in, placeholder)"));
     add(tanks, 0, 1);
 
     auto* speed = new PlotWidget(QStringLiteral("Pump speed"), &history_);
     speed->addSeries(ch::ST12, blue);
     speed->addSeries(ch::ST19, amber);
     speed->setRange(0, 70);
-    speed->addLimit(62, QStringLiteral("overspeed 62 krpm (built-in)"));
     add(speed, 1, 0);
 
     auto* outlet = new PlotWidget(QStringLiteral("Pump outlet pressure"), &history_);
@@ -188,14 +203,14 @@ QWidget* MainWindow::buildPlots() {
     auto* cold = new PlotWidget(QStringLiteral("LOX pump inlet temperature"), &history_);
     cold->addSeries(ch::TT10, blue);
     cold->setRange(-200, 40);
-    cold->addLimit(-170, QStringLiteral("cold enough -170 °C (built-in, placeholder)"));
     add(cold, 2, 1);
+    coldPlot_ = cold;
 
     return w;
 }
 
 // Header text: which limits the PCU uses, and the SD card.
-QString MainWindow::limitsText(const Telemetry& t) {
+QString MainWindow::limitsText(const Telemetry& t) const {
     const QString sd = (t.flags & flag::SdOk) ? QStringLiteral("<span style='color:#43a047'>SD ✓</span>")
                                               : QStringLiteral("<span style='color:#ffd54f'>SD ✗ no log</span>");
     if (!(t.flags & flag::LimitsOk)) {
@@ -208,9 +223,40 @@ QString MainWindow::limitsText(const Telemetry& t) {
     if (t.limitsSource == static_cast<uint8_t>(LimitsSource::BuiltIn)) {
         return QStringLiteral("<span style='color:#b0b8c0'>Limits: built-in</span>  %1").arg(sd);
     }
-    return QStringLiteral("<span style='color:#b0b8c0'>Limits: file v%1 · CRC %2</span>  %3")
+    // The values of an unknown file are not shown anywhere (no limit lines,
+    // no near-limit colours): say so instead of guessing.
+    const QString unknown = known_ ? QString()
+                                   : QStringLiteral(" <span style='color:#ffd54f'>· values unknown here</span>");
+    return QStringLiteral("<span style='color:#b0b8c0'>Limits: file v%1 · CRC %2</span>%3  %4")
         .arg(t.limitsVersion)
-        .arg(QString::number(t.limitsCrc, 16).toUpper().rightJustified(8, QLatin1Char('0')), sd);
+        .arg(QString::number(t.limitsCrc, 16).toUpper().rightJustified(8, QLatin1Char('0')), unknown, sd);
+}
+
+QWidget* MainWindow::buildLog() {
+    logPage_ = new QWidget;
+    auto* v = new QVBoxLayout(logPage_);
+    v->setContentsMargins(2, 2, 2, 2);
+    v->setSpacing(2);
+    auto* bar = new QHBoxLayout;
+    bar->addWidget(new QLabel(QStringLiteral("Show:")));
+    logFilter_ = new QComboBox;
+    logFilter_->addItem(QStringLiteral("Everything"), Info);
+    logFilter_->addItem(QStringLiteral("Warnings and errors"), Warning);
+    logFilter_->addItem(QStringLiteral("Errors and aborts only"), Error);
+    connect(logFilter_, &QComboBox::currentIndexChanged, this, [this] { rebuildLog(); });
+    bar->addWidget(logFilter_);
+    auto* key = new QLabel(QStringLiteral("<span style='color:#ff8a80'>■</span> error  "
+                                          "<span style='color:#ffd54f'>■</span> warning  "
+                                          "<span style='color:#90caf9'>■</span> command"));
+    bar->addWidget(key);
+    bar->addStretch(1);
+    v->addLayout(bar);
+    log_ = new QPlainTextEdit;
+    log_->setReadOnly(true);
+    log_->setMaximumBlockCount(5000);
+    log_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    v->addWidget(log_, 1);
+    return logPage_;
 }
 
 QWidget* MainWindow::buildRedlineTable() {
@@ -219,7 +265,8 @@ QWidget* MainWindow::buildRedlineTable() {
     v->setContentsMargins(4, 4, 4, 4);
     auto* note = new QLabel(QStringLiteral(
         "Built-in values. The PCU uses the limits file on its SD card (helios1-limits.txt, see docs/LIMITS.md); "
-        "the version and CRC it loaded are shown at the top of the window."));
+        "the version and CRC it loaded are shown at the top of the window. On the plots, \"?\" after a limit marks a "
+        "placeholder number."));
     note->setWordWrap(true);
     note->setStyleSheet(QStringLiteral("color:#b0b8c0;"));
     v->addWidget(note);
@@ -267,10 +314,26 @@ QWidget* MainWindow::buildRedlineTable() {
 void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     const bool first = !have_;
     const State before = last_.state;
+    const Telemetry last = last_;
     last_ = t;
     have_ = true;
     const double now = clock_.elapsed() / 1000.0;
     history_.add(now, t.value);
+
+    // Limits the PCU uses (if known here) -> limit lines and near-limit colours.
+    const Limits* l = limitView_.active(t);
+    if (!knownSet_ || l != known_) {
+        known_ = l;
+        knownSet_ = true;
+        updateLimitLines(l);
+    }
+    for (int c = 0; c < kChannelCount; ++c) levels_[c] = l ? LimitView::level(*l, t, c) : 0;
+
+    // A new abort: the reason appears (it is cleared by the next ARM). Not on
+    // the first packet: that abort is older than this ground station.
+    if (!first && t.abortReason != AbortReason::None && last.abortReason == AbortReason::None) newAbort(t, last.state, now);
+    if (abortShown_ && t.abortReason == AbortReason::None) clearAbort();
+
     channels_.setTelemetry(t);
     schematic_->setTelemetry(t);
     panel_->setTelemetry(t);
@@ -279,7 +342,7 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     if (t.state != State::Safe && !recorder_.isRecording()) {
         QString err;
         if (recorder_.start(&err)) log(QStringLiteral("Recording to %1").arg(recorder_.fileName()), QStringLiteral("#80cbc4"));
-        else log(QStringLiteral("Cannot record: %1").arg(err), QStringLiteral("#ff8a80"));
+        else log(QStringLiteral("Cannot record: %1").arg(err), QStringLiteral("#ff8a80"), Error);
     }
     recorder_.write(now, pcuMs, t);
     if (!first && t.state == State::Safe && before != State::Safe && recorder_.isRecording()) {
@@ -290,20 +353,34 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
 
 void MainWindow::onEvent(const Event& e, quint32 pcuMs) {
     QString color = QStringLiteral("#d0d6dc");
-    if (e.code == EventCode::Aborted || e.code == EventCode::SensorFault) color = QStringLiteral("#ff8a80");
-    else if (e.code == EventCode::CommandRejected || e.code == EventCode::PairDisagree ||
-             e.code == EventCode::HeartbeatLost) color = QStringLiteral("#ffd54f");
-    else if (e.code == EventCode::StateChanged) color = fmt::stateColor(static_cast<State>(e.arg)).lighter(150).name();
-    log(QStringLiteral("[PCU %1 s] %2").arg(pcuMs / 1000.0, 0, 'f', 3).arg(fmt::event(e)), color);
+    Level level = Info;
+    if (e.code == EventCode::Aborted) {
+        color = QStringLiteral("#ffffff");
+        level = Abort;
+        // The state the abort came from (the telemetry after it already shows
+        // SHUTDOWN or SAFING).
+        abortEventSeen_ = true;
+        abortEventState_ = static_cast<State>(static_cast<int>(e.value));
+    } else if (e.code == EventCode::SensorFault) {
+        color = QStringLiteral("#ff8a80");
+        level = Error;
+    } else if (e.code == EventCode::CommandRejected || e.code == EventCode::PairDisagree ||
+               e.code == EventCode::HeartbeatLost) {
+        color = QStringLiteral("#ffd54f");
+        level = Warning;
+    } else if (e.code == EventCode::StateChanged) {
+        color = fmt::stateColor(static_cast<State>(e.arg)).lighter(150).name();
+    }
+    log(QStringLiteral("[PCU %1 s] %2").arg(pcuMs / 1000.0, 0, 'f', 3).arg(fmt::event(e)), color, level);
 }
 
 void MainWindow::onAck(const Ack& a) {
     if (a.result == AckResult::Ok) {
         if (a.cmd != Cmd::SimSwitch && a.cmd != Cmd::SimFault) {
-            log(QStringLiteral("%1 accepted").arg(cmdName(a.cmd)), QStringLiteral("#8a949e"));
+            log(QStringLiteral("%1 accepted").arg(cmdName(a.cmd)), QStringLiteral("#8a949e"), Command);
         }
     } else if (a.cmd == Cmd::SimSwitch || a.cmd == Cmd::SimFault) {
-        log(QStringLiteral("%1 refused: %2").arg(cmdName(a.cmd), ackResultText(a.result)), QStringLiteral("#ffd54f"));
+        log(QStringLiteral("%1 refused: %2").arg(cmdName(a.cmd), ackResultText(a.result)), QStringLiteral("#ffd54f"), Warning);
     }
 }
 
@@ -313,7 +390,7 @@ void MainWindow::onLink(bool up) {
     log(up ? QStringLiteral("Link up: telemetry from %1").arg(link_->pcuText())
            : QStringLiteral("LINK DOWN: no telemetry for 0.5 s. If the PCU does not hear our heartbeat either, it "
                             "aborts by itself (link.heartbeat_timeout_ms, 250 ms built-in). ABORT still works."),
-        up ? QStringLiteral("#a5d6a7") : QStringLiteral("#ff8a80"));
+        up ? QStringLiteral("#a5d6a7") : QStringLiteral("#ff8a80"), up ? Info : Error);
     refreshHeader();
 }
 
@@ -321,13 +398,112 @@ void MainWindow::sendCommand(Cmd cmd, quint32 arg) {
     link_->sendCommand(cmd, arg);
     if (cmd == Cmd::SimSwitch || cmd == Cmd::SimFault) return;
     log(QStringLiteral("> %1%2").arg(cmdName(cmd), arg && cmd != Cmd::Abort ? QStringLiteral(" (%1)").arg(arg) : QString()),
-        QStringLiteral("#90caf9"));
+        QStringLiteral("#90caf9"), Command);
 }
 
-void MainWindow::log(const QString& text, const QString& color) {
+void MainWindow::log(const QString& text, const QString& color, Level level) {
     const QString time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
-    log_->appendHtml(QStringLiteral("<span style='color:#6b7680'>%1</span>  <span style='color:%2'>%3</span>")
-                         .arg(time, color, text.toHtmlEscaped()));
+    // Aborts stand out: white on red, bold.
+    const QString body = level == Abort
+                             ? QStringLiteral("<span style='background:#b71c1c; color:white; font-weight:bold;'>&nbsp;%1&nbsp;</span>")
+                                   .arg(text.toHtmlEscaped())
+                             : QStringLiteral("<span style='color:%1'>%2</span>").arg(color, text.toHtmlEscaped());
+    const QString html = QStringLiteral("<span style='color:#6b7680'>%1</span>  %2").arg(time, body);
+    logLines_.push_back({html, level});
+    if (logLines_.size() > 5000) logLines_.pop_front();
+    if (level >= logFilter_->currentData().toInt()) appendLogLine(html);
+
+    // Warnings and errors while another tab is open: count them on the tab.
+    if (level >= Warning && tabs_ && tabs_->currentWidget() != logPage_) {
+        ++unread_;
+        tabs_->setTabText(0, QStringLiteral("Event log  ● %1 new").arg(unread_));
+        tabs_->tabBar()->setTabTextColor(0, QColor(0xff, 0x8a, 0x80));
+    }
+}
+
+void MainWindow::appendLogLine(const QString& html) { log_->appendHtml(html); }
+
+void MainWindow::rebuildLog() {
+    const int min = logFilter_->currentData().toInt();
+    log_->clear();
+    for (const LogLine& l : logLines_)
+        if (l.level >= min) appendLogLine(l.html);
+}
+
+// Dashed limit lines from the limits the PCU uses. None if they are not
+// known here: a wrong line is worse than no line.
+void MainWindow::updateLimitLines(const Limits* l) {
+    for (PlotWidget* p : plots_) {
+        p->clearLimits();
+        if (!l) continue;
+        const QVector<int> chans = p->channels();
+        QVector<QPair<double, bool>> seen;
+        for (uint8_t i = 0; i < l->redlineCount; ++i) {
+            const Redline& r = l->redlines[i];
+            if (!chans.contains(r.channel) && !(r.pair != kNoChannel && chans.contains(r.pair))) continue;
+            // "< 18.2" / "> 26"; "?" marks a placeholder number.
+            const QString ph = r.placeholder ? QStringLiteral(" ?") : QString();
+            auto add = [&](float v, bool high) {
+                if (seen.contains({v, high})) return;  // LOX and fuel MEOP: one line
+                seen.push_back({v, high});
+                p->addLimit(v, QStringLiteral("abort %1 %2%3").arg(high ? QStringLiteral(">") : QStringLiteral("<"))
+                                  .arg(static_cast<double>(v)).arg(ph));
+            };
+            if (r.low > -kNoLimit) add(r.low, false);
+            if (r.high < kNoLimit) add(r.high, true);
+        }
+    }
+    if (l && coldPlot_) {
+        coldPlot_->addLimit(l->cfg.chillTempC, QStringLiteral("cold enough %1").arg(static_cast<double>(l->cfg.chillTempC)), true);
+    }
+}
+
+void MainWindow::newAbort(const Telemetry& t, State before, double now) {
+    AbortInfo a;
+    a.reason = t.abortReason;
+    a.channel = t.abortChannel;
+    a.before = abortEventSeen_ ? abortEventState_ : before;
+    abortEventSeen_ = false;
+    a.after = t.state;
+    a.tMs = t.tMs;
+    a.countdown = t.flags & flag::CountdownActive;
+    a.wall = QDateTime::currentDateTime();
+
+    int pair = -1;
+    if (a.channel < kChannelCount) {
+        const int c = a.channel;
+        auto valueOf = [&](int ch) {
+            return t.status[ch] == static_cast<uint8_t>(ChannelStatus::Ok)
+                       ? fmt::value(ch, t.value[ch])
+                       : QString::fromUtf8(statusText(static_cast<ChannelStatus>(t.status[ch])));
+        };
+        // The pairs are fixed in the firmware; the file only changes values.
+        for (size_t i = 0; i < kRedlineCount; ++i)
+            if (kRedlines[i].channel == c && kRedlines[i].pair != kNoChannel) pair = kRedlines[i].pair;
+        a.valueText = valueOf(c);
+        if (pair >= 0) a.valueText += QStringLiteral(" (%1: %2)").arg(QString::fromUtf8(kChannels[pair].tag), valueOf(pair));
+        if (a.reason == AbortReason::Redline) {
+            if (known_) {
+                const Redline* r = LimitView::redlineFor(*known_, c, a.before, t.value[c]);
+                if (r) a.limit = QStringLiteral("%1 for %2 ms").arg(LimitView::limitText(*r)).arg(r->persistMs);
+            } else {
+                a.limit = QStringLiteral("not known here (start helios1-ground with --limits <the PCU's file>)");
+            }
+        } else if (a.reason == AbortReason::NoHealthySensor) {
+            a.limit = QStringLiteral("no healthy sensor left to check it");
+        }
+    }
+    abortPanel_->showAbort(a);
+    abortShown_ = true;
+    schematic_->setAbortChannels(a.channel < kChannelCount ? a.channel : -1, pair, true);
+    for (PlotWidget* p : plots_) p->setMarker(now, QStringLiteral("ABORT"));
+}
+
+void MainWindow::clearAbort() {
+    abortShown_ = false;
+    abortPanel_->clear();
+    schematic_->setAbortChannels(-1, -1, false);
+    for (PlotWidget* p : plots_) p->clearMarker();
 }
 
 void MainWindow::refreshHeader() {
@@ -338,7 +514,9 @@ void MainWindow::refreshHeader() {
                               .arg(c.name()));
     clockLabel_->setText(fmt::countdown(have_ && (last_.flags & flag::CountdownActive), last_.tMs));
 
-    if (have_ && last_.abortReason != AbortReason::None) {
+    if (have_ && last_.abortReason != AbortReason::None && abortShown_ && !abortPanel_->acknowledged()) {
+        abort_->setText(QString());  // the abort box below says it all
+    } else if (have_ && last_.abortReason != AbortReason::None) {
         abort_->setText(QStringLiteral("Last abort: %1%2")
                             .arg(QString::fromUtf8(abortReasonText(last_.abortReason)))
                             .arg(last_.abortChannel < kChannelCount ? QStringLiteral(" — ") + fmt::channelLabel(last_.abortChannel)
@@ -356,8 +534,27 @@ void MainWindow::refreshHeader() {
 
     const qint64 age = link_->msSinceTelemetry();
     if (link_->isUp()) {
+        linkLabel_->setStyleSheet(QString());
         linkLabel_->setText(QStringLiteral("<span style='color:#43a047'>●</span> LINK %1 ms").arg(age));
+        for (PlotWidget* p : plots_) p->setStale(QString());
+        schematic_->setStaleText(QString());
+        channels_.setStale(false);
+    } else if (!have_) {
+        // Not connected yet: no alarm, just say we wait.
+        linkLabel_->setStyleSheet(QString());
+        linkLabel_->setText(QStringLiteral("<span style='color:#e53935'>●</span> no link yet"));
     } else {
-        linkLabel_->setText(QStringLiteral("<span style='color:#e53935'>●</span> LINK DOWN"));
+        // Blinks once a second, with the age of the last data.
+        const bool on = (clock_.elapsed() / 500) % 2;
+        linkLabel_->setStyleSheet(QStringLiteral("background:%1; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;")
+                                      .arg(on ? QStringLiteral("#c62828") : QStringLiteral("#7a1c1c")));
+        const QString ageText = have_ && age >= 0 ? QStringLiteral("no data for %1 s").arg(age / 1000.0, 0, 'f', 1)
+                                                  : QStringLiteral("no data yet");
+        linkLabel_->setText(QStringLiteral("LINK DOWN · %1").arg(ageText));
+        if (have_) {
+            for (PlotWidget* p : plots_) p->setStale(QStringLiteral("LINK DOWN\n%1").arg(ageText));
+            schematic_->setStaleText(ageText);
+            channels_.setStale(true);
+        }
     }
 }

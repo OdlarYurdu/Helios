@@ -12,6 +12,10 @@ public:
 
     explicit ChannelModel(QObject* parent = nullptr);
     void setTelemetry(const helios::Telemetry& t);
+    // Per channel 0 clear, 1 near a limit, 2 over it (LimitView::Level); may be null.
+    void setLevels(const uint8_t* levels) { levels_ = levels; }
+    // LINK DOWN: values are old, shown grey.
+    void setStale(bool stale);
 
     int rowCount(const QModelIndex& parent = {}) const override;
     int columnCount(const QModelIndex& parent = {}) const override;
@@ -21,4 +25,6 @@ public:
 private:
     helios::Telemetry t_;
     bool have_ = false;
+    bool stale_ = false;
+    const uint8_t* levels_ = nullptr;
 };

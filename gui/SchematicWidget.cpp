@@ -1,5 +1,6 @@
 #include "SchematicWidget.h"
 
+#include <QDateTime>
 #include <QPainter>
 #include <algorithm>
 #include <QPainterPath>
@@ -90,11 +91,22 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
         QRectF r(at.x(), at.y() - 8, w, 16);
         if (align & Qt::AlignRight) r.moveRight(at.x());
         if (align & Qt::AlignHCenter) r.moveLeft(at.x() - w / 2);
-        p.setPen(QPen(ok || !have_ ? QColor(0x45, 0x50, 0x5a) : kBad, 1));
-        p.setBrush(QColor(0x22, 0x28, 0x2e));
+        // Abort sensor: thick red, blinking until acknowledged. Over a limit:
+        // red. Near a limit: amber. Sensor fault: red outline and text.
+        const bool culprit = have_ && (c == abortA_ || c == abortB_);
+        const uint8_t lv = have_ && ok && levels_ ? levels_[c] : 0;
+        const bool flash = culprit && blink_ && (QDateTime::currentMSecsSinceEpoch() / 400) % 2;
+        QColor border = ok || !have_ ? QColor(0x45, 0x50, 0x5a) : kBad;
+        QColor fill(0x22, 0x28, 0x2e);
+        QColor text = ok || !have_ ? kText : kBad;
+        if (lv == 1) { border = QColor(0xff, 0xc1, 0x07); fill = QColor(0x4a, 0x3a, 0x05); text = QColor(0xff, 0xe0, 0x82); }
+        if (lv == 2) { border = kBad; fill = QColor(0x7a, 0x1c, 0x1c); text = Qt::white; }
+        if (culprit) { border = kBad; fill = flash ? QColor(0xc6, 0x28, 0x28) : QColor(0x5d, 0x1a, 0x1a); text = Qt::white; }
+        p.setPen(QPen(border, culprit ? 2.5 : 1));
+        p.setBrush(fill);
         p.drawRoundedRect(r, 3, 3);
         p.setBrush(Qt::NoBrush);
-        p.setPen(ok || !have_ ? kText : kBad);
+        p.setPen(text);
         p.drawText(r, Qt::AlignCenter, txt);
     };
 
@@ -243,6 +255,6 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
         p.setFont(big);
         p.setPen(kText);
         p.drawText(rect(), Qt::AlignCenter,
-                   have_ ? QStringLiteral("LINK LOST — values are old") : QStringLiteral("Waiting for the PCU…"));
+                   have_ ? QStringLiteral("LINK DOWN — values are old\n%1").arg(stale_) : QStringLiteral("Waiting for the PCU…"));
     }
 }

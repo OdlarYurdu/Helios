@@ -2,6 +2,27 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## 9 Dec — console: clearer errors (next: v0.5.0)
+
+- **Abort box** under the header: reason, sensor and its value against the limit
+  (`PT-28 …: 14.14 bar(a) · limit: below 18.2 bar(a) for 20 ms`), state and T+ time,
+  hot shutdown or cold safing. The border blinks until **Got it**.
+- The abort sensor (and its pair) **blinks red on the flow diagram**; every plot gets a
+  red **ABORT** line at that moment. Both clear at the next ARM.
+- **Close to a limit:** within 5 % of the sensor range from an active abort limit the
+  value turns amber (diagram, plot legend, channel table); over it, red.
+- **Limit lines from the limits in use**, not fixed numbers: built-in, the example file
+  (recognised by its CRC) or a file given with the new `--limits` option. Unknown file:
+  no lines, and the header says `values unknown here`.
+- **One line under the buttons** says what the next step needs
+  (`FIRE needs: LOX pump cold, IGNITER switch.`).
+- **LINK DOWN:** the header blinks red with the age of the data; plots, diagram and
+  channel table are greyed and marked as old.
+- **Event log:** aborts white on red, filter (everything / warnings / errors), count of
+  new warnings on the tab.
+- Fits a 1366 × 768 laptop screen (smaller minimum sizes; maximised on small screens).
+- New screenshots.
+
 ## 8 Dec (review) — full review: 3 bugs, console, limits ranges (next: v0.4.0)
 
 Bugs:
