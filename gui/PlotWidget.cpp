@@ -58,13 +58,32 @@ void PlotWidget::paintEvent(QPaintEvent*) {
                    i == 0 ? QStringLiteral("now") : QStringLiteral("-%1 s").arg(back, 0, 'f', 0));
     }
 
-    // Limits (dashed)
+    // Limits: dashed lines here; their number tags last, where they hide
+    // nothing (see below).
+    auto limitColor = [](const Line& l) { return l.target ? QColor(0x4d, 0xd0, 0xe1) : QColor(0xff, 0x52, 0x52); };
     for (const Line& l : limits_) {
         if (l.value < lo_ || l.value > hi_) continue;
         const double y = yOf(l.value);
-        p.setPen(QPen(QColor(0xff, 0x52, 0x52), 1.2, Qt::DashLine));
+        p.setPen(QPen(limitColor(l), 1.2, Qt::DashLine));
         p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y));
-        p.drawText(QRectF(area.left() + 4, y - 15, area.width(), 14), Qt::AlignLeft, l.label);
+    }
+    QVector<QRectF> taken;  // legend, abort tag and limit tags: no overlaps
+
+    // Abort marker
+    if (haveMarker_ && tNow - marker_ <= window_ && marker_ <= tNow) {
+        const double x = xOf(marker_);
+        p.setPen(QPen(QColor(0xff, 0x52, 0x52), 2));
+        p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()));
+        QFont b = small;
+        b.setBold(true);
+        p.setFont(b);
+        const double w = p.fontMetrics().horizontalAdvance(markerLabel_) + 8;
+        const QRectF box(x - w - 2 > area.left() ? x - w - 2 : x + 2, area.top() + 2, w, 15);
+        taken << box;
+        p.fillRect(box, QColor(0xb7, 0x1c, 0x1c));
+        p.setPen(Qt::white);
+        p.drawText(box, Qt::AlignCenter, markerLabel_);
+        p.setFont(small);
     }
 
     // Series
@@ -107,13 +126,52 @@ void PlotWidget::paintEvent(QPaintEvent*) {
             x = area.left() + 6;
             y += 18;
         }
-        if (inside) p.fillRect(QRectF(x - 4, y, w + 4, 18), QColor(0x1b, 0x1f, 0x24, 220));
+        if (inside) {
+            p.fillRect(QRectF(x - 4, y, w + 4, 18), QColor(0x1b, 0x1f, 0x24, 220));
+            taken << QRectF(x - 4, y, w + 4, 18);
+        }
+        // Near a limit: amber box; over it: red box (LimitView::Level).
+        const uint8_t lv = levels_ ? levels_[series_[k].channel] : 0;
+        if (lv) p.fillRect(QRectF(x - 3, y + 1, w + 1, 16), lv == 2 ? QColor(0xb7, 0x1c, 0x1c) : QColor(0x7a, 0x5a, 0x00));
         p.fillRect(QRectF(x, y + 7, 10, 3), series_[k].color);
-        p.setPen(series_[k].color.lighter(130));
+        p.setPen(lv ? QColor(Qt::white) : series_[k].color.lighter(130));
         p.drawText(QRectF(x + 13, y, w, 18), Qt::AlignLeft | Qt::AlignVCenter, labels[k]);
         x += w;
     }
 
     p.setPen(grid);
     p.drawRect(area);
+
+    // Limit tags on the left (the newest data is on the right), above the
+    // line, else below it, else further right: the first place that is free.
+    for (const Line& l : limits_) {
+        if (l.value < lo_ || l.value > hi_) continue;
+        const double ly = yOf(l.value);
+        const double w = p.fontMetrics().horizontalAdvance(l.label) + 8;
+        QRectF tag;
+        for (double fx : {0.0, 0.3, 0.55}) {
+            for (double top : {ly - 15, ly + 1}) {
+                const QRectF r(area.left() + 3 + fx * area.width(), top, w, 14);
+                if (r.top() < area.top() || r.bottom() > area.bottom()) continue;
+                bool free = true;
+                for (const QRectF& t : taken) free = free && !t.intersects(r);
+                if (free) { tag = r; break; }
+            }
+            if (!tag.isNull()) break;
+        }
+        if (tag.isNull()) continue;  // no room: the dashed line alone
+        taken << tag;
+        p.fillRect(tag, QColor(0x1b, 0x1f, 0x24, 230));
+        p.setPen(limitColor(l));
+        p.drawText(tag, Qt::AlignCenter, l.label);
+    }
+
+    if (!stale_.isEmpty()) {
+        p.fillRect(area, QColor(0x15, 0x19, 0x1d, 170));
+        QFont b = font();
+        b.setBold(true);
+        p.setFont(b);
+        p.setPen(QColor(0xff, 0x8a, 0x80));
+        p.drawText(area, Qt::AlignCenter | Qt::TextWordWrap, stale_);
+    }
 }

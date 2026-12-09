@@ -15,6 +15,12 @@ void ChannelModel::setTelemetry(const Telemetry& t) {
     emit dataChanged(index(0, Value), index(kChannelCount - 1, Status));
 }
 
+void ChannelModel::setStale(bool stale) {
+    if (stale == stale_) return;
+    stale_ = stale;
+    emit dataChanged(index(0, Value), index(kChannelCount - 1, Status));
+}
+
 int ChannelModel::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : kChannelCount; }
 int ChannelModel::columnCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : ColumnCount; }
 
@@ -55,11 +61,20 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
     if (role == Qt::TextAlignmentRole && index.column() == Value) {
         return QVariant::fromValue(Qt::AlignRight | Qt::AlignVCenter);
     }
+    const uint8_t lv = have_ && ok && levels_ ? levels_[r] : 0;
+    if (role == Qt::ForegroundRole && stale_ && (index.column() == Value || index.column() == Status)) {
+        return QBrush(QColor(0x66, 0x70, 0x7a));
+    }
     if (role == Qt::BackgroundRole && have_) {
         if (!ok) return QBrush(QColor(0x5d, 0x1f, 0x1f));
+        if (lv == 2) return QBrush(QColor(0x7a, 0x1c, 0x1c));
+        if (lv == 1) return QBrush(QColor(0x4a, 0x3a, 0x05));
         if (outOfRange) return QBrush(QColor(0x5d, 0x4a, 0x1f));
     }
     if (role == Qt::ToolTipRole) {
+        if (stale_) return QStringLiteral("LINK DOWN: this value is old");
+        if (lv == 2) return QStringLiteral("Over its abort limit now");
+        if (lv == 1) return QStringLiteral("Close to its abort limit (within 5 % of the sensor range)");
         if (outOfRange) return QStringLiteral("Outside the sensor's range");
         const char* role_ = c.role == Role::Monitor ? "Shown and logged only"
                             : c.role == Role::Control ? "Used by the sequencer"

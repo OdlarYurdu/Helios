@@ -108,6 +108,11 @@ A purple **SIMULATOR** badge shows that the data is not from the stand. Next to 
 which limits the PCU uses (`Limits: file v1 · CRC …`, or in red why ARM is refused) and whether the
 SD card is writing.
 
+The console knows the limit values when the PCU uses the built-in limits or the example file
+[`config/helios1-limits.txt`](config/helios1-limits.txt). For any other file, start it with the same file
+(`./build/helios1-ground --limits my-limits.txt`); otherwise the header says `values unknown here` and
+the plots show no limit lines.
+
 ### A full test, step by step
 
 1. **Test stage**: pick the burn time (1, 3, 5 or 10 s) and press **Set**. Only in SAFE.
@@ -132,6 +137,17 @@ overpressure, pump overspeed, a broken sensor wire, slow pre-charge, a stuck TVC
 Use it to see every abort path before the real stand exists.
 
 ![Abort: chamber pressure below the floor 20 ms into mainstage, controlled shutdown, purge](docs/screenshot-abort.png)
+
+**How the console shows a problem:**
+
+| What | Where |
+|---|---|
+| **Abort** | A red box under the header: the reason, the sensor and its value against the limit, the state and T+ time, and whether it is a hot shutdown or a cold safing. Its border blinks until you press **Got it**; the short form stays in the header. The sensor blinks red on the flow diagram, and every plot gets a red **ABORT** line at that moment. |
+| **Close to a limit** | A sensor within 5 % of its sensor range from an active abort limit turns **amber** on the diagram, in the plot legend and in the channel table; over the limit it turns **red** (the PCU aborts after the limit's time filter). In the simulator the chamber pressure runs only 1–2 bar above its 18.2 bar floor, so PT-28 / PT-29 can turn amber in MAINSTAGE: that margin is small (see open item 4). |
+| **Limits on the plots** | Red dashed lines with the number (`abort < 18.2`); `?` marks a placeholder number. Cyan is a target, not an abort (`cold enough -170`). |
+| **Why a button is grey** | One line under the sequence buttons says what the next step needs, e.g. `FIRE needs: LOX pump cold, IGNITER switch.` |
+| **LINK DOWN** | The header blinks red with the age of the last data; plots, diagram and channel table are greyed and marked as old. ABORT stays enabled. |
+| **Event log** | Aborts in white on red, errors red, warnings amber, commands blue. **Show** filters to warnings or errors only. Warnings that arrive while another tab is open are counted on the **Event log** tab. |
 
 Every test is recorded to `~/helios1-recordings/helios1_<date>_<time>.csv`
 (one row per telemetry packet, 50 per second, with the abort reason and channel). Recording starts when the stand

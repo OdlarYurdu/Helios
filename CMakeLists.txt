@@ -86,6 +86,8 @@ if(HELIOS_BUILD_GUI)
     gui/CommandPanel.cpp gui/CommandPanel.h
     gui/Recorder.cpp gui/Recorder.h
     gui/MainWindow.cpp gui/MainWindow.h
+    gui/LimitView.cpp gui/LimitView.h
+    gui/AbortPanel.cpp gui/AbortPanel.h
   )
   target_link_libraries(helios1-ground PRIVATE helios_core Qt6::Widgets Qt6::Network)
   target_compile_options(helios1-ground PRIVATE ${HELIOS_WARNINGS})
