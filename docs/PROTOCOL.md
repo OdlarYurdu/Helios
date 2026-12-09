@@ -21,7 +21,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **4**) |
+| 2 | 1 | Protocol version (now **5**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -39,7 +39,7 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 | 1 | Telemetry | PCU → ground | 50 Hz | see below |
 | 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 |
 | 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 |
-| 4 | Limits | PCU → ground | one page every 200 ms | the limits in use, see below (version 4) |
+| 4 | Limits | PCU → ground | one page every 100 ms | the settings in use, see below (version 4; pages with a kind byte and the channel pages since version 5) |
 | 16 | Command | ground → PCU | on operator action | command u8, argument u32 |
 | 17 | Heartbeat | ground → PCU | 20 Hz | empty |
 
@@ -79,21 +79,26 @@ the ground station's CSV is the backup copy.
 
 ### Limits pages
 
-The PCU sends the limits it uses so the console can draw them without a copy
-of the file. The set is split in pages that each fit a packet; one page goes
-out every 200 ms, so the console has all of them within a second.
+The PCU sends the settings it uses (the whole limits file, see
+[LIMITS.md](LIMITS.md)) so the console can draw them without a copy of the
+file. The set is split in pages that each fit a packet; one page goes out
+every 100 ms, so the console has all of them within a second (6 pages today:
+1 keys + 2 redlines + 3 channels).
 
 | Field | Type | Notes |
 |---|---|---|
 | source, error | u8, u8 | as in the telemetry |
 | version | u16 | |
 | CRC | u32 | the console only puts together pages with the same source, error, version and CRC |
-| page, page count | u8, u8 | |
-| *page 0:* key count | u8 | |
-| *page 0:* keys | count × u32 | every non-redline key of the limits file in file order, raw float / u32 / i32 bits |
-| *page 0:* redline count | u8 | |
-| *page 1…:* first, count | u8, u8 | up to 16 redlines per page |
-| *page 1…:* redlines | count × 15 bytes | channel u8, pair u8 (255 = none), low f32, high f32, states u16, persist ms u16, flags u8 (bit 0 placeholder, bit 1 bypassed) |
+| page, page count | u8, u8 | page count = 1 + ⌈redlines / 16⌉ + ⌈53 / 20⌉ |
+| kind | u8 | 0 keys, 1 redlines, 2 channels (version 5) |
+| *keys:* key count | u8 | at most 96; the console drops the set if it is not its own key count (other key table) |
+| *keys:* keys | count × u32 | every non-redline key of the file in file order, raw float / u32 / i32 bits (`net.pcu_ip`: a.b.c.d as a<<24 \| b<<16 \| c<<8 \| d) |
+| *keys:* redline count | u8 | |
+| *redlines:* first, count | u8, u8 | up to 16 redlines per page |
+| *redlines:* redlines | count × 15 bytes | channel u8, pair u8 (255 = none), low f32, high f32, states u16, persist ms u16, flags u8 (bit 0 placeholder, bit 1 bypassed) |
+| *channels:* first, count | u8, u8 | up to 20 channels per page, in channel order |
+| *channels:* channels | count × 18 bytes | range min f32, range max f32, nominal low f32, nominal high f32, nominal states u16 (bit per state, 0 = no band) |
 
 The SD log stores the same pages (record type 9).
 

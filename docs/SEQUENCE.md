@@ -45,9 +45,9 @@ software abort makes sure the sequencer agrees with the hardware.
 Shown live in the console's **Abort limits** tab. **PLACEHOLDER** = no confirmed number yet.
 
 The numbers below are the built-in values. The PCU takes the limit values, the
-"for at least" times, the timings and the pump speeds from `helios1-limits.txt`
-on its SD card, read once at power-on ([LIMITS.md](LIMITS.md)). Which states a
-limit is active in stays fixed in the firmware.
+"for at least" times, the states each limit is active in, the timings and the
+pump speeds from `helios1-limits.txt` on its SD card, read once at power-on
+([LIMITS.md](LIMITS.md)). The file cannot add or remove a limit.
 
 | Sensor | Stops the test when | Active in | Persist | Status |
 |---|---|---|---|---|

@@ -49,8 +49,11 @@ four within 1 s. A missing RTD/TC chip is retried every 1 s.
 ## Open items (need the team)
 
 - **Scaling is PLACEHOLDER** (`defaultCal()` in sensor_frontend.cpp): 47 Ω
-  shunt, sensor span = display range, divider/Hall gains, vibration gain.
-  Fill in once sensor models are chosen. These are not abort limits.
+  shunt, divider/Hall gains, vibration gain. The span of each 4-20 mA
+  transmitter comes from `range.TAG` in the settings file
+  ([docs/LIMITS.md](../docs/LIMITS.md)): `sensorsConfigure()` applies it at boot
+  (`defaultCal(ch, limits)`), so it must match the part that is fitted. The
+  FT-21 K factor is `flow.ft21_pulses_per_litre` (0 = not fitted).
 - **12 chips on SPI1**: one MAX31865 per RTD and one MAX31856 per thermocouple,
   so 12 CS lines (pins 28–38, 40). A 74HC138-style decoder would save pins.
 - **CLKIN**: one 8.192 MHz oscillator shared by the four ADS131M08.
