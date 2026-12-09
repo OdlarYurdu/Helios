@@ -25,6 +25,7 @@ add_library(helios_core STATIC
   common/src/sequencer.cpp
   common/src/sdlog.cpp
   common/src/pcu_runtime.cpp
+  common/src/propellant.cpp
 )
 target_include_directories(helios_core PUBLIC common/include)
 target_compile_options(helios_core PRIVATE ${HELIOS_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wconversion>)

@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "helios/types.h"
+
 namespace helios {
 namespace fw {
 
@@ -68,25 +70,7 @@ CanFrame pollFault(uint8_t controllerId, uint8_t ourId) {
     return f;
 }
 
-const char* faultText(uint8_t code) {
-    switch (code) {
-        case 0: return "none";
-        case 1: return "over voltage";
-        case 2: return "under voltage";
-        case 3: return "DRV (gate driver)";
-        case 4: return "absolute over current";
-        case 5: return "FET over temperature";
-        case 6: return "motor over temperature";
-        case 7: return "gate driver over voltage";
-        case 8: return "gate driver under voltage";
-        case 9: return "MCU under voltage";
-        case 10: return "booted from watchdog reset";
-        case 11: return "encoder SPI";
-        case 17: return "unbalanced currents";
-        case 18: return "BRK input";
-        default: return "other VESC fault";
-    }
-}
+const char* faultText(uint8_t code) { return vescFaultText(code); }
 
 }  // namespace vesc
 

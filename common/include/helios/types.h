@@ -91,6 +91,7 @@ enum class EventCode : uint8_t {
     HeartbeatBack = 9,
     StageSet = 10,        // arg = seconds
     OutputSet = 11,       // arg = output, value = 0/1
+    LimitBypassed = 12,   // channel = sensor whose limit is OFF (limits file), at boot and at each ARM
 };
 
 // Bits of Telemetry::checks: the go/no-go list shown before FIRE.
@@ -123,7 +124,33 @@ enum : uint16_t {
     CountdownActive = 1u << 4,
     SdOk = 1u << 5,           // SD card mounted and the log is being written
     LimitsOk = 1u << 6,       // limits usable: ARM allowed (see Telemetry::limits*)
+    LimitBypass = 1u << 7,    // at least one abort limit is switched off by the limits file
 };
 }  // namespace flag
+
+// Bits of Telemetry::actHealth: actuator problems the PCU sees (firmware
+// drivers/actuators.cpp). They are REPORTS: none of them aborts, a new abort
+// limit needs team sign-off.
+namespace act {
+enum : uint16_t {
+    Vesc1Offline = 1u << 0,     // no STATUS frame from VESC 1 for 100 ms
+    Vesc2Offline = 1u << 1,
+    Vesc1Fault = 1u << 2,       // VESC 1 reports a fault code (Telemetry::vescFault[0])
+    Vesc2Fault = 1u << 3,
+    Tvc1Fault = 1u << 4,        // feedback off the command
+    Tvc2Fault = 1u << 5,
+    Tvc1NoFeedback = 1u << 6,
+    Tvc2NoFeedback = 1u << 7,
+    LoxMainMismatch = 1u << 8,  // ZSO/ZSC-10 disagree with the V10 command
+    FuelMainMismatch = 1u << 9, // ZSO/ZSC-15 disagree with the V15 command
+    CanTxDropped = 1u << 10,    // a CAN frame to a VESC could not be queued
+};
+constexpr int kBits = 11;
+}  // namespace act
+
+// Short text for one act:: bit, e.g. "VESC 1 offline".
+const char* actuatorBitText(uint16_t bit);
+// VESC mc_fault_code as text, e.g. 5 -> "FET over temperature".
+const char* vescFaultText(uint8_t code);
 
 }  // namespace helios

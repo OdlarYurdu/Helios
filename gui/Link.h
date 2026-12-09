@@ -28,6 +28,10 @@ signals:
     void ackReceived(const helios::Ack& a);
     void commandUnanswered(helios::Cmd cmd, quint32 seq);
     void linkChanged(bool up);
+    // All pages of the PCU's limits arrived (again after any change).
+    void limitsReceived(const helios::Limits& l);
+    // A packet with another protocol version: PCU and console do not match.
+    void versionMismatch(int pcuVersion);
 
 private:
     void receive();
@@ -50,4 +54,6 @@ private:
     quint32 txSeq_ = 1;
     bool up_ = false;
     QHash<quint32, Pending> pending_;
+    helios::LimitsAssembler limitsPages_;
+    bool mismatchReported_ = false;
 };

@@ -15,6 +15,7 @@
 #include "../sim/plant.h"
 #include "helios/io.h"
 #include "helios/limits.h"
+#include "helios/propellant.h"
 #include "helios/sequencer.h"
 
 using namespace helios;
@@ -289,6 +290,14 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\nversion = 3\npump.lox_krpm = 37\n", LimitsError::CrossCheck, 0},  // below underspeed 38
         {"format = 1\nversion = 3\ntank.band_high_bar = 5.5\n", LimitsError::CrossCheck, 0},  // above MEOP 5
         {"format = 1\nversion = 3\nignition.spark_at_ms = -400\n", LimitsError::CrossCheck, 0},
+        // Only TT-37-1..4 may be bypassed, only with 0 or 1, once.
+        {"format = 1\nversion = 3\nredline.PT-28.bypass = 1\n", LimitsError::NotBypassable, 3},
+        {"format = 1\nversion = 3\nredline.TT-38.bypass = 1\n", LimitsError::NotBypassable, 3},
+        {"format = 1\nversion = 3\nredline.TT-37-1.bypass = 2\n", LimitsError::OutOfRange, 3},
+        {"format = 1\nversion = 3\nredline.TT-37-1.bypass = yes\n", LimitsError::BadNumber, 3},
+        {"format = 1\nversion = 3\nredline.TT-37-1.bypass = 1\nredline.TT-37-1.bypass = 1\n", LimitsError::Duplicate, 4},
+        {"format = 1\nversion = 3\nredline.TT-99.bypass = 1\n", LimitsError::UnknownKey, 3},
+        {"format = 1\nversion = 3\nredline.PT-01.bypass = 1\n", LimitsError::UnknownKey, 3},  // no redline on PT-01
     };
     for (const Case& c : cases) {
         Limits l;
@@ -426,6 +435,198 @@ TEST(zero_pump_ramp_down_never_commands_nan) {
     // Pumps coast down and are seen stopped well before the 3 s time-out.
     CHECK(shutdownMs > 0 && shutdownMs < 2500);
     if (shutdownMs >= 2500) std::printf("    shutdown took %u ms\n", shutdownMs);
+}
+
+// --------------------------------------------- TT-37 "not fitted" bypass ----
+
+namespace {
+
+Limits bypassing(const char* lines) {
+    Limits l;
+    const LimitsResult r = parseWith(lines, l);
+    CHECK(r.ok());
+    if (!r.ok()) std::printf("    line %u: %s (%s)\n", r.line, limitsErrorText(r.error), r.key);
+    return l;
+}
+
+const char* kAllFour =
+    "redline.TT-37-1.bypass = 1\nredline.TT-37-2.bypass = 1\nredline.TT-37-3.bypass = 1\nredline.TT-37-4.bypass = 1\n";
+
+int bypassCount(const Limits& l) {
+    int n = 0;
+    for (uint8_t i = 0; i < l.redlineCount; ++i) n += l.redlines[i].bypassed ? 1 : 0;
+    return n;
+}
+
+}  // namespace
+
+TEST(no_bypass_unless_the_file_says_so) {
+    CHECK(bypassCount(builtInLimits()) == 0);
+    Limits l;
+    CHECK(parse(builtInText(1), l).ok());
+    CHECK(bypassCount(l) == 0);
+    CHECK(builtInText(1).find("redline.TT-37-1.bypass = 0") != std::string::npos);
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        const bool tt37 = c == ch::TT37_1 || c == ch::TT37_2 || c == ch::TT37_3 || c == ch::TT37_4;
+        CHECK(redlineBypassAllowed(c) == tt37);
+    }
+    // "= 0" is the same as leaving it out.
+    const Limits zero = bypassing("redline.TT-37-2.bypass = 0\n");
+    CHECK(bypassCount(zero) == 0);
+}
+
+TEST(bypass_round_trips_through_the_file) {
+    const Limits l = bypassing("redline.TT-37-2.bypass = 1\nredline.TT-37-4.bypass = 1\n");
+    CHECK(bypassCount(l) == 2);
+    static char buf[kMaxLimitsFileBytes];
+    const size_t n = writeLimits(l, 9, buf, sizeof buf);
+    CHECK(n > 0);
+    Limits back;
+    CHECK(parseLimits(buf, n, back).ok());
+    CHECK(bypassCount(back) == 2);
+    for (uint8_t i = 0; i < back.redlineCount; ++i) {
+        const uint8_t c = back.redlines[i].channel;
+        CHECK(back.redlines[i].bypassed == (c == ch::TT37_2 || c == ch::TT37_4));
+    }
+}
+
+TEST(tt37_not_fitted_aborts_half_a_second_after_arm_by_default) {
+    Limits l;
+    CHECK(parse(builtInText(1), l).ok());
+    Stand s(l);
+    s.plant.setFault(SimFault::PackTempsNotFitted, true);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(450);
+    CHECK(s.seq.state() == State::Armed);  // persist 500 ms
+    s.run(100);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::NoHealthySensor);
+    CHECK(s.seq.abortChannel() == ch::TT37_1);
+}
+
+TEST(tt37_bypass_lets_a_full_test_run) {
+    Stand s(bypassing(kAllFour));
+    s.plant.setFault(SimFault::PackTempsNotFitted, true);
+    Telemetry t;
+    s.seq.fillTelemetry(t);
+    CHECK(t.flags & flag::LimitBypass);
+    CHECK(s.seq.bypassedChannels() == ((uint64_t{1} << ch::TT37_1) | (uint64_t{1} << ch::TT37_2) |
+                                       (uint64_t{1} << ch::TT37_3) | (uint64_t{1} << ch::TT37_4)));
+    CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(s.toReady());
+    // The not-fitted sensors do not hold FIRE back: their limit is off.
+    CHECK(s.seq.checks() & check::SensorsOk);
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 40000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    CHECK(s.mainstageMs >= 1900);  // burn time counts from T0, mainstage from T+1 s
+}
+
+TEST(tt37_bypass_is_per_sensor) {
+    // Only TT-37-1 bypassed, all four missing: TT-37-2 still aborts.
+    Stand s(bypassing("redline.TT-37-1.bypass = 1\n"));
+    s.plant.setFault(SimFault::PackTempsNotFitted, true);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(600);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::NoHealthySensor);
+    CHECK(s.seq.abortChannel() == ch::TT37_2);
+}
+
+TEST(fitted_sensor_still_trips_when_another_is_bypassed) {
+    // TT-37-1 bypassed; TT-37-2 fitted and hot -> Redline abort on TT-37-2.
+    Limits l = bypassing("redline.TT-37-1.bypass = 1\n");
+    Sequencer seq(l);
+    Snapshot snap;
+    sim::Plant plant{5};
+    plant.read(snap);
+    uint32_t ms = 0;
+    for (int i = 0; i < 10; ++i) seq.step(++ms, snap, true);
+    CHECK(seq.command(Command{Cmd::Arm, 0}, ms, snap) == AckResult::Ok);
+    snap.value[ch::TT37_1] = 79.0f;  // over the limit, but bypassed
+    for (int i = 0; i < 600; ++i) seq.step(++ms, snap, true);
+    CHECK(seq.state() == State::Armed);
+    snap.value[ch::TT37_2] = 61.0f;
+    for (int i = 0; i < 600; ++i) seq.step(++ms, snap, true);
+    CHECK(seq.abortReason() == AbortReason::Redline && seq.abortChannel() == ch::TT37_2);
+}
+
+TEST(bypass_is_reported_at_boot_and_at_every_arm) {
+    Sequencer seq(bypassing("redline.TT-37-3.bypass = 1\n"));
+    Event e;
+    int atBoot = 0;
+    while (seq.popEvent(e)) atBoot += e.code == EventCode::LimitBypassed && e.channel == ch::TT37_3;
+    CHECK(atBoot == 1);
+    sim::Plant plant{5};
+    Snapshot snap;
+    plant.read(snap);
+    uint32_t ms = 0;
+    for (int i = 0; i < 10; ++i) seq.step(++ms, snap, true);
+    CHECK(seq.command(Command{Cmd::Arm, 0}, ms, snap) == AckResult::Ok);
+    int atArm = 0;
+    while (seq.popEvent(e)) atArm += e.code == EventCode::LimitBypassed && e.channel == ch::TT37_3;
+    CHECK(atArm == 1);
+}
+
+// ----------------------------------------------- burn time vs propellant ----
+
+TEST(burn_estimate_matches_the_simulated_burn) {
+    const Limits l = builtInLimits();
+    Stand s(l);
+    s.plant.read(s.snap);
+    // In SAFE, with full tanks, a 10 s burn does not fit 6.6 L, 5 s does.
+    const BurnFit safe = burnTimeAvailable(l, State::Safe, s.snap.value, s.snap.status);
+    CHECK(safe.known && safe.tank == 0);
+    CHECK(burnTooLong(safe, 10.0f) && !burnTooLong(safe, 5.0f));
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    s.plant.read(s.snap);
+    const BurnFit ready = burnTimeAvailable(l, State::Ready, s.snap.value, s.snap.status);
+    CHECK(ready.known && ready.tank == 0);
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 60000));
+    CHECK(s.seq.abortReason() == AbortReason::Redline && s.seq.abortChannel() == ch::LT06);
+    // Burn time from T0, like the stage: mainstage starts at T+1 s.
+    const float actual = static_cast<float>(s.mainstageMs + l.cfg.pcCheck2Ms) / 1000.0f;
+    // Within 1 s of the real burn, from SAFE and from READY.
+    CHECK(std::fabs(safe.seconds - actual) < 1.0f);
+    CHECK(std::fabs(ready.seconds - actual) < 1.0f);
+    std::printf("    estimate SAFE %.2f s, READY %.2f s, burn %.2f s\n", static_cast<double>(safe.seconds),
+                static_cast<double>(ready.seconds), static_cast<double>(actual));
+}
+
+TEST(bigger_tanks_in_the_file_clear_the_warning) {
+    Limits l;
+    CHECK(parseWith("tank.lox_litres = 10\ntank.fuel_litres = 10\n", l).ok());
+    Stand s(l);
+    s.plant.setTankLitres(10.0f);
+    s.plant.read(s.snap);
+    const BurnFit f = burnTimeAvailable(l, State::Safe, s.snap.value, s.snap.status);
+    CHECK(f.known && !burnTooLong(f, 10.0f));
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Safing, 60000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+}
+
+TEST(burn_estimate_needs_good_level_sensors) {
+    const Limits l = builtInLimits();
+    float v[kChannelCount] = {};
+    uint8_t st[kChannelCount] = {};
+    v[ch::LT06] = 90;
+    v[ch::LT09] = 90;
+    CHECK(burnTimeAvailable(l, State::Safe, v, st).known);
+    st[ch::LT09] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+    CHECK(!burnTimeAvailable(l, State::Safe, v, st).known);
+    st[ch::LT09] = 0;
+    CHECK(!burnTimeAvailable(l, State::Mainstage, v, st).known);  // burning: the redlines watch
+    // An empty tank: just the start, never a negative time.
+    v[ch::LT06] = 2;
+    const BurnFit f = burnTimeAvailable(l, State::Ready, v, st);
+    CHECK(f.known && f.seconds == static_cast<float>(l.cfg.pcCheck2Ms) / 1000.0f && f.tank == 0);
 }
 
 int main() {

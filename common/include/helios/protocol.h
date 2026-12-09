@@ -24,11 +24,14 @@
 #include <cstdint>
 
 #include "helios/channels.h"
+#include "helios/limits.h"
 #include "helios/types.h"
 
 namespace helios {
 
-constexpr uint8_t kProtocolVersion = 3;  // 2: TVC servo commands + ZT-40 channels; 3: limits file status
+// 2: TVC servo commands + ZT-40 channels; 3: limits file status;
+// 4: actuator health in Telemetry, Limits message, limit bypass.
+constexpr uint8_t kProtocolVersion = 4;
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;
@@ -39,6 +42,7 @@ enum class MsgType : uint8_t {
     Telemetry = 1,  // PCU -> ground, 50 Hz
     Event = 2,      // PCU -> ground, when something happens
     Ack = 3,        // PCU -> ground, answer to a command
+    Limits = 4,     // PCU -> ground, the limits in use, one page every 200 ms
     Command = 16,   // ground -> PCU
     Heartbeat = 17, // ground -> PCU, 20 Hz
 };
@@ -68,6 +72,10 @@ struct Telemetry {
     uint16_t limitsVersion = 0;
     uint16_t limitsLine = 0;
     uint32_t limitsCrc = 0;
+    // Actuators (firmware drivers/actuators.cpp): act:: bits and the VESC
+    // fault codes (0 = none). Reports only, they never abort.
+    uint16_t actHealth = 0;
+    uint8_t vescFault[2] = {0, 0};
     float value[kChannelCount] = {};
     uint8_t status[kChannelCount] = {};  // ChannelStatus
 };
@@ -90,12 +98,65 @@ struct Ack {
     AckResult result = AckResult::Ok;
 };
 
+// The limits the PCU uses, so the console can draw them without a copy of
+// the file. Split in pages that each fit one packet:
+//   page 0      every non-redline key (limitsKeyRaw), the redline count
+//   page 1 ...  up to kLimitsPerPage redlines each
+// Every page carries the source, error, version and CRC of the limits, so the
+// console only puts together pages of the same limits.
+constexpr uint8_t kLimitsPerPage = 16;
+constexpr uint8_t kLimitsMaxKeys = 64;
+
+struct LimitsPage {
+    uint8_t source = 0;  // LimitsSource
+    uint8_t error = 0;   // LimitsError
+    uint16_t version = 0;
+    uint32_t crc = 0;
+    uint8_t page = 0;
+    uint8_t pageCount = 0;
+    // page 0
+    uint8_t keyCount = 0;
+    uint32_t key[kLimitsMaxKeys] = {};
+    uint8_t redlineCount = 0;
+    // page 1 ...
+    uint8_t first = 0;  // index of redline[0] in the full list
+    uint8_t count = 0;
+    Redline redline[kLimitsPerPage] = {};  // owner = nullptr on the wire
+};
+
+uint8_t limitsPageCount(const Limits& l);
+// false if page >= limitsPageCount(l).
+bool makeLimitsPage(const Limits& l, uint8_t page, LimitsPage& out);
+
+// Puts the pages back together. A page of other limits (new CRC, version,
+// source or error) starts over.
+class LimitsAssembler {
+public:
+    // Returns true when this page completed the set.
+    bool add(const LimitsPage& p);
+    bool complete() const { return complete_; }
+    // Valid once complete(). Redline owners come from kRedlines where the
+    // channel and side match, else "".
+    const Limits& limits() const { return limits_; }
+    void reset();
+
+private:
+    Limits limits_;
+    uint32_t got_ = 0;  // bit per page
+    uint8_t pageCount_ = 0;
+    bool started_ = false;
+    bool complete_ = false;
+};
+
 // Encoders return the packet size, or 0 if buf is too small.
 size_t encodeTelemetry(const Header& h, const Telemetry& t, uint8_t* buf, size_t cap);
 size_t encodeEvent(const Header& h, const Event& e, uint8_t* buf, size_t cap);
 size_t encodeAck(const Header& h, const Ack& a, uint8_t* buf, size_t cap);
 size_t encodeCommand(const Header& h, const Command& c, uint8_t* buf, size_t cap);
 size_t encodeHeartbeat(const Header& h, uint8_t* buf, size_t cap);
+size_t encodeLimitsPage(const Header& h, const LimitsPage& p, uint8_t* buf, size_t cap);
+// The payload alone (the SD log stores it in a Limits record).
+size_t writeLimitsPayload(const LimitsPage& p, uint8_t* buf, size_t cap);
 
 enum class DecodeError : uint8_t { None, TooShort, BadMagic, BadVersion, BadLength, BadCrc, BadPayload };
 
@@ -108,5 +169,6 @@ bool decodeTelemetry(const uint8_t* p, size_t n, Telemetry& t);
 bool decodeEvent(const uint8_t* p, size_t n, Event& e);
 bool decodeAck(const uint8_t* p, size_t n, Ack& a);
 bool decodeCommand(const uint8_t* p, size_t n, Command& c);
+bool decodeLimitsPage(const uint8_t* p, size_t n, LimitsPage& out);
 
 }  // namespace helios

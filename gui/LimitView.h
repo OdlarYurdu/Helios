@@ -1,8 +1,9 @@
 // Which abort limits the PCU is using, as far as the ground station can
 // tell, and how close each channel is to them.
 //
-// The PCU only sends the version and CRC of its limits file, not the values.
-// The ground station knows the values when:
+// Since protocol v4 the PCU sends the values it uses (MsgType::Limits, all
+// pages within about a second of the link coming up). Until they arrive, or
+// from an older PCU, the ground station still knows the values when:
 //   - the PCU uses its built-in limits (or the file was refused: then the
 //     built-in values watch the stand),
 //   - the PCU's file is the built-in values written by
@@ -23,6 +24,10 @@ public:
     bool loadFile(const QString& path, QString* error);
     QString filePath() const { return path_; }
 
+    // The values the PCU sent (Link::limitsReceived).
+    void setFromPcu(const helios::Limits& l);
+    bool havePcu() const { return havePcu_; }
+
     // The limits the PCU uses, or nullptr if they are not known here.
     const helios::Limits* active(const helios::Telemetry& t) const;
 
@@ -38,8 +43,12 @@ public:
     static const helios::Redline* redlineFor(const helios::Limits& l, int channel, helios::State state, float value);
     // "below 18.2 bar(a)", "above 26 bar(a)", "below 38 or above 62 krpm".
     static QString limitText(const helios::Redline& r);
+    // Tags of the sensors whose limit is switched off, e.g. "TT-37-1, TT-37-2".
+    static QString bypassText(const helios::Limits& l);
 
 private:
+    helios::Limits pcu_;
+    bool havePcu_ = false;
     QString path_;
     helios::Limits file_;
     bool haveFile_ = false;

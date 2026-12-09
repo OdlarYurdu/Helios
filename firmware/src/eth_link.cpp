@@ -63,6 +63,10 @@ void linkSetSdOk(bool ok) {
     if (g_rt != nullptr) g_rt->setSdOk(ok);
 }
 
+void linkSetActuatorHealth(uint16_t bits, uint8_t vescFault1, uint8_t vescFault2) {
+    if (g_rt != nullptr) g_rt->setActuatorHealth(bits, vescFault1, vescFault2);
+}
+
 bool linkCableUp() { return qn::Ethernet.linkState(); }
 
 const PcuRuntime& linkRuntime() { return *g_rt; }

@@ -1,6 +1,7 @@
 #include "LimitView.h"
 
 #include <QFile>
+#include <QStringList>
 #include <cmath>
 #include <vector>
 
@@ -31,7 +32,18 @@ bool LimitView::loadFile(const QString& path, QString* error) {
     return true;
 }
 
+void LimitView::setFromPcu(const Limits& l) {
+    pcu_ = l;
+    havePcu_ = true;
+}
+
 const Limits* LimitView::active(const Telemetry& t) const {
+    // What the PCU itself sent, if it is still what it uses.
+    if (havePcu_ && static_cast<uint8_t>(pcu_.info.source) == t.limitsSource &&
+        static_cast<uint8_t>(pcu_.info.error) == t.limitsError && pcu_.info.version == t.limitsVersion &&
+        pcu_.info.crc == t.limitsCrc) {
+        return &pcu_;
+    }
     // A refused file: the PCU watches with the built-in values (ARM refused).
     if (!(t.flags & flag::LimitsOk) || t.limitsSource == static_cast<uint8_t>(LimitsSource::BuiltIn)) return &builtIn_;
     if (haveFile_ && file_.info.crc == t.limitsCrc) return &file_;
@@ -54,7 +66,7 @@ LimitView::Level LimitView::level(const Limits& l, const Telemetry& t, int c) {
     for (uint8_t i = 0; i < l.redlineCount; ++i) {
         const Redline& r = l.redlines[i];
         if (r.channel != c && r.pair != c) continue;
-        if (!(r.states & stateBit(t.state))) continue;
+        if (r.bypassed || !(r.states & stateBit(t.state))) continue;
         if (r.low > -kNoLimit) {
             if (v < r.low) return Over;
             if (v < r.low + near) worst = Near;
@@ -71,7 +83,7 @@ const Redline* LimitView::redlineFor(const Limits& l, int c, State state, float 
     const Redline* first = nullptr;
     for (uint8_t i = 0; i < l.redlineCount; ++i) {
         const Redline& r = l.redlines[i];
-        if (r.channel != c || !(r.states & stateBit(state))) continue;
+        if (r.channel != c || r.bypassed || !(r.states & stateBit(state))) continue;
         if (!first) first = &r;
         if ((r.low > -kNoLimit && value < r.low) || (r.high < kNoLimit && value > r.high)) return &r;
     }
@@ -84,4 +96,13 @@ QString LimitView::limitText(const Redline& r) {
     if (r.low > -kNoLimit) s = QStringLiteral("below %1").arg(static_cast<double>(r.low));
     if (r.high < kNoLimit) s += (s.isEmpty() ? QString() : QStringLiteral(" or ")) + QStringLiteral("above %1").arg(static_cast<double>(r.high));
     return s + QLatin1Char(' ') + unit;
+}
+
+QString LimitView::bypassText(const Limits& l) {
+    QStringList tags;
+    for (uint8_t i = 0; i < l.redlineCount; ++i) {
+        const QString tag = QString::fromUtf8(kChannels[l.redlines[i].channel].tag);
+        if (l.redlines[i].bypassed && !tags.contains(tag)) tags << tag;
+    }
+    return tags.join(QStringLiteral(", "));
 }

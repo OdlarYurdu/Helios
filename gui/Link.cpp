@@ -63,10 +63,13 @@ void Link::receive() {
         Header h;
         const uint8_t* p = nullptr;
         size_t n = 0;
-        if (decodeFrame(reinterpret_cast<const uint8_t*>(data.constData()), static_cast<size_t>(data.size()), h,
-                        p, n) != DecodeError::None) {
-            continue;
+        const DecodeError err = decodeFrame(reinterpret_cast<const uint8_t*>(data.constData()),
+                                            static_cast<size_t>(data.size()), h, p, n);
+        if (err == DecodeError::BadVersion && !mismatchReported_ && data.size() > 2) {
+            mismatchReported_ = true;
+            emit versionMismatch(static_cast<uint8_t>(data[2]));
         }
+        if (err != DecodeError::None) continue;
         switch (h.type) {
             case MsgType::Telemetry: {
                 Telemetry t;
@@ -89,6 +92,15 @@ void Link::receive() {
                 if (!decodeAck(p, n, a)) break;
                 pending_.remove(a.commandSeq);
                 emit ackReceived(a);
+                break;
+            }
+            case MsgType::Limits: {
+                LimitsPage lp;
+                if (!decodeLimitsPage(p, n, lp)) break;
+                if (limitsPages_.add(lp)) {
+                    emit limitsReceived(limitsPages_.limits());
+                    limitsPages_.reset();  // the next round completes again: catches any change
+                }
                 break;
             }
             default:

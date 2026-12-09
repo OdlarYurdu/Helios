@@ -45,6 +45,12 @@ void loadLimits() {
                           helios::limitsErrorText(r.error), r.key);
         }
     }
+    for (uint8_t i = 0; i < limits.redlineCount; ++i) {
+        if (limits.redlines[i].bypassed) {
+            Serial.printf("LIMITS: BYPASS %s: its abort limit is OFF (sensor not fitted)\n",
+                          helios::kChannels[limits.redlines[i].channel].tag);
+        }
+    }
     g_seq.setLimits(limits);  // in SAFE at boot, so always accepted
     if (helios::LogWriter* log = helios::fw::sdLogWriter()) {
         char msg[64];
@@ -78,6 +84,12 @@ void loop() {
 
     helios::fw::sensorsRead(g_snap, now);  // [sensors] fills S/F/R/T channels
     helios::fw::actuatorsFill(g_snap, now);  // [can] [io] VESC channels, pulse, Teensy ADC, inputs
+    {
+        uint16_t health = 0;
+        uint8_t vescFault[2] = {0, 0};
+        helios::fw::actuatorsHealth(health, vescFault);  // [can] [servo] [io] from the last apply
+        helios::fw::linkSetActuatorHealth(health, vescFault[0], vescFault[1]);  // [link] telemetry + SD log
+    }
     helios::fw::linkTick(now, micros(), g_snap);  // [link] [sd] sequencer step, telemetry, logging
     helios::fw::actuatorsApply(now, g_seq, g_snap);  // [can] [servo] [io] apply outputs
     helios::fw::watchdogKick(now);  // [wdt] only here, at the end of a complete tick

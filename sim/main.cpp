@@ -56,6 +56,9 @@ QString describe(const Event& e) {
                 .arg(ackResultText(static_cast<AckResult>(static_cast<int>(e.value))));
         case EventCode::HeartbeatLost: return QStringLiteral("heartbeat lost");
         case EventCode::HeartbeatBack: return QStringLiteral("heartbeat back");
+        case EventCode::LimitBypassed:
+            return QStringLiteral("BYPASS: %1 abort limit is OFF (limits file: sensor not fitted)")
+                .arg(e.channel < kChannelCount ? kChannels[e.channel].tag : "?");
         default: return QStringLiteral("event %1").arg(static_cast<int>(e.code));
     }
 }
@@ -145,6 +148,10 @@ private:
             ++simMs_;
             followSdCard();
             plant_.read(snap_);
+            uint16_t health = 0;
+            uint8_t vescFault[2] = {0, 0};
+            plant_.actuatorHealth(health, vescFault);
+            rt_.setActuatorHealth(health, vescFault[0], vescFault[1]);
             rt_.tick(simMs_, simMs_ * 1000u, snap_);
             const float pumps[2] = {seq_.pumpCommandKrpm(0), seq_.pumpCommandKrpm(1)};
             const float tvc[2] = {seq_.tvcCommandDeg(0), seq_.tvcCommandDeg(1)};

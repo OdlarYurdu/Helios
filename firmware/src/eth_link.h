@@ -31,6 +31,9 @@ void linkTick(uint32_t nowMs, uint32_t nowUs, const Snapshot& snap);
 // SD card state for the telemetry SdOk flag. Every tick (a card can fail).
 void linkSetSdOk(bool ok);
 
+// Actuator health for telemetry and the log. Every tick.
+void linkSetActuatorHealth(uint16_t bits, uint8_t vescFault1, uint8_t vescFault2);
+
 bool linkCableUp();
 const PcuRuntime& linkRuntime();
 

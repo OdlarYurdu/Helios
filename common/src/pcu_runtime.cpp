@@ -94,6 +94,9 @@ void PcuRuntime::fill(Telemetry& t) const {
     t.flags = f;
     seq_.fillTelemetry(t);
     t.inputs = snap_.inputs;
+    t.actHealth = actHealth_;
+    t.vescFault[0] = vescFault_[0];
+    t.vescFault[1] = vescFault_[1];
     for (uint8_t i = 0; i < kChannelCount; ++i) {
         t.value[i] = snap_.value[i];
         t.status[i] = snap_.status[i];
@@ -104,6 +107,35 @@ void PcuRuntime::sendTelemetry(uint32_t nowMs) {
     Telemetry t;
     fill(t);
     send(nowMs, [&](const Header& h, uint8_t* b, size_t c) { return encodeTelemetry(h, t, b, c); });
+}
+
+// The limits in use: one page to the ground station every limitsPagePeriodMs
+// (the console has them all within a second of the link coming up), and all
+// pages to the log at boot, once a minute and whenever they change.
+void PcuRuntime::sendLimits(uint32_t nowMs, uint32_t nowUs) {
+    const bool pageDue = hasGround_ && (!sentLimitsPage_ || nowMs - lastLimitsPageMs_ >= cfg_.limitsPagePeriodMs);
+    const LimitsInfo& info = seq_.limitsInfo();
+    const bool changed = !loggedLimits_ || info.crc != loggedLimitsInfo_.crc ||
+                         info.version != loggedLimitsInfo_.version || info.source != loggedLimitsInfo_.source ||
+                         info.error != loggedLimitsInfo_.error;
+    const bool logDue = log_ != nullptr && (changed || nowMs - lastLimitsLogMs_ >= cfg_.limitsLogPeriodMs);
+    if (!pageDue && !logDue) return;
+
+    const Limits l = seq_.limits();
+    LimitsPage p;
+    if (pageDue) {
+        if (nextLimitsPage_ >= limitsPageCount(l)) nextLimitsPage_ = 0;
+        makeLimitsPage(l, nextLimitsPage_++, p);
+        send(nowMs, [&](const Header& h, uint8_t* b, size_t c) { return encodeLimitsPage(h, p, b, c); });
+        sentLimitsPage_ = true;
+        lastLimitsPageMs_ = nowMs;
+    }
+    if (logDue) {
+        for (uint8_t i = 0; makeLimitsPage(l, i, p); ++i) log_->limits(nowUs, p);
+        loggedLimits_ = true;
+        loggedLimitsInfo_ = info;
+        lastLimitsLogMs_ = nowMs;
+    }
 }
 
 void PcuRuntime::tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s) {
@@ -126,6 +158,8 @@ void PcuRuntime::tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s) {
         sentTelemetry_ = true;
         lastTelemetryMs_ = nowMs;
     }
+
+    sendLimits(nowMs, nowUs);
 
     if (log_ == nullptr) return;
     if (logThisTick(nowMs)) {

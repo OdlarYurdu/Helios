@@ -26,6 +26,9 @@ void actuatorsFill(Snapshot& snap, uint32_t nowMs);
 void actuatorsApply(uint32_t nowMs, const Sequencer& seq, const Snapshot& snap);
 // Same, with a command from somewhere else (the bench shell).
 void actuatorsApplyCommand(uint32_t nowMs, const ActuatorCommand& cmd, const Snapshot& snap);
+// Health for the telemetry and the SD log: act:: bits (helios/types.h) and
+// the VESC fault codes. Safe to call from any file.
+void actuatorsHealth(uint16_t& bits, uint8_t vescFault[2]);
 // For telemetry and the SD log: VESC status, servo state, health bits.
 // Include "actuators.h" before <Arduino.h> to use it.
 const Actuators& actuators();

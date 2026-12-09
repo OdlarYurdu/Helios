@@ -29,7 +29,9 @@
 
 namespace helios {
 
-constexpr uint16_t kLogFormatVersion = 1;
+// 1: first version. 2: Sample has the actuator health (actHealth,
+// vescFault); new Limits record. The reader takes both.
+constexpr uint16_t kLogFormatVersion = 2;
 constexpr size_t kLogRecordHeader = 10;
 constexpr size_t kLogRecordCrc = 4;
 constexpr size_t kLogMaxPayload = 2048;
@@ -47,6 +49,7 @@ enum class LogType : uint8_t {
     Overrun = 6,     // records lost because the RAM ring was full
     Text = 7,        // free text (boot messages, SD errors)
     Link = 8,        // link statistics, once a second
+    Limits = 9,      // one LimitsPage (protocol.h): the limits in use, at boot and once a minute
 };
 
 struct LogFileHeader {
@@ -104,6 +107,7 @@ public:
     bool command(uint32_t tUs, const LogCommand& c);
     bool rawAdc(uint32_t tUs, const LogRawAdc& r);
     bool link(uint32_t tUs, const LogLink& l);
+    bool limits(uint32_t tUs, const LimitsPage& p);
     bool text(uint32_t tUs, const char* msg);
 
     // Finished sectors waiting for the card.
@@ -160,6 +164,7 @@ bool logDecodeSample(const LogRecord& r, uint32_t& tickMs, Telemetry& t);
 bool logDecodeEvent(const LogRecord& r, Event& e);
 bool logDecodeCommand(const LogRecord& r, LogCommand& c);
 bool logDecodeLink(const LogRecord& r, LogLink& l);
+bool logDecodeLimits(const LogRecord& r, LimitsPage& p);
 bool logDecodeOverrun(const LogRecord& r, uint32_t& lost);
 // Copies at most cap-1 characters and terminates.
 bool logDecodeText(const LogRecord& r, char* out, size_t cap);

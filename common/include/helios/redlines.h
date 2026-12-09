@@ -26,7 +26,17 @@ struct Redline {
     uint16_t persistMs;  // must be out of limits this long
     bool placeholder;    // true = number not confirmed yet
     const char* owner;   // team that owes / owns the number
+    // true = switched off by the limits file ("redline.TAG.bypass = 1"),
+    // because the sensor is not fitted. Only where redlineBypassAllowed().
+    // The console and the SD log show every bypassed limit.
+    bool bypassed = false;
 };
+
+// Limits the limits file may switch off. Only the battery pack temperatures
+// TT-37-1..4: no sensor has been chosen for them yet, and with the sensor
+// missing their limit aborts every test 0.5 s after ARM. All other limits
+// can only be moved, never switched off.
+bool redlineBypassAllowed(uint8_t channel);
 
 extern const Redline kRedlines[];
 extern const size_t kRedlineCount;

@@ -57,6 +57,10 @@ const size_t kRedlineCount = sizeof(kRedlines) / sizeof(kRedlines[0]);
 static_assert(sizeof(kRedlines) / sizeof(kRedlines[0]) <= 32,
               "Sequencer holds 32 redlines (kMaxRedlines in limits.h); make it larger");
 
+bool redlineBypassAllowed(uint8_t channel) {
+    return channel == ch::TT37_1 || channel == ch::TT37_2 || channel == ch::TT37_3 || channel == ch::TT37_4;
+}
+
 Reading readChannel(const float* value, const uint8_t* status, uint8_t ch) {
     Reading r;
     if (ch >= kChannelCount) return r;

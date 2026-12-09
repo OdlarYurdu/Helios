@@ -64,6 +64,8 @@ struct PcuRuntimeConfig {
     uint32_t safeLogPeriodMs = 20;       // SD log rate while SAFE (saves card space)
     uint32_t fullRateHoldMs = 10000;     // keep 1 kHz logging this long after returning to SAFE
     uint32_t linkStatsPeriodMs = 1000;   // Link record in the log
+    uint32_t limitsPagePeriodMs = 200;   // one MsgType::Limits page to the ground station
+    uint32_t limitsLogPeriodMs = 60000;  // all Limits pages again in the log (and at boot, and on a change)
     bool simMode = false;                // set the SIM flag in telemetry
 };
 
@@ -83,6 +85,13 @@ public:
     // SD card state for the SdOk telemetry flag (the firmware updates it
     // every tick: a card can fail mid-run). Only shown, never aborts.
     void setSdOk(bool ok) { sdOk_ = ok; }
+    // Actuator health for the telemetry and the log (act:: bits, VESC fault
+    // codes). The firmware updates it every tick. Only shown, never aborts.
+    void setActuatorHealth(uint16_t bits, uint8_t vescFault1, uint8_t vescFault2) {
+        actHealth_ = bits;
+        vescFault_[0] = vescFault1;
+        vescFault_[1] = vescFault2;
+    }
 
     bool heartbeatOk(uint32_t nowMs) const;
     bool hasGround() const { return hasGround_; }
@@ -94,6 +103,7 @@ private:
     void send(uint32_t nowMs, Encode encode);
     void fill(Telemetry& t) const;
     void sendTelemetry(uint32_t nowMs);
+    void sendLimits(uint32_t nowMs, uint32_t nowUs);
     bool logThisTick(uint32_t nowMs) const;
 
     Sequencer& seq_;
@@ -102,6 +112,8 @@ private:
     PcuRuntimeConfig cfg_;
     PcuObserver* observer_ = nullptr;
     bool sdOk_ = false;
+    uint16_t actHealth_ = 0;
+    uint8_t vescFault_[2] = {0, 0};
 
     Snapshot snap_;
 
@@ -118,6 +130,12 @@ private:
     uint32_t lastNotSafeMs_ = 0;
     bool everNotSafe_ = false;
     uint32_t lastStatsMs_ = 0;
+    uint32_t lastLimitsPageMs_ = 0;
+    bool sentLimitsPage_ = false;
+    uint8_t nextLimitsPage_ = 0;
+    uint32_t lastLimitsLogMs_ = 0;
+    bool loggedLimits_ = false;
+    LimitsInfo loggedLimitsInfo_;
 
     LogLink stats_;
     uint32_t gapSinceStats_ = 0;

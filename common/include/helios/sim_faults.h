@@ -19,6 +19,9 @@ enum class SimFault : uint8_t {
                             // x (46/55)^2 = 0.70 (affinity law), so less flow and Pc
     SdCardMissing,          // no SD card: no log, no limits file -> ARM refused
                             // (takes effect in SAFE: limits are locked once ARMED)
+    PackTempsNotFitted,     // TT-37-1..4 "not fitted", like the real PCU today: ARM
+                            // aborts after 0.5 s unless the limits file bypasses them
+    Vesc1Fault,             // VESC 1 reports FET over temperature (report only, no abort)
     COUNT
 };
 
@@ -33,6 +36,8 @@ inline const char* simFaultName(SimFault f) {
         case SimFault::TvcServoStuck: return "TVC servo 1 stuck";
         case SimFault::PumpRiseLow: return "Pumps: 30 % less rise (55k impeller)";
         case SimFault::SdCardMissing: return "SD card missing (ARM refused)";
+        case SimFault::PackTempsNotFitted: return "Pack temps TT-37 not fitted";
+        case SimFault::Vesc1Fault: return "VESC 1 fault (FET hot)";
         case SimFault::COUNT: break;
     }
     return "?";

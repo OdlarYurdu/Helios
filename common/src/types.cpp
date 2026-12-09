@@ -72,4 +72,43 @@ const char* ackResultText(AckResult r) {
     return "?";
 }
 
+const char* actuatorBitText(uint16_t b) {
+    switch (b) {
+        case act::Vesc1Offline: return "VESC 1 (LOX pump) offline";
+        case act::Vesc2Offline: return "VESC 2 (fuel pump) offline";
+        case act::Vesc1Fault: return "VESC 1 (LOX pump) fault";
+        case act::Vesc2Fault: return "VESC 2 (fuel pump) fault";
+        case act::Tvc1Fault: return "TVC servo 1 off its command";
+        case act::Tvc2Fault: return "TVC servo 2 off its command";
+        case act::Tvc1NoFeedback: return "TVC servo 1 no feedback";
+        case act::Tvc2NoFeedback: return "TVC servo 2 no feedback";
+        case act::LoxMainMismatch: return "LOX main valve switches disagree with command";
+        case act::FuelMainMismatch: return "fuel main valve switches disagree with command";
+        case act::CanTxDropped: return "CAN frame to a VESC dropped";
+        default: break;
+    }
+    return "?";
+}
+
+// VESC firmware mc_fault_code (vedderb/bldc, datatypes.h).
+const char* vescFaultText(uint8_t code) {
+    switch (code) {
+        case 0: return "none";
+        case 1: return "over voltage";
+        case 2: return "under voltage";
+        case 3: return "DRV (gate driver)";
+        case 4: return "absolute over current";
+        case 5: return "FET over temperature";
+        case 6: return "motor over temperature";
+        case 7: return "gate driver over voltage";
+        case 8: return "gate driver under voltage";
+        case 9: return "MCU under voltage";
+        case 10: return "booted from watchdog reset";
+        case 11: return "encoder SPI";
+        case 17: return "unbalanced currents";
+        case 18: return "BRK input";
+        default: return "other VESC fault";
+    }
+}
+
 }  // namespace helios

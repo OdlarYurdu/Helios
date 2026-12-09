@@ -137,6 +137,9 @@ TEST(telemetry_round_trip) {
     t.limitsVersion = 4321;
     t.limitsLine = 12;
     t.limitsCrc = 0xDEADBEEFu;
+    t.actHealth = act::Vesc1Fault | act::Tvc2NoFeedback | act::CanTxDropped;
+    t.vescFault[0] = 5;
+    t.vescFault[1] = 17;
     for (int i = 0; i < kChannelCount; ++i) {
         t.value[i] = static_cast<float>(i) * 1.5f - 3.0f;
         t.status[i] = static_cast<uint8_t>(i % 5);
@@ -160,6 +163,7 @@ TEST(telemetry_round_trip) {
     CHECK(r.tvcCmdDeg[0] == 5.0f && r.tvcCmdDeg[1] == -2.5f);
     CHECK(r.limitsSource == 1 && r.limitsError == 7 && r.limitsVersion == 4321 && r.limitsLine == 12 &&
           r.limitsCrc == 0xDEADBEEFu);
+    CHECK(r.actHealth == t.actHealth && r.vescFault[0] == 5 && r.vescFault[1] == 17);
     CHECK(std::memcmp(r.value, t.value, sizeof t.value) == 0);
     CHECK(std::memcmp(r.status, t.status, sizeof t.status) == 0);
 

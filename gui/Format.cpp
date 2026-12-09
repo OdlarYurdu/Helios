@@ -90,6 +90,9 @@ QString event(const Event& e) {
             return QStringLiteral("Manual: %1 %2")
                 .arg(e.arg < out::COUNT ? QString::fromUtf8(kOutputs[e.arg].name) : QStringLiteral("?"))
                 .arg(e.value > 0.5f ? QStringLiteral("ON") : QStringLiteral("OFF"));
+        case EventCode::LimitBypassed:
+            return QStringLiteral("BYPASS: abort limit OFF for %1 (limits file says: sensor not fitted)")
+                .arg(channelLabel(e.channel));
     }
     return QStringLiteral("Event %1").arg(static_cast<int>(e.code));
 }

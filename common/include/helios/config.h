@@ -71,6 +71,16 @@ struct SequencerConfig {
     uint32_t fuelMainLagMs = 200;       // LOX main first, fuel 0.2 s later
     uint32_t shutdownTimeoutMs = 3000;
     uint32_t purgeMs = 5000;
+
+    // Propellant use. NOT used by the sequencer: the console uses them to warn
+    // when the burn time set does not fit the propellant left above the
+    // LT-06 / LT-09 low-level limits (which would end the burn with an abort).
+    // PLACEHOLDER: from the simulator's tank model until S3 (tanks) and
+    // P3/P4 (flow at 46 krpm) send numbers.
+    float tankLitres[2] = {6.6f, 6.6f};    // [0] LOX, [1] fuel: volume at 100 % level
+    float burnFlowLps[2] = {0.52f, 0.52f}; // flow in mainstage [L/s]
+    float chillLoxLitres = 1.3f;           // LOX used by the chill-down (S3) before READY
+    float startLitres = 0.7f;              // per tank, from FIRE to mainstage (count, start)
 };
 
 }  // namespace helios

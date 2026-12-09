@@ -192,6 +192,9 @@ bool LogWriter::sample(uint32_t tUs, uint32_t tickMs, const Telemetry& t) {
     w.f32(t.pumpCmdKrpm[1]);
     w.f32(t.tvcCmdDeg[0]);
     w.f32(t.tvcCmdDeg[1]);
+    w.u16(t.actHealth);
+    w.u8(t.vescFault[0]);
+    w.u8(t.vescFault[1]);
     w.u8(kChannelCount);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.f32(t.value[i]);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.u8(t.status[i]);
@@ -244,6 +247,12 @@ bool LogWriter::link(uint32_t tUs, const LogLink& l) {
     return w.ok() && append(LogType::Link, tUs, p, w.pos());
 }
 
+bool LogWriter::limits(uint32_t tUs, const LimitsPage& lp) {
+    uint8_t p[kMaxPacket];
+    const size_t n = writeLimitsPayload(lp, p, sizeof p);
+    return n > 0 && append(LogType::Limits, tUs, p, n);
+}
+
 bool LogWriter::text(uint32_t tUs, const char* msg) {
     size_t n = 0;
     while (msg[n] != '\0' && n < 255) ++n;
@@ -294,7 +303,8 @@ bool logDecodeFileHeader(const LogRecord& r, LogFileHeader& h) {
     h.sessionId = in.u32();
     h.unixTime = in.u32();
     in.bytes(h.firmware, sizeof h.firmware);
-    if (!in.ok() || h.formatVersion != kLogFormatVersion || h.channelCount != kChannelCount) return false;
+    if (!in.ok() || h.formatVersion < 1 || h.formatVersion > kLogFormatVersion || h.channelCount != kChannelCount)
+        return false;
     for (uint8_t i = 0; i < h.channelCount; ++i) in.bytes(h.tags[i], kLogTagSize);
     return in.ok() && in.atEnd();
 }
@@ -316,6 +326,16 @@ bool logDecodeSample(const LogRecord& r, uint32_t& tickMs, Telemetry& t) {
     t.pumpCmdKrpm[1] = in.f32();
     t.tvcCmdDeg[0] = in.f32();
     t.tvcCmdDeg[1] = in.f32();
+    // Format 1 had no actuator health: 4 bytes shorter.
+    constexpr size_t kV1Len = 4 + 4 + 4 + 8 + 16 + 1 + kChannelCount * 5;
+    if (r.len == kV1Len) {
+        t.actHealth = 0;
+        t.vescFault[0] = t.vescFault[1] = 0;
+    } else {
+        t.actHealth = in.u16();
+        t.vescFault[0] = in.u8();
+        t.vescFault[1] = in.u8();
+    }
     if (in.u8() != kChannelCount) return false;
     for (uint8_t i = 0; i < kChannelCount; ++i) t.value[i] = in.f32();
     for (uint8_t i = 0; i < kChannelCount; ++i) t.status[i] = in.u8();
@@ -384,6 +404,10 @@ bool logDecodeRawAdc(const LogRecord& r, LogRawAdc& meta, int32_t* values) {
     return in.ok() && in.atEnd();
 }
 
+bool logDecodeLimits(const LogRecord& r, LimitsPage& p) {
+    return r.type == LogType::Limits && decodeLimitsPage(r.payload, r.len, p);
+}
+
 const char* logTypeName(LogType t) {
     switch (t) {
         case LogType::FileHeader: return "header";
@@ -394,6 +418,7 @@ const char* logTypeName(LogType t) {
         case LogType::Overrun: return "overrun";
         case LogType::Text: return "text";
         case LogType::Link: return "link";
+        case LogType::Limits: return "limits";
     }
     return "unknown";
 }

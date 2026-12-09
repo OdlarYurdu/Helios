@@ -43,6 +43,11 @@ public:
     uint16_t switches() const { return switches_; }
     uint16_t poweredOutputs() const { return powered_; }
 
+    // What the PCU's actuator drivers would report (act:: bits in
+    // helios/types.h, VESC fault codes): a VESC is offline while its
+    // contactor is open, plus the TvcServoStuck and Vesc1Fault faults.
+    void actuatorHealth(uint16_t& bits, uint8_t vescFault[2]) const;
+
 private:
     float noise(float sd);
     // Pump head rise as a fraction of the design rise (SimFault::PumpRiseLow).

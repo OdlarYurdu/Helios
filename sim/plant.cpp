@@ -252,6 +252,26 @@ void Plant::read(Snapshot& s) {
         v[ch::PT04_1] = 0.0f;
         s.status[ch::PT04_1] = static_cast<uint8_t>(ChannelStatus::WireBroken);
     }
+    if (fault(SimFault::PackTempsNotFitted)) {
+        for (int i = 0; i < 4; ++i) {
+            v[ch::TT37_1 + i] = 0.0f;
+            s.status[ch::TT37_1 + i] = static_cast<uint8_t>(ChannelStatus::NotFitted);
+        }
+    }
+}
+
+void Plant::actuatorHealth(uint16_t& bits, uint8_t vescFault[2]) const {
+    bits = 0;
+    vescFault[0] = vescFault[1] = 0;
+    if (k1Pos_ < 0.5f) bits |= act::Vesc1Offline;
+    if (k2Pos_ < 0.5f) bits |= act::Vesc2Offline;
+    if (fault(SimFault::Vesc1Fault) && k1Pos_ >= 0.5f) {
+        bits |= act::Vesc1Fault;
+        vescFault[0] = 5;  // FET over temperature
+    }
+    const bool servoPower = (switches_ & bit(in::SAFE_CHAIN)) && (switches_ & bit(in::ARM_KEY));
+    if (fault(SimFault::TvcServoStuck) && servoPower && std::fabs(tvcCmd_[0] - tvcDeg_[0]) > 1.0f)
+        bits |= act::Tvc1Fault;
 }
 
 }  // namespace helios::sim
