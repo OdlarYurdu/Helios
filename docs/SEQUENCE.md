@@ -42,7 +42,7 @@ software abort makes sure the sequencer agrees with the hardware.
 
 ### Output stage lost
 
-The 16 outputs are switched by the A20 board on I2C (wiring Rev B.1). When
+The 16 outputs are switched by the A20 board on I2C (wiring Rev B.2). When
 A20 stops answering (3 I2C errors in a row, or a read-back that does not
 match), the firmware drops DO_EN at once: every output is off **in
 hardware**, whatever the expander holds. The PCU then:

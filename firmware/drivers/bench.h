@@ -16,6 +16,10 @@
 //     spin fast), then the set point goes back to 0.
 //   - TVC servos: at most +-servoMaxDeg, released after servoMaxMs.
 //   - "stop" (or an empty line) switches everything off at once.
+//   - "wdt trip" holds the watchdog kicks until the U9 latch reports the trip
+//     on WDT_OK (or wdtTripTimeoutMs passes), then kicks again. Everything
+//     the shell had on is switched off, so after S2 WDT RESET nothing comes
+//     back by itself (ELEC-002 §7.5 step 7).
 //   - While a pump or servo test runs, both TVC servos are powered (the one
 //     not being tested holds 0 deg): the actuator driver powers them as a pair.
 //   The hardware layers still apply: E-stop chain, supply switches, and the
@@ -64,12 +68,13 @@ struct BenchConfig {
     float servoMaxDeg = 10.0f;
     uint32_t servoMaxMs = 10000;
     uint32_t watchPeriodMs = 200;  // 'watch' prints 5 times a second
+    uint32_t wdtTripTimeoutMs = 500;  // U3 must trip in 57-69 ms; well past that = FAIL
 };
 
 // Everything the shell shows that is not in the Snapshot. Filled by the
 // Teensy glue before each line() call.
 struct BenchStatus {
-    // Wiring Rev B.1: AFE-S1..S5, R.0..R.6, T.0..T.7, L.0..L.2 (sensor_frontend.h).
+    // Wiring Rev B.2: AFE-S1..S5, R.0..R.6, T.0..T.7, L.0..L.2 (sensor_frontend.h).
     static constexpr int kAdcs = 5;
     static constexpr int kRtds = 7;
     static constexpr int kTcs = 8;
@@ -111,6 +116,9 @@ public:
     uint16_t outputs() const { return outputs_; }
     bool watching() const { return watch_ != kNone; }
 
+    // True while 'wdt trip' runs: the loop must not kick U3.
+    bool kickPaused() const { return tripping_; }
+
     // Outputs that may be switched here (all but E1, K1, K2).
     static bool outputAllowed(uint8_t output);
 
@@ -132,6 +140,7 @@ private:
     void pump(const char* which, const char* krpm, uint32_t nowMs);
     void servo(const char* which, const char* deg, uint32_t nowMs);
     void stopAll(const char* why);
+    void wdt(const char* arg, uint32_t nowMs, const Snapshot& snap, const BenchStatus& st);
 
     TextSink& out_;
     BenchConfig cfg_;
@@ -144,6 +153,8 @@ private:
     uint32_t servoAt_[2] = {0, 0};
     uint8_t watch_ = kNone;
     uint32_t lastWatchMs_ = 0;
+    bool tripping_ = false;
+    uint32_t tripAt_ = 0;
 };
 
 }  // namespace helios::fw

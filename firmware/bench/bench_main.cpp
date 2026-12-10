@@ -8,7 +8,8 @@
 // the PC). Igniter E1 and contactors K1/K2 are locked off; every output,
 // pump and servo test switches itself off after a few seconds; an empty line
 // stops everything. The 1 ms loop kicks the watchdog U3 like the PCU
-// firmware does, so a hang drops all outputs in hardware.
+// firmware does, so a hang drops all outputs in hardware. 'wdt trip' holds
+// the kicks on purpose to test U3 and the U9 latch (ELEC-002 §7.5 step 7).
 //
 // Before flashing the real PCU firmware again: `pio run -e teensy41 -t upload`.
 
@@ -131,5 +132,6 @@ void loop() {
     actuatorsFill(g_snap, now);
     g_shell.tick(now, g_snap);
     actuatorsApplyCommand(now, g_shell.command(), g_snap);
+    watchdogPause(g_shell.kickPaused());  // 'wdt trip' holds the kicks
     watchdogKick(now);  // only here, at the end of a complete tick
 }

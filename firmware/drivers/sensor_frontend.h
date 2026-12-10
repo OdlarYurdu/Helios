@@ -4,7 +4,7 @@
 // Which chip and pin a channel uses comes from kChannels[].daq in the core
 // (e.g. "S1.2" = ADS131M08 AFE-S1 input 2, "R.3" = MAX31865 #4, "T.0" =
 // MAX31856 #1), so the channel table stays the single source of truth.
-// Wiring schematic Rev B.1 (hardware/wiring):
+// Wiring schematic Rev B.2 (hardware/wiring):
 //
 //   SPI1  S1..S5   5 x ADS131M08 (A11, A12, A13, A16, A17), 4 kSPS, synced,
 //                  read as one burst per DRDY (AdcScheduler)
@@ -95,6 +95,7 @@ struct AnalogCal {
     float v0 = 0.5f, value0 = 0;   // Pot: two points, sensor volts -> value
     float v1 = 4.5f, value1 = 0;
     float wetAboveV = 0;      // PointLevel: 0 = not fitted
+    float brokenBelowV = 0;   // Divider: sensor volts below this = broken wire (live zero), 0 = off
     float dcLoV = -100.0f;    // AccelRms: healthy DC level (mean) at the sensor
     float dcHiV = 100.0f;
     float emptyMvV = 0, fullMvV = 0;  // LoadCellLevel

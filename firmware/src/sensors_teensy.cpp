@@ -1,4 +1,4 @@
-// HELIOS 1 PCU — sensor glue for the Teensy 4.1 (wiring schematic Rev B.1):
+// HELIOS 1 PCU — sensor glue for the Teensy 4.1 (wiring schematic Rev B.2):
 //   SPI1 + decoders U5/U6: AFE-S1..S5 (ADS131M08, DMA bursts on DRDY_S /
 //        DRDY_S2), 3 ADS1220, 7 MAX31865, 8 MAX31856 (blocking, between
 //        bursts)

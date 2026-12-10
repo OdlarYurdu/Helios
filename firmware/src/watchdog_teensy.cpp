@@ -25,6 +25,7 @@ void watchdogBegin() {
 }
 
 void watchdogKick(uint32_t nowMs) { g_wdt.tick(nowMs); }
+void watchdogPause(bool paused) { g_wdt.pause(paused); }
 uint32_t watchdogEdges() { return g_wdt.edges(); }
 uint32_t watchdogLateTicks() { return g_wdt.lateTicks(); }
 

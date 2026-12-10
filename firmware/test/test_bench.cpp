@@ -63,7 +63,7 @@ struct Bench {
     BenchStatus st;
     uint32_t ms = 0;
 
-    Bench() { snap.inputs = static_cast<uint16_t>(bit(in::SAFE_CHAIN) | bit(in::VALVES_SW)); }
+    Bench() { snap.inputs = static_cast<uint16_t>(bit(in::SAFE_CHAIN) | bit(in::VALVES_SW) | bit(in::WDT_OK)); }
     void type(const char* line) { shell.line(line, ms, snap, st); }
     void run(uint32_t n) {
         for (uint32_t i = 0; i < n; ++i) {
@@ -267,6 +267,57 @@ TEST(status_shows_chips_card_and_limits) {
     b.text.clear();
     b.type("frobnicate");
     CHECK(b.text.has("unknown command"));
+}
+
+TEST(wdt_trip_holds_kicks_until_the_latch_trips) {
+    Bench b;
+    b.type("wdt");
+    CHECK(b.text.has("OK (WDT OK on)"));
+    b.type("out V10 on");
+    CHECK(b.shell.outputs() == bit(out::V10_LOX_MAIN));
+    b.text.clear();
+    b.type("wdt trip");
+    CHECK(b.shell.kickPaused());
+    CHECK(b.text.has("Kick stopped"));
+    b.run(60);
+    CHECK(b.shell.kickPaused());  // WDT OK still on: still waiting
+    b.snap.inputs = static_cast<uint16_t>(b.snap.inputs & ~bit(in::WDT_OK));  // U9 tripped
+    b.run(2);
+    CHECK(!b.shell.kickPaused());
+    CHECK(b.text.has("WATCHDOG TRIPPED") && b.text.has("61 ms"));
+    CHECK(b.shell.outputs() == 0);  // nothing comes back after S2
+    b.text.clear();
+    b.type("wdt trip");
+    CHECK(b.text.has("already tripped") && !b.shell.kickPaused());
+    b.type("wdt");
+    CHECK(b.text.has("TRIPPED - press S2"));
+}
+
+TEST(wdt_trip_fails_without_a_trip_and_needs_a20_a21) {
+    Bench b;
+    b.type("wdt trip");
+    b.run(499);
+    CHECK(b.shell.kickPaused());
+    b.run(1);
+    CHECK(!b.shell.kickPaused());
+    CHECK(b.text.has("FAIL: WDT OK still on 500 ms"));
+
+    b.text.clear();
+    b.type("wdt trip");
+    b.type("");  // empty line = stop all, kicking again
+    CHECK(!b.shell.kickPaused());
+    CHECK(b.text.has("cancelled"));
+
+    b.text.clear();
+    b.st.actuatorHealth = act::InputsLost;
+    b.type("wdt trip");
+    CHECK(!b.shell.kickPaused() && b.text.has("A21 not answering"));
+    b.st.actuatorHealth = act::OutputsLost;
+    b.type("wdt trip");
+    CHECK(!b.shell.kickPaused() && b.text.has("A20 not answering"));
+    b.st.actuatorHealth = 0;
+    b.type("wdt frob");
+    CHECK(b.text.has("usage: wdt"));
 }
 
 TEST(line_reader_handles_cr_lf_and_backspace) {

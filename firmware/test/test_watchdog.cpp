@@ -140,6 +140,24 @@ TEST(stop_ends_kicking_for_good) {
     CHECK(u3.tripped);
 }
 
+TEST(pause_trips_u3_and_resume_is_not_late) {
+    // Bench 'wdt trip': the loop runs on, the kicks are held until the latch
+    // trips, then kicking resumes without counting the test gap as late.
+    FakeU3 u3;
+    WatchdogKicker wd(u3);
+    wd.begin(0);
+    runLoop(u3, wd, 1, 100);
+    wd.pause(true);
+    const uint32_t before = wd.edges();
+    runLoop(u3, wd, 100, 170);
+    CHECK(wd.paused() && wd.edges() == before);
+    CHECK(u3.tripped);
+    wd.pause(false);
+    runLoop(u3, wd, 170, 200);
+    CHECK(!wd.paused() && wd.edges() > before);
+    CHECK(wd.lateTicks() == 0 && wd.worstGapMs() == 1);
+}
+
 TEST(millis_wrap_is_not_a_gap) {
     FakeU3 u3;
     WatchdogKicker wd(u3);

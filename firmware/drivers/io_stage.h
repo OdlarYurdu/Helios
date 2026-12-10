@@ -1,5 +1,5 @@
 // HELIOS 1 PCU — the 24 V output stage (A20) and input stage (A21), both on
-// I2C (Teensy pins 18/19, 400 kHz). Wiring schematic Rev B.1, sheets IO_OUT,
+// I2C (Teensy pins 18/19, 400 kHz). Wiring schematic Rev B.2, sheets IO_OUT,
 // IO_IN and PCU:
 //
 //   A20  TCA9555 0x20: P0.0..P1.7 = OUT0..OUT15 -> 74HC541 buffers (their

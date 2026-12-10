@@ -137,7 +137,7 @@ const Key kKeys[] = {
     {nullptr, "tvc.fb2_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10) + kF, 0, 5, "ZT-40-2 feedback wiper at +10 deg [V]."},
 
     // ADS131M08 inputs (+-1.2 V). Divider = volts at the ADC per volt at the sensor.
-    {"Signal conditioning (wiring schematic Rev B.1): the parts on the AFE boards, measure on the bench",
+    {"Signal conditioning (wiring schematic Rev B.2): the parts on the AFE boards, measure on the bench",
      "adc.loop_shunt_ohms", Kind::F32, OFF(loopShuntOhms), 10, 100,
      "4-20 mA transmitters: shunt [ohm] (56: 20 mA -> 1.12 V)."},
     {nullptr, "adc.ratio_divider", Kind::F32, OFF(ratioDivider), 0.05f, 1,
@@ -149,6 +149,8 @@ const Key kKeys[] = {
     {nullptr, "hall.it35_v_per_a", Kind::F32, OFF(acs724VPerA), 0.001f, 1, "IT-35 sensitivity [V/A]."},
     {nullptr, "hall.it35_divider", Kind::F32, OFF(acs724Divider), 0.05f, 1, "IT-35 divider to the ADC."},
     {nullptr, "batt.divider", Kind::F32, OFF(batteryDivider), 0.005f, 0.1f, "ET-36 battery voltage divider (49.0k / 1.00k + AMC1311B: 0.02, 50.4 V -> 1.008 V)."},
+    {nullptr, "batt.broken_below_v", Kind::F32, OFF(batteryBrokenBelowV), 0, 36,
+     "ET-36 live zero [V]: a reading below it is a broken wire, an unplugged pack or a blown fuse (12S never reads under ~36 V). 0 = off."},
     {nullptr, "ntc.r25_ohms", Kind::F32, OFF(ntcR25Ohms), 100, 1000000, "TT-37/38/39 NTC resistance at 25 degC [ohm]."},
     {nullptr, "ntc.beta", Kind::F32, OFF(ntcBeta), 1000, 10000, "NTC B value [K] (B25/85)."},
     {nullptr, "ntc.pullup_ohms", Kind::F32, OFF(ntcPullupOhms), 100, 1000000, "Pull-up from the excitation to the NTC [ohm] (TT-37 on the Teensy: the same value)."},
@@ -529,7 +531,7 @@ ChannelSetup builtInChannel(uint8_t channel) {
         c.nomHigh = kNominalBands[i].high;
         c.nomStates = kNominalBands[i].states;
     }
-    // PT-28 is the absolute Keller PAA-21Y (wiring Rev B.1, SENS_PRESS
+    // PT-28 is the absolute Keller PAA-21Y (wiring Rev B.2, SENS_PRESS
     // note 6). Every other transmitter: gauge until its datasheet says not.
     if (channel == ch::PT28) c.reference = PressureRef::Absolute;
     return c;

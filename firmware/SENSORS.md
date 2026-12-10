@@ -1,4 +1,4 @@
-# HELIOS 1 PCU — SPI sensor layer (wiring Rev B.1)
+# HELIOS 1 PCU — SPI sensor layer (wiring Rev B.2)
 
 Code: `firmware/drivers/{ads131m08,adc_scheduler,ad7606,ads1220,max31865,max31856,sensor_frontend}.*`,
 Teensy glue `firmware/src/sensors_teensy.cpp`, pins `firmware/src/pins.h`,
@@ -34,7 +34,7 @@ Every AFE input has a divider in front of the ±1.2 V ADC input (4:1 for
 | Ratiometric 0.5-4.5 V | PT-03/07/18/20/29 … | `range` min at 0.5 V, max at 4.5 V of +5V_REF | < 0.25 V / > 4.75 V |
 | Hall differential (HASS 400-S) | IT-36 (±400 A) | (V − `hall.it36_zero_v`) / V-per-A, divider 0.5 | ADC saturated either way → WireBroken |
 | Hall (ACS724) | IT-35 (0-20 A) | (V − zero) / V-per-A | < 0.1 V / > 4.9 V |
-| Divider | ET-36 battery voltage | V / `batt.divider` | < −0.02 V / ADC saturated |
+| Divider | ET-36 battery voltage | V / `batt.divider` | < `batt.broken_below_v` (30 V: live zero, the pack is tapped after its fuse, before K1) or < −0.02 V at the ADC (AMC1311B supply lost) / ADC saturated |
 | NTC, 10 k pull-up to +5V_REF, 40 k divider load | TT-38-1/2, TT-39-1/2 | Beta model (`ntc.*`), the divider's load in parallel | R ≥ 0.95 × load → WireBroken |
 | Pot 0.5 / 4.5 V | ZT-40-1/2 (TVC) | −10° / +10° (`tvc.fb*`) | < 0.1 V / > 4.9 V |
 | Point level (diode) | LP-06-25/50/75/100 | wet at ≥ `lp06.wet_above_v` (0.80 V) | ADC saturated / < 0.2 V |

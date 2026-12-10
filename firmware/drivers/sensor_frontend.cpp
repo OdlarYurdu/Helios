@@ -28,7 +28,7 @@ constexpr float kNtcShortFraction = 0.02f;
 
 float clampDiv(float d) { return d > 0 ? d : 1.0f; }
 
-// Scaling by the channel's Signal (wiring schematic Rev B.1), with the
+// Scaling by the channel's Signal (wiring schematic Rev B.2), with the
 // conditioning values from SequencerConfig (limits file):
 //   Loop4to20mA   56 Ω shunt (20 mA -> 1.12 V), span = range.TAG
 //   Ratiometric   0.5..4.5 V sensor on +5V_REF, 4:1 divider, span = range.TAG
@@ -72,6 +72,7 @@ AnalogCal calFor(uint8_t channel, float min, float max, const SequencerConfig& k
         case Signal::Divider:
             c.kind = Conditioning::Divider;
             c.divider = k.batteryDivider;
+            c.brokenBelowV = k.batteryBrokenBelowV;
             break;
         case Signal::Ntc:
             c.kind = Conditioning::Ntc;
@@ -466,10 +467,14 @@ void SensorFrontend::conditionAdc(uint8_t c, float volts, Snapshot& snap) const 
             break;
         }
         case Conditioning::Divider:
+            // Live zero: the pack is measured after its fuse and before K1,
+            // so 0 V is never a healthy reading (ELEC-002 Rev C.1 §6.2.1).
+            // Below brokenBelowV: divider wire broken, pack unplugged or
+            // fuse blown. Below kIsoBrokenV: AMC1311B lost its high-side supply.
             value = volts / div;
-            status = st(volts < kIsoBrokenV ? ChannelStatus::WireBroken
-                        : saturated         ? ChannelStatus::Short
-                                            : ChannelStatus::Ok);
+            status = st(volts < kIsoBrokenV || value < cal.brokenBelowV ? ChannelStatus::WireBroken
+                        : saturated                                     ? ChannelStatus::Short
+                                                                        : ChannelStatus::Ok);
             break;
         case Conditioning::Ntc: {
             // ratio = node / excitation. The divider (loadOhms) sits in

@@ -46,7 +46,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Ground station (Qt 6) | `gui/` | `helios1-ground`: flow diagram, plots, commands with 2-step confirm, go/no-go, event log, CSV recording |
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
-| Wiring | `hardware/` | KiCad 7 project Rev B.1 + `HELIOS1_wiring_schematic_RevB2.pdf` |
+| Wiring | `hardware/` | KiCad 7 project Rev B.2 + `HELIOS1_wiring_schematic_RevB2.pdf` |
 | Tests | `tests/`, `firmware/test/` | 183 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
@@ -63,7 +63,7 @@ design — **must work without software**.
 
 ---
 
-## 3. Wiring plan — schematic Rev B.1 (`hardware/`)
+## 3. Wiring plan — schematic Rev B.2 (`hardware/`)
 
 KiCad 7 project, 11 sheets: 1 overview, 2–3 motor power ch1/ch2, 4 24 V +
 safety chain, 5 PCU (Teensy pin map), 6 pressures (AFE-S1/S2), 7 mixed
@@ -178,7 +178,7 @@ side when they disagree.
 | +5V_REF read-back (S3.6) | **5:1** (40.0k/10.0k) → 1.0 V | valid within ±5 % of 5 V and fresh |
 | IT-36 HASS 400-S | differential, divider 0.5, zero 0 V | ADC saturated either way → WireBroken |
 | IT-35 ACS724 | 4:1 | < 0.1 V / > 4.9 V |
-| ET-36 | 49.0k/1.00k (×0.02) + AMC1311B | < −0.02 V WireBroken, saturated Short |
+| ET-36 | 49.0k/1.00k (×0.02) + AMC1311B | < 30 V (`batt.broken_below_v`, live zero) or < −0.02 V (AMC1311B supply lost) WireBroken, saturated Short |
 | TT-38/39 NTC | 10 k pull-up to +5V_REF, 4:1 divider (40 k load ∥ NTC) | Beta model; R ≥ 0.95 × load → WireBroken |
 | ZT-40 pot | 0.5 V = −10°, 4.5 V = +10° | < 0.1 V / > 4.9 V |
 | LP-06 point level | 1N4148 at 100 µA | wet at ≥ 0.80 V; saturated WireBroken, < 0.2 V Short |
@@ -239,7 +239,7 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.2)
+## 4. Software state (v0.9.3)
 
 ### 4.1 Firmware architecture
 
@@ -298,6 +298,11 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
   1.25; protocol v8; 188 tests.
 - **v0.9.2:** schematic only: KiCad 9 ERC 0 violations (PCU sheet labels
   global); firmware and console as v0.9.1.
+- **v0.9.3:** HEL1-ELEC-002 Rev C.1 (EN + AZ, md / docx / pdf) in
+  `docs/electronics/`, built by `tools/docgen/build_docs.sh`; bench
+  `wdt` / `wdt trip` (ELEC-002 §7.5 step 7); ET-36 live zero
+  (`batt.broken_below_v` 30 V: below = broken wire / pack unplugged / fuse
+  blown); 191 tests.
 
 ### 4.4 Build and test
 
@@ -355,5 +360,6 @@ regenerate the example file.
 | Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB2.pdf` |
 
 Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
-HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
-(26 krpm, Dec 2026), wiring schematic Rev B.1 (10 Dec 2026).
+HEL1-ELEC-002 Rev C.1 (10 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
+and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
+(26 krpm, Dec 2026), wiring schematic Rev B.2 (10 Dec 2026).

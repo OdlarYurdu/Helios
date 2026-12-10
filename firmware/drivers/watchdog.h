@@ -43,6 +43,14 @@ public:
     // 69 ms. For a fault the firmware cannot handle safely itself.
     void stop() { stopped_ = true; }
 
+    // Hold the kicks while paused (bench 'wdt trip' test only). Resuming
+    // starts a fresh gap count, so the test pause is not counted as late.
+    void pause(bool paused) {
+        if (paused_ && !paused) haveLast_ = false;
+        paused_ = paused;
+    }
+    bool paused() const { return paused_; }
+
     bool started() const { return started_; }
     bool stopped() const { return stopped_; }
     uint32_t edges() const { return edges_; }
@@ -54,6 +62,7 @@ private:
     WatchdogConfig cfg_;
     bool started_ = false;
     bool stopped_ = false;
+    bool paused_ = false;
     bool level_ = false;
     bool haveLast_ = false;
     uint32_t lastMs_ = 0;

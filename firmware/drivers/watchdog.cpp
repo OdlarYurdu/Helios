@@ -11,7 +11,7 @@ void WatchdogKicker::begin(uint32_t nowMs) {
 }
 
 void WatchdogKicker::tick(uint32_t nowMs) {
-    if (!started_ || stopped_) return;
+    if (!started_ || stopped_ || paused_) return;
     if (haveLast_) {
         const uint32_t gap = nowMs - lastMs_;  // wraps correctly after 49 days
         if (gap == 0) return;                  // same millisecond: one edge only

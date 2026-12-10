@@ -100,7 +100,7 @@ void BenchShell::help() {
     printf("status              chips, SD card, limits file, Ethernet, VESCs, watchdog\r\n");
     printf("read [TAG]          all channels, or one (e.g. read PT-28)\r\n");
     printf("watch TAG           print one channel 5x a second (any line stops it)\r\n");
-    printf("inputs              the 10 discrete inputs (valve switches, K aux, E-stop, keys)\r\n");
+    printf("inputs              the 11 discrete inputs (valve switches, K aux, E-stop, keys, WDT OK)\r\n");
     printf("can                 VESC 1 and 2 status\r\n");
     printf("out TAG on|off      one output, e.g. out V10 on (off again after %lu s)\r\n",
            static_cast<unsigned long>(cfg_.outputOnMaxMs / 1000));
@@ -109,6 +109,9 @@ void BenchShell::help() {
            static_cast<double>(cfg_.pumpMaxKrpm), static_cast<unsigned long>(cfg_.pumpMaxMs / 1000));
     printf("servo 1|2 DEG       move a TVC servo, max +-%.0f deg, released after %lu s\r\n",
            static_cast<double>(cfg_.servoMaxDeg), static_cast<unsigned long>(cfg_.servoMaxMs / 1000));
+    printf("wdt                 watchdog latch U9 (WDT OK) and kick counters\r\n");
+    printf("wdt trip            stop kicking U3 until the latch trips (test: 'out V10 on' first,\r\n");
+    printf("                    scope on DO_EN_HW); then press S2 WDT RESET\r\n");
     printf("stop                everything off (an empty line does the same)\r\n");
 }
 
@@ -118,7 +121,38 @@ void BenchShell::stopAll(const char* why) {
     pumpKrpm_[0] = pumpKrpm_[1] = 0;
     servoOn_[0] = servoOn_[1] = false;
     watch_ = kNone;
+    if (tripping_) printf("wdt trip cancelled, kicking again\r\n");
+    tripping_ = false;
     if (any) printf("ALL OFF (%s)\r\n", why);
+}
+
+void BenchShell::wdt(const char* arg, uint32_t nowMs, const Snapshot& snap, const BenchStatus& st) {
+    const bool inputsLost = (st.actuatorHealth & act::InputsLost) != 0;
+    const bool latchOk = !inputsLost && (snap.inputs & bit(in::WDT_OK)) != 0;
+    if (arg == nullptr) {
+        printf("Watchdog latch U9: %s\r\n", inputsLost ? "UNKNOWN (A21 not answering)"
+                                          : latchOk  ? "OK (WDT OK on)"
+                                                     : "TRIPPED - press S2 WDT RESET");
+        printf("Watchdog kick: %lu edges, %lu late ticks\r\n", static_cast<unsigned long>(st.watchdogEdges),
+               static_cast<unsigned long>(st.watchdogLate));
+        return;
+    }
+    if (!same(arg, "trip")) {
+        printf("usage: wdt | wdt trip\r\n");
+        return;
+    }
+    if (inputsLost) {
+        printf("A21 not answering: WDT OK cannot be read. Not started.\r\n");
+    } else if (st.actuatorHealth & act::OutputsLost) {
+        printf("A20 not answering: DO_EN is low, so U3 is not watching. Not started.\r\n");
+    } else if (!latchOk) {
+        printf("Latch already tripped: press S2 WDT RESET first.\r\n");
+    } else {
+        tripping_ = true;
+        tripAt_ = nowMs;
+        watch_ = kNone;
+        printf("Kick stopped. U3 must trip in 57-69 ms: every output off, WDT OK off.\r\n");
+    }
 }
 
 void BenchShell::line(const char* text, uint32_t nowMs, const Snapshot& snap, const BenchStatus& st) {
@@ -163,6 +197,8 @@ void BenchShell::line(const char* text, uint32_t nowMs, const Snapshot& snap, co
         out(n > 1 ? tok[1] : nullptr, n > 2 ? tok[2] : nullptr, nowMs, snap);
     } else if (same(tok[0], "pump")) {
         pump(n > 1 ? tok[1] : nullptr, n > 2 ? tok[2] : nullptr, nowMs);
+    } else if (same(tok[0], "wdt")) {
+        wdt(n > 1 ? tok[1] : nullptr, nowMs, snap, st);
     } else if (same(tok[0], "servo")) {
         servo(n > 1 ? tok[1] : nullptr, n > 2 ? tok[2] : nullptr, nowMs);
     } else {
@@ -341,6 +377,23 @@ void BenchShell::servo(const char* w, const char* degArg, uint32_t nowMs) {
 // ---------------------------------------------------------------- time ----
 
 void BenchShell::tick(uint32_t nowMs, const Snapshot& snap) {
+    if (tripping_) {
+        const uint32_t dt = nowMs - tripAt_;
+        if (!(snap.inputs & bit(in::WDT_OK))) {
+            tripping_ = false;
+            stopAll("watchdog trip");
+            printf("WATCHDOG TRIPPED: WDT OK off %lu ms after the last kick (A21 read; the scope on\r\n"
+                   "DO_EN_HW gives the exact time, 57-69 ms). Kicking again; outputs stay off.\r\n"
+                   "Press S2 WDT RESET, then 'wdt' must show OK. Nothing switches on by itself.\r\n> ",
+                   static_cast<unsigned long>(dt));
+        } else if (dt >= cfg_.wdtTripTimeoutMs) {
+            tripping_ = false;
+            stopAll("watchdog test failed");
+            printf("FAIL: WDT OK still on %lu ms after the last kick. U3, U9 or the WDT OK wire\r\n"
+                   "does not work. Kicking again. Do not run the PCU firmware until it is fixed.\r\n> ",
+                   static_cast<unsigned long>(dt));
+        }
+    }
     for (uint8_t o = 0; o < out::COUNT; ++o) {
         if ((outputs_ & bit(o)) && nowMs - outputOnAt_[o] >= cfg_.outputOnMaxMs) {
             outputs_ = static_cast<uint16_t>(outputs_ & ~bit(o));
