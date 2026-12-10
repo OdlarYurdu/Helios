@@ -69,14 +69,19 @@ struct BenchConfig {
 // Everything the shell shows that is not in the Snapshot. Filled by the
 // Teensy glue before each line() call.
 struct BenchStatus {
-    static constexpr int kAdcs = 4;
-    static constexpr int kRtds = 6;
-    static constexpr int kTcs = 6;
+    // Wiring Rev B.1: AFE-S1..S5, R.0..R.6, T.0..T.7, L.0..L.2 (sensor_frontend.h).
+    static constexpr int kAdcs = 5;
+    static constexpr int kRtds = 7;
+    static constexpr int kTcs = 8;
+    static constexpr int kLcs = 3;
     bool adcReady[kAdcs] = {};
     uint32_t adcSamples[kAdcs] = {};
     uint32_t adcBadFrames[kAdcs] = {};
     bool rtdReady[kRtds] = {};
     bool tcReady[kTcs] = {};
+    bool lcReady[kLcs] = {};
+    uint32_t dynSamples = 0;  // AD7606 conversions read
+    float refVolts = 0.0f;    // +5V_REF read-back (AFE-S3 CH6), 0 = not valid
     bool sdMounted = false;
     bool sdLogOk = false;
     LimitsInfo limits;

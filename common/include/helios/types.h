@@ -48,6 +48,7 @@ enum class AbortReason : uint8_t {
     ArmKeyOff,
     ValvesSwitchOff,
     IgniterSwitchOff,
+    OutputStageLost,  // A20 (I2C) not answering: DO_EN dropped, every output off in hardware
 };
 
 const char* abortReasonText(AbortReason r);
@@ -131,8 +132,10 @@ enum : uint16_t {
 }  // namespace flag
 
 // Bits of Telemetry::actHealth: actuator problems the PCU sees (firmware
-// drivers/actuators.cpp). They are REPORTS: none of them aborts, a new abort
-// limit needs team sign-off.
+// drivers/actuators.cpp, drivers/io_expander.cpp). They are REPORTS, except
+// OutputsLost: with the output stage gone the PCU cannot work any valve, so
+// it drops DO_EN (every output off in hardware) and aborts
+// (AbortReason::OutputStageLost).
 namespace act {
 enum : uint16_t {
     Vesc1Offline = 1u << 0,     // no STATUS frame from VESC 1 for 100 ms
@@ -146,8 +149,12 @@ enum : uint16_t {
     LoxMainMismatch = 1u << 8,  // ZSO/ZSC-10 disagree with the V10 command
     FuelMainMismatch = 1u << 9, // ZSO/ZSC-15 disagree with the V15 command
     CanTxDropped = 1u << 10,    // a CAN frame to a VESC could not be queued
+    OutputsLost = 1u << 11,     // A20 output expander not answering: DO_EN dropped
+    InputsLost = 1u << 12,      // A21 input expander not answering: inputs read as off
+    OutputOpenLoad = 1u << 13,  // an output is on but draws no current (coil open, wire off)
+    OutputFault = 1u << 14,     // an output's switch reports a fault (short, overload, overtemp)
 };
-constexpr int kBits = 11;
+constexpr int kBits = 15;
 }  // namespace act
 
 // Short text for one act:: bit, e.g. "VESC 1 offline".

@@ -138,6 +138,12 @@ struct SequencerConfig {
     float wt34ZeroMvV = 0;                 // WT-34 thrust: reading with no thrust
     float wt34KnPerMvV = 2.4517f;          //   500 kg cell at 2 mV/V: 4.903 kN / 2 mV/V
 
+    // A20 output stage: current read-back of each 24 V output (IS -> 1.2k
+    // -> ADS7828). PLACEHOLDER until measured on a known load.
+    float ioIsAmpsPerVolt = 1.87f;         // load A per IS volt (switch k_ILIS / 1.2 kOhm)
+    float ioOpenLoadMa = 20.0f;            // on, settled, below this -> open load (report)
+    float ioIsFaultV = 2.4f;               // IS at or above this -> switch fault (report)
+
     // Redundant sensors (kGroups): when two healthy members disagree. PLACEHOLDER.
     float votePct = 5.0f;                  // apart by more than this % of their mean
     float voteSpanPct = 1.0f;              // ... and by more than this % of the sensor range

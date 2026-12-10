@@ -1,14 +1,15 @@
 // HELIOS 1 firmware — all actuators of the PCU, driven by the core
 // sequencer outputs once per loop:
 //
-//   Sequencer::pumpCommandKrpm(0/1) -> VESC 1 on CAN1 / VESC 2 on CAN2
+//   Sequencer::pumpCommandKrpm(0/1) -> VESC 1 / VESC 2, both on CAN1 (CanHub)
 //   Sequencer::tvcCommandDeg(0/1)   -> TVC servo 1/2 (PWM), feedback ZT-40-1/2
-//   Sequencer::outputs()            -> valve / relay outputs (low-side drivers),
+//   Sequencer::outputs()            -> valve / relay outputs (A20 output stage),
 //                                      or a PWM servo for a valve set up as one
 //
 // Main valve position switches (ZSO/ZSC-10, ZSO/ZSC-15) are checked against
 // the command. Every check here is a REPORT (health bits for telemetry and
-// the log). None of them aborts: new abort limits need team sign-off.
+// the log), except a lost output stage (act::OutputsLost), on which the
+// firmware aborts (Sequencer::setOutputStageOk).
 #pragma once
 
 #include <cstdint>
@@ -37,14 +38,16 @@ struct ActuatorConfig {
     VescConfig vesc[2];
     ServoCal tvc[2];
     uint8_t tvcPwmChannel[2] = {0, 1};
-    // All valves are 24 V solenoids on low-side drivers (HEL1-ELEC-002 §6.4)
-    // unless set to Servo here.
+    // All valves are 24 V solenoids on the A20 high-side switches unless set
+    // to Servo here.
     ValveDrive valve[out::COUNT];
     uint16_t valveTravelMs = 1000;  // PLACEHOLDER: main valve open/close time
 
     ActuatorConfig() {
-        vesc[0].controllerId = 10;  // VESC 1, LOX pump, CAN1
-        vesc[1].controllerId = 11;  // VESC 2, fuel pump, CAN2
+        vesc[0].controllerId = 1;  // VESC 1, LOX pump
+        vesc[1].controllerId = 2;  // VESC 2, fuel pump
+        vesc[0].ourId = 100;       // both on CAN1: each driver its own reply id
+        vesc[1].ourId = 101;
     }
 };
 
@@ -68,7 +71,8 @@ struct ActuatorCommand {
 
 class Actuators {
 public:
-    Actuators(CanBus& can1, CanBus& can2, PwmOut& pwm, OutputPort& port,
+    // vesc1Bus / vesc2Bus: on the PCU two ports of one CanHub on CAN1.
+    Actuators(CanBus& vesc1Bus, CanBus& vesc2Bus, PwmOut& pwm, OutputPort& port,
               const ActuatorConfig& cfg = ActuatorConfig{});
 
     // Call once per loop, after Sequencer::step().

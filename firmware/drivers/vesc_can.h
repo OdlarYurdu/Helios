@@ -1,4 +1,5 @@
-// HELIOS 1 firmware — VESC 75/300 over CAN (one VESC per bus).
+// HELIOS 1 firmware — VESC 75/300 over CAN (both VESCs on CAN1, through
+// CanHub: each driver keeps the frames of its own controller id).
 //
 // Protocol: VESC firmware (vedderb/bldc, comm/comm_can.c). Extended 29-bit
 // ids, id = (packet << 8) | controller id, payload big-endian.
@@ -57,8 +58,8 @@ const char* faultText(uint8_t code);
 }  // namespace vesc
 
 struct VescConfig {
-    uint8_t controllerId = 10;      // set the same id in VESC Tool
-    uint8_t ourId = 100;            // PCU id for replies; must not clash
+    uint8_t controllerId = 1;       // set the same id in VESC Tool
+    uint8_t ourId = 100;            // PCU id for this driver's replies (100, 101): one per VESC on the bus
     // Motor pole pairs: ERPM = rpm x pole pairs. PLACEHOLDER: owed by the
     // pump team (motor not chosen yet).
     uint8_t polePairs = 1;

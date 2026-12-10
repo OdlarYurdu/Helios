@@ -1,18 +1,22 @@
 // helios headers first: Arduino.h defines a bit() macro (see the header).
 #include "actuators.h"
 #include "actuators_teensy.h"
+#include "can_hub.h"
+#include "io_stage.h"
 #include "local_io.h"
 
 #include <Arduino.h>
 #include <FlexCAN_T4.h>
 #include <Servo.h>
+#include <Wire.h>
 
 #include "pins.h"
 
 namespace helios::fw {
 namespace {
 
-// One isolated CAN bus per VESC, 500 kbit/s (VESC default).
+// CAN1, 500 kbit/s (VESC default): both VESCs, through an isolated
+// transceiver (U2). CAN2 is reserved.
 template <CAN_DEV_TABLE Bus>
 class TeensyCan : public CanBus {
 public:
@@ -62,53 +66,45 @@ private:
     Servo servo_[pins::kServoCount];
 };
 
-// Discrete I/O through one bit-banged shift chain with a shared clock:
-//   outputs: 2 x TPIC6B595 (SER in, RCK latch, /G enable, pulled up on the
-//            board so every output is off from power-on until begin()),
-//   inputs:  2 x 74HC165 (PL load, Q7 out), behind 24 V optocouplers.
-// One exchange() loads the inputs, clocks 16 bits each way (bit 15 first)
-// and latches the outputs: about 5 µs.
-class ShiftChain : public OutputPort {
+// Wire on pins 18/19 at 400 kHz. A transfer that is not acknowledged returns
+// false (counted by the stages).
+class TeensyI2c : public I2cBus {
 public:
     void begin() {
-        pinMode(pins::kIoClk, OUTPUT);
-        pinMode(pins::kIoSer, OUTPUT);
-        pinMode(pins::kIoRck, OUTPUT);
-        pinMode(pins::kIoPl, OUTPUT);
-        pinMode(pins::kIoG, OUTPUT);
-        pinMode(pins::kIoQ7, INPUT);
-        digitalWriteFast(pins::kIoG, HIGH);  // outputs off
-        digitalWriteFast(pins::kIoPl, HIGH);
-        exchange(0);
-        digitalWriteFast(pins::kIoG, LOW);   // enable, all still off
+        Wire.begin();
+        Wire.setClock(400000);
     }
-    void write(uint16_t bits) override {
-        if (bits != out_) exchange(bits);
+    bool write(uint8_t addr, const uint8_t* d, size_t n) override {
+        Wire.beginTransmission(addr);
+        Wire.write(d, n);
+        return Wire.endTransmission() == 0;
     }
-    // Re-latches the current outputs and returns the raw input bits.
-    uint16_t readInputs() { return exchange(out_); }
+    bool writeRead(uint8_t addr, const uint8_t* tx, size_t ntx, uint8_t* rx, size_t n) override {
+        Wire.beginTransmission(addr);
+        Wire.write(tx, ntx);
+        if (Wire.endTransmission(false) != 0) return false;
+        if (Wire.requestFrom(addr, static_cast<uint8_t>(n)) != n) return false;
+        for (size_t i = 0; i < n; ++i) rx[i] = static_cast<uint8_t>(Wire.read());
+        return true;
+    }
+};
+
+class PinOut : public DigitalOut {
+public:
+    explicit PinOut(uint8_t pin) : pin_(pin) {}
+    void write(bool high) override { digitalWriteFast(pin_, high ? HIGH : LOW); }
 
 private:
-    uint16_t exchange(uint16_t outBits) {
-        digitalWriteFast(pins::kIoPl, LOW);  // load the inputs
-        delayNanoseconds(100);
-        digitalWriteFast(pins::kIoPl, HIGH);
-        uint16_t in = 0;
-        for (int i = 15; i >= 0; --i) {
-            in = static_cast<uint16_t>((in << 1) | (digitalReadFast(pins::kIoQ7) ? 1u : 0u));
-            digitalWriteFast(pins::kIoSer, (outBits >> i) & 1u);
-            delayNanoseconds(50);
-            digitalWriteFast(pins::kIoClk, HIGH);
-            delayNanoseconds(50);
-            digitalWriteFast(pins::kIoClk, LOW);
-        }
-        digitalWriteFast(pins::kIoRck, HIGH);
-        delayNanoseconds(50);
-        digitalWriteFast(pins::kIoRck, LOW);
-        out_ = outBits;
-        return in;
-    }
-    uint16_t out_ = 0;
+    uint8_t pin_;
+};
+
+class PinIn : public DigitalIn {
+public:
+    explicit PinIn(uint8_t pin) : pin_(pin) {}
+    bool read() const override { return digitalReadFast(pin_); }
+
+private:
+    uint8_t pin_;
 };
 
 // Pulse inputs: one interrupt per rising edge.
@@ -125,9 +121,13 @@ void onPulse() {
 }
 
 TeensyCan<CAN1> g_can1;
-TeensyCan<CAN2> g_can2;
+CanHub g_hub(g_can1);
 TeensyServos g_servos;
-ShiftChain g_io;
+TeensyI2c g_i2c;
+PinOut g_doEn(pins::kDoEn);
+PinIn g_dioInt(pins::kDioInt);
+OutputStage* g_out = nullptr;
+InputStage g_in(g_i2c, &g_dioInt);
 Actuators* g_act = nullptr;
 LocalInputs* g_local = nullptr;
 uint16_t g_adc[LocalIoConfig::kAdcCount] = {};
@@ -136,32 +136,44 @@ uint8_t g_adcNext = 0;
 }  // namespace
 
 void actuatorsBegin() {
-    g_io.begin();
+    // DO_EN low first (it also has a pull-down): every output off in hardware.
+    pinMode(pins::kDoEn, OUTPUT);
+    digitalWriteFast(pins::kDoEn, LOW);
+    for (uint8_t p : pins::kServoPwm) {
+        pinMode(p, OUTPUT);
+        digitalWriteFast(p, LOW);
+    }
+    pinMode(pins::kDioInt, INPUT_PULLUP);
+    g_i2c.begin();
+    g_in.begin(millis());
     g_can1.begin();
-    g_can2.begin();
 
     analogReadResolution(12);
     analogReadAveraging(4);
-    static_assert(pins::kPulsePinned == 3, "attach one interrupt per pulse pin below");
+    static_assert(pins::kPulsePinned == LocalIoConfig::kPulseCount, "one interrupt per pulse pin below");
     for (uint8_t i = 0; i < pins::kPulsePinned; ++i) pinMode(pins::kPulseIn[i], INPUT);
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[0]), onPulse<0>, RISING);
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[1]), onPulse<1>, RISING);
     attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[2]), onPulse<2>, RISING);
+    attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[3]), onPulse<3>, RISING);
+    attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[4]), onPulse<4>, RISING);
+    attachInterrupt(digitalPinToInterrupt(pins::kPulseIn[5]), onPulse<5>, RISING);
 }
 
 void actuatorsConfigure(const Limits& limits) {
     if (g_act) return;  // once: the limits are locked after boot
-    static Actuators act(g_can1, g_can2, g_servos, g_io, actuatorConfigFrom(limits));
-    LocalIoConfig cfg = localIoConfigFrom(limits);
-    cfg.pulseWired = static_cast<uint8_t>((1u << pins::kPulsePinned) - 1u);  // HS3..HS5: stage 2
-    static LocalInputs local(cfg);
+    static OutputStage out(g_i2c, g_doEn, outputStageConfigFrom(limits));
+    out.begin(millis());  // every output off, then DO_EN high
+    g_out = &out;
+    static Actuators act(g_hub.port(0), g_hub.port(1), g_servos, out, actuatorConfigFrom(limits));
+    static LocalInputs local(localIoConfigFrom(limits));
     g_local = &local;
     g_act = &act;
 }
 
 void actuatorsFill(Snapshot& snap, uint32_t nowMs) {
-    // One ADC channel per millisecond (each one every 6 ms): analogRead blocks.
-    g_adc[g_adcNext] = static_cast<uint16_t>(analogRead(pins::kAnalogIn[g_adcNext]));
+    // One NTC per millisecond (each every 4 ms): analogRead blocks ~10 µs.
+    g_adc[g_adcNext] = static_cast<uint16_t>(analogRead(pins::kNtcIn[g_adcNext]));
     g_adcNext = static_cast<uint8_t>((g_adcNext + 1) % LocalIoConfig::kAdcCount);
 
     PulseSample hs[LocalIoConfig::kPulseCount];
@@ -173,20 +185,26 @@ void actuatorsFill(Snapshot& snap, uint32_t nowMs) {
     }
     interrupts();
 
-    const uint16_t inputs = g_io.readInputs();
+    const uint16_t inputs = g_in.read(nowMs);
     if (g_act && g_local) g_local->fill(snap, nowMs, inputs, g_adc, hs, g_act->vesc(0), g_act->vesc(1));
 }
 
 void actuatorsApply(uint32_t nowMs, const Sequencer& seq, const Snapshot& snap) {
-    if (g_act) g_act->update(nowMs, ActuatorCommand::from(seq), snap);
+    if (!g_act) return;
+    g_act->update(nowMs, ActuatorCommand::from(seq), snap);
+    g_out->service(nowMs);  // the outputs reach A20 in the same loop
 }
 
 void actuatorsApplyCommand(uint32_t nowMs, const ActuatorCommand& cmd, const Snapshot& snap) {
-    if (g_act) g_act->update(nowMs, cmd, snap);
+    if (!g_act) return;
+    g_act->update(nowMs, cmd, snap);
+    g_out->service(nowMs);
 }
 
 void actuatorsHealth(uint16_t& bits, uint8_t vescFault[2]) {
-    bits = g_act ? g_act->health() : 0;
+    bits = g_act ? g_act->health() : act::OutputsLost;
+    if (g_out) bits = static_cast<uint16_t>(bits | g_out->health());  // also between update() calls
+    if (g_in.lost()) bits |= act::InputsLost;
     vescFault[0] = g_act ? g_act->vesc(0).fault : 0;
     vescFault[1] = g_act ? g_act->vesc(1).fault : 0;
 }

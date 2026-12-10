@@ -173,6 +173,13 @@ const Key kKeys[] = {
     {nullptr, "loadcell.wt34_kn_per_mvv", Kind::F32, OFF(wt34KnPerMvV), 0, 100,
      "WT-34 thrust per mV/V [kN] (500 kg cell at 2 mV/V: 2.4517). 0 = not fitted."},
 
+    {"Output stage (A20) current read-back, PLACEHOLDER until measured", "io.is_amps_per_volt", Kind::F32,
+     OFF(ioIsAmpsPerVolt), 0.01f, 100, "Load current per volt on a switch's IS resistor [A/V]."},
+    {nullptr, "io.open_load_ma", Kind::F32, OFF(ioOpenLoadMa), 0, 1000,
+     "An output on (settled 200 ms) drawing less than this reports 'open load' [mA]. Report only."},
+    {nullptr, "io.is_fault_v", Kind::F32, OFF(ioIsFaultV), 0.5f, 2.5f,
+     "IS at or above this reports a switch fault [V] (ADS7828 full scale 2.5 V). Report only."},
+
     {"Redundant sensors (two or three of a kind, voted), PLACEHOLDER", "vote.tolerance_pct", Kind::F32, OFF(votePct), 0.5f, 50,
      "Two healthy sensors disagree when further apart than this % of their mean ..."},
     {nullptr, "vote.tolerance_span_pct", Kind::F32, OFF(voteSpanPct), 0, 20, "... and than this % of the sensor range."},
@@ -409,8 +416,11 @@ const char* crossCheck(const Limits& l) {
         for (float v : {c.tvcFbVoltsAtMinus10[i], c.tvcFbVoltsAtPlus10[i]})
             if (!(v >= 0.25f && v <= 4.5f)) return i ? "tvc.fb2_v_* between 0.25 and 4.5 V" : "tvc.fb1_v_* between 0.25 and 4.5 V";
     }
+    // Both VESCs share CAN1: each needs its own id, and neither may use the
+    // PCU's reply ids (100 for VESC 1, 101 for VESC 2).
     for (uint32_t id : c.vescCanId)
-        if (id == 100) return "vesc.*_can_id is not 100 (the PCU's own CAN id)";
+        if (id == 100 || id == 101) return "vesc.*_can_id is not 100 or 101 (the PCU's own CAN ids)";
+    if (c.vescCanId[0] == c.vescCanId[1]) return "vesc.lox_can_id and vesc.fuel_can_id differ (one CAN bus)";
     // The ADS131M08 reads +-1.2 V: each sensor's top must fit after its divider.
     if (!(c.loopShuntOhms * 0.021f <= 1.2f)) return "adc.loop_shunt_ohms: 21 mA must stay under 1.2 V";
     if (!(4.75f * c.ratioDivider <= 1.2f)) return "adc.ratio_divider: 4.75 V must stay under 1.2 V";

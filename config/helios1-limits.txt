@@ -202,6 +202,14 @@ loadcell.wt34_zero_mvv = 0
 # WT-34 thrust per mV/V [kN] (500 kg cell at 2 mV/V: 2.4517). 0 = not fitted. Allowed 0 .. 100.
 loadcell.wt34_kn_per_mvv = 2.4517
 
+# --- Output stage (A20) current read-back, PLACEHOLDER until measured ---
+# Load current per volt on a switch's IS resistor [A/V]. Allowed 0.01 .. 100.
+io.is_amps_per_volt = 1.87
+# An output on (settled 200 ms) drawing less than this reports 'open load' [mA]. Report only. Allowed 0 .. 1000.
+io.open_load_ma = 20
+# IS at or above this reports a switch fault [V] (ADS7828 full scale 2.5 V). Report only. Allowed 0.5 .. 2.5.
+io.is_fault_v = 2.4
+
 # --- Redundant sensors (two or three of a kind, voted), PLACEHOLDER ---
 # Two healthy sensors disagree when further apart than this % of their mean ... Allowed 0.5 .. 50.
 vote.tolerance_pct = 5

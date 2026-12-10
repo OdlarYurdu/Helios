@@ -18,11 +18,14 @@ public:
 };
 
 // The 16 discrete valve/relay outputs (bits of helios::out). Written once per
-// loop; the glue maps each bit to its low-side driver pin.
+// loop. On the PCU: the A20 output stage (drivers/io_stage.h).
 class OutputPort {
 public:
     virtual ~OutputPort() = default;
     virtual void write(uint16_t bits) = 0;
+    // act:: bits the output stage reports (OutputsLost, OutputOpenLoad,
+    // OutputFault); 0 for a port that cannot tell.
+    virtual uint16_t health() const { return 0; }
 };
 
 }  // namespace fw

@@ -62,6 +62,12 @@ public:
     // Operator command from the ground station.
     AckResult command(const Command& c, uint32_t nowMs, const Snapshot& s);
 
+    // The PCU's output stage (A20: I2C expander, DO_EN) works. false: every
+    // output is already off in hardware, so the sequencer aborts (a hot
+    // abort still stops the pumps over CAN) and refuses ARM until it is back.
+    void setOutputStageOk(bool ok, uint32_t nowMs);
+    bool outputStageOk() const { return outputStageOk_; }
+
     State state() const { return state_; }
     uint16_t outputs() const { return outputs_; }
     float pumpCommandKrpm(int pump) const { return pump_[pump & 1]; }
@@ -128,6 +134,7 @@ private:
 
     uint16_t outputs_ = 0;
     uint16_t manual_ = 0;
+    bool outputStageOk_ = true;
     float pump_[2] = {0, 0};
     float pumpAtShutdown_[2] = {0, 0};
 
