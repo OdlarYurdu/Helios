@@ -43,6 +43,7 @@ enum : uint8_t {
     ARM_KEY,     // 24V_ARM
     VALVES_SW,   // 24V_VALVE
     IGNITER_SW,  // 24V_IGN
+    WDT_OK,      // U9 watchdog latch Q (3.3 V logic, not a 24 V input): low = tripped
     COUNT
 };
 }  // namespace in

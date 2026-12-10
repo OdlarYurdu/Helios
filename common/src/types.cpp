@@ -40,7 +40,7 @@ const char* abortReasonText(AbortReason r) {
         case AbortReason::ArmKeyOff: return "ARM key turned off";
         case AbortReason::ValvesSwitchOff: return "VALVES switch turned off";
         case AbortReason::IgniterSwitchOff: return "IGNITER switch turned off";
-        case AbortReason::OutputStageLost: return "valve output stage (A20) not answering: every output switched off";
+        case AbortReason::OutputStageLost: return "valve output stage (A20) lost or watchdog latched: every output switched off";
     }
     return "?";
 }
@@ -88,6 +88,7 @@ const char* actuatorBitText(uint16_t b) {
         case act::InputsLost: return "input stage (A21) not answering: inputs read as off";
         case act::OutputOpenLoad: return "an output is on but draws no current (open coil)";
         case act::OutputFault: return "an output switch reports a fault (short or overload)";
+        case act::WdtLatched: return "watchdog latched (U9): all outputs off until WDT RESET (S2) or power-off";
         default: break;
     }
     return "?";

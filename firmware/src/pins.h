@@ -38,11 +38,13 @@ constexpr uint8_t kFastReset = 31;    // FAST_RST, active high (10k pull-down)
 // A20: TCA9555 0x20, ADS7828 0x48 / 0x49. A21: TCA9555 0x21.
 constexpr uint8_t kI2cSda = 18, kI2cScl = 19;
 constexpr uint8_t kDioInt = 24;       // A21 TCA9555 INT, active low (open drain)
-constexpr uint8_t kDoEn = 6;          // DO_EN: high = outputs may switch (AND U3 watchdog), 10k pull-down
+constexpr uint8_t kDoEn = 6;          // DO_EN: high = outputs may switch (AND U9 latch); also U3 SET1. 10k pull-down
 
 // ---- [wdt] external watchdog U3 (TPS3431 on 3.3 V) ----------------------------
-// Toggled once per 1 ms loop tick; no edge for > 10 ms and U3 drops
-// DO_EN_HW, so every output loses its drive in hardware.
+// Toggled once per 1 ms loop tick. U3 runs while DO_EN is high (SET1 = DO_EN);
+// no edge for 57-69 ms (CWD = 100 pF) and WDO clears the U9 latch: DO_EN_HW
+// stays low, every output loses its drive in hardware, until S2 WDT RESET or
+// power-off. The latch state comes back on A21 IN10 (in::WDT_OK).
 constexpr uint8_t kWatchdogKick = 5;
 
 // ---- CAN: both VESCs on CAN1, 500 kbit/s -------------------------------------

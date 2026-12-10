@@ -89,8 +89,14 @@ bool OutputStage::begin(uint32_t nowMs) {
     errRun_ = 0;
     lost_ = false;
     lastVerifyMs_ = lastSenseMs_ = nowMs;
-    doEn_.write(true);
+    doEn_.write(!held_);
     return true;
+}
+
+void OutputStage::hold(bool h) {
+    if (h == held_) return;
+    held_ = h;
+    doEn_.write(!held_ && !lost_);
 }
 
 void OutputStage::service(uint32_t nowMs) {

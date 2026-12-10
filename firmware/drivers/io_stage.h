@@ -3,12 +3,14 @@
 // IO_IN and PCU:
 //
 //   A20  TCA9555 0x20: P0.0..P1.7 = OUT0..OUT15 -> 74HC541 buffers (their
-//        /OE from DO_EN_HW: DO_EN from the Teensy AND the U3 watchdog) ->
+//        /OE from DO_EN_HW: DO_EN from the Teensy AND the U9 watchdog latch) ->
 //        16 high-side switches with current sense.
-//        IS of each switch -> 1.2k to 0V -> ADS7828 0x48 (OUT0..7) and 0x49
-//        (OUT8..15), 12 bit, internal 2.5 V reference.
-//   A21  TCA9555 0x21: P0.0..P1.1 = IN0..IN9 (ISO1212, 24 V inputs), INT ->
-//        DIO_INT (pin 24, low when an input changed).
+//        IS of each switch -> 1.2k to 0V (5V6 zener, 10k + BAT54S clamp)
+//        -> ADS7828 0x48 (OUT0..7) and 0x49 (OUT8..15), 12 bit, internal
+//        2.5 V reference. A switch fault drives IS to the clamp: full scale.
+//   A21  TCA9555 0x21: P0.0..P1.1 = IN0..IN9 (ISO1212, 24 V inputs),
+//        P1.2 = IN10 WDT_OK (3.3 V, U9 latch Q), INT -> DIO_INT (pin 24,
+//        low when an input changed).
 //
 // OutputStage keeps DO_EN low until the expander is set up with every output
 // off, and drops it again when the expander stops answering (lostAfter I2C
@@ -72,7 +74,7 @@ private:
 struct OutputStageConfig {
     uint8_t expander = 0x20;
     uint8_t sense[2] = {0x48, 0x49};
-    float isAmpsPerVolt = 1.87f;   // load A per IS volt (switch k_ILIS / 1.2 kOhm). PLACEHOLDER: measure
+    float isAmpsPerVolt = 1.25f;   // load A per IS volt (k_ILIS 1500 typ / 1.2 kOhm). PLACEHOLDER: measure
     float openLoadA = 0.020f;      // on, but less than this -> open load
     float isFaultV = 2.4f;         // IS at or above this -> switch fault (fault current, clamped)
     uint16_t settleMs = 200;       // after switching on, before the open-load check
@@ -97,6 +99,12 @@ public:
     void write(uint16_t bits) override { wanted_ = bits; }
     // Call once per loop, right after write().
     void service(uint32_t nowMs);
+    // Hold DO_EN low while h (the U9 watchdog latch has tripped): the
+    // outputs are off in hardware anyway, and DO_EN low also switches U3 off
+    // (SET1 = DO_EN), so no more timeouts. Released: DO_EN high again
+    // (unless lost) with the outputs the sequencer wants now.
+    void hold(bool h);
+    bool held() const { return held_; }
 
     uint16_t health() const override;
     bool lost() const { return lost_; }
@@ -117,6 +125,7 @@ private:
     uint16_t wanted_ = 0;
     uint16_t sent_ = 0;
     bool lost_ = true;
+    bool held_ = false;
     uint8_t errRun_ = 0;
     uint32_t errors_ = 0;
     uint32_t lastRetryMs_ = 0;

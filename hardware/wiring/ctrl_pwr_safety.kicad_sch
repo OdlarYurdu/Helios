@@ -209,9 +209,6 @@
 (wire (pts (xy 96.52 139.7) (xy 101.6 139.7)) (stroke (width 0) (type default)) (uuid 966757ae-4067-5444-8a57-106f90dfdbba))
 (global_label "+15V_A" (shape passive) (at 101.6 139.7 0) (fields_autoplaced) (effects (font (size 1.27 1.27)) (justify left)) (uuid 999e2eee-d56c-5cc1-a3a1-0886593fd7ad)
   (property "Intersheetrefs" "${INTERSHEET_REFS}" (at 101.6 139.7 0) (effects (font (size 1.27 1.27)) hide)))
-(wire (pts (xy 96.52 142.24) (xy 101.6 142.24)) (stroke (width 0) (type default)) (uuid ee0bdec6-4fa4-56bc-bd93-07f108cf1175))
-(global_label "-15V_A" (shape passive) (at 101.6 142.24 0) (fields_autoplaced) (effects (font (size 1.27 1.27)) (justify left)) (uuid cdd1cb22-55d9-567a-84af-8ca5569191e8)
-  (property "Intersheetrefs" "${INTERSHEET_REFS}" (at 101.6 142.24 0) (effects (font (size 1.27 1.27)) hide)))
 (wire (pts (xy 96.52 144.78) (xy 101.6 144.78)) (stroke (width 0) (type default)) (uuid 5fc0fa92-c5b9-542a-9e3b-09244b4702c6))
 (global_label "0V" (shape passive) (at 101.6 144.78 0) (fields_autoplaced) (effects (font (size 1.27 1.27)) (justify left)) (uuid 8c3997ca-0b09-5c6a-85b6-1c59dec9775f)
   (property "Intersheetrefs" "${INTERSHEET_REFS}" (at 101.6 144.78 0) (effects (font (size 1.27 1.27)) hide)))
@@ -477,4 +474,5 @@
   (instances (project "HELIOS1_wiring" (path "/8d489326-5af8-5914-b3cc-04edfb9128b3/c5fcd689-cf03-5057-8c31-bdb6bf275c44" (reference "KI1") (unit 1))))
 )
 
+(no_connect (at 96.52 142.24) (uuid 25d2f85a-7f42-474a-afbf-bd3410ee84ac))
 )

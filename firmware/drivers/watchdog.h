@@ -1,9 +1,13 @@
 // HELIOS 1 PCU — kick for the external watchdog U3 (safety layer L4).
 //
 // HEL1-ELEC-001 §9 / ELEC-002 §6.6: the firmware toggles the WDT_KICK line
-// from the 1 kHz loop. If the loop stops for more than 10 ms, U3 stops seeing
-// edges and drops DO_EN_HW: all 16 outputs lose power in hardware (mains
-// close, vents open, contactors and igniter off), whatever the firmware does.
+// from the 1 kHz loop. U3 is a TPS3431 with CWD = 100 pF: if the loop stops
+// for 57-69 ms (63 typ; the part cannot go shorter, so ELEC-002's 10 ms is
+// changed to this), WDO clears the U9 latch and DO_EN_HW drops: all 16 outputs
+// lose power in hardware (mains close, vents open, contactors and igniter
+// off), whatever the firmware does, until S2 WDT RESET or power-off.
+// U3 only runs while DO_EN is high (SET1 = DO_EN), so a slow boot (SD card,
+// Ethernet) never trips it: DO_EN goes high from loop(), after kicking began.
 //
 // So the kick must come from the end of the 1 ms tick, after the sequencer has
 // run and the outputs were written, never from a timer interrupt: an interrupt
@@ -20,7 +24,7 @@ namespace helios::fw {
 
 struct WatchdogConfig {
     // A gap between two ticks longer than this is counted as late
-    // (the loop is slow but not dead: U3 trips only after 10 ms).
+    // (the loop is slow but not dead: U3 trips only after 57 ms at the least).
     uint32_t lateGapMs = 3;
 };
 
@@ -36,7 +40,7 @@ public:
     void tick(uint32_t nowMs);
 
     // Stop kicking for good (until reset): U3 then drops every output within
-    // about 10 ms. For a fault the firmware cannot handle safely itself.
+    // 69 ms. For a fault the firmware cannot handle safely itself.
     void stop() { stopped_ = true; }
 
     bool started() const { return started_; }

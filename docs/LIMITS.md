@@ -166,9 +166,9 @@ together*) when a sensor's top would not fit after its divider.
 
 | Keys | Built-in | Meaning |
 |---|---|---|
-| `io.is_amps_per_volt` | 1.87 A/V | load current per volt on a switch's 1.2 kΩ IS resistor (k_ILIS / 1.2 kΩ). PLACEHOLDER: measure |
+| `io.is_amps_per_volt` | 1.25 A/V | load current per volt on a switch's 1.2 kΩ IS resistor (k_ILIS / 1.2 kΩ; BTT6050-1ERA k_ILIS 1500 typ). PLACEHOLDER: measure |
 | `io.open_load_ma` | 20 mA | an output on for 200 ms that draws less reports *open load* (report only) |
-| `io.is_fault_v` | 2.4 V | IS at or above this reports a switch fault (report only) |
+| `io.is_fault_v` | 2.4 V | IS at or above this reports a switch fault or ≥ 3 A (report only; a fault drives IS to the clamp, full scale) |
 
 A20 not answering on I2C is not a setting: it always drops DO_EN and aborts
 ([SEQUENCE.md](SEQUENCE.md), *Output stage lost*).

@@ -150,9 +150,9 @@ TEST(local_inputs_and_spi_channels_untouched) {
     Io io(cfg);
     io.snap.value[ch::PT04] = 3.7f;                       // set by [sensors]
     io.snap.status[ch::PT04] = st(ChannelStatus::Ok);
-    io.inputs = static_cast<uint16_t>(bit(in::SAFE_CHAIN) | 0xFC00);  // junk above bit 9
+    io.inputs = static_cast<uint16_t>(bit(in::SAFE_CHAIN) | bit(in::WDT_OK) | 0xF800);  // junk above bit 10
     io.fill(0);
-    CHECK(io.snap.inputs == (bit(in::SAFE_CHAIN) | bit(in::ARM_KEY)));
+    CHECK(io.snap.inputs == (bit(in::SAFE_CHAIN) | bit(in::ARM_KEY) | bit(in::WDT_OK)));
     CHECK(io.snap.value[ch::PT04] == 3.7f);
     CHECK(io.snap.status[ch::PT04] == st(ChannelStatus::Ok));
 }

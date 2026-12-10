@@ -18,10 +18,18 @@ Code: `drivers/vesc_can.*`, `drivers/can_hub.*`, `drivers/servo.*`,
 
 - U1 TCA9555 at 0x20 → 74HC541 buffers → 16 × BTT6050-1ERA (PROFET+ 24 V,
   one IS pin each). The buffers' /OE comes from DO_EN_HW (DO_EN pin 6 AND the
-  U3 watchdog): **DO_EN low = every switch input low = all off**, whatever
+  U9 watchdog latch): **DO_EN low = every switch input low = all off**, whatever
   the expander holds. 10 k pull-downs keep every input low at power-on.
-- Start-up (`actuatorsConfigure`): DO_EN low, expander outputs all 0, pins as
-  outputs, read back; only then DO_EN high.
+- Start-up: DO_EN stays low through `setup()`. The first `service()` from
+  `loop()` (after the watchdog kicking has started) sets the expander up:
+  outputs all 0, pins as outputs, read back; only then DO_EN high. DO_EN is
+  also U3's SET1, so the watchdog runs only from then on.
+- **Watchdog latch** (U9, wiring Rev B.2): U3 timing out once (57–69 ms
+  without a kick) clears U9 and DO_EN_HW stays low until S2 WDT RESET or
+  power-off. U9 Q comes back as input 10 `WDT_OK` (A21). Low → the firmware
+  holds DO_EN low (`OutputStage::hold`), reports `act::WdtLatched`, and
+  `main.cpp` treats it like a lost A20: abort, ARM refused. After S2 the
+  outputs come back as the sequencer wants them now (all off after an abort).
 - Every write is verified: the output register is read back every 50 ms.
 - **Lost**: 3 I2C errors in a row (or a read-back that does not match) →
   DO_EN low at once, `act::OutputsLost`. `main.cpp` hands it to
@@ -29,13 +37,15 @@ Code: `drivers/vesc_can.*`, `drivers/can_hub.*`, `drivers/servo.*`,
   `Output stage lost` (the PCU can no longer switch a valve) and ARM is
   refused until A20 answers again. A retry every 100 ms brings it back
   (all off, then DO_EN high).
-- Current read-back: IS → 1.2 kΩ → 2 × ADS7828 (0x48 / 0x49, 12 bit, 2.5 V).
-  One channel every 2 ms (a full round in 32 ms). Load current =
-  IS volts × `io.is_amps_per_volt` (k_ILIS / 1.2 kΩ, 1.87 A/V built-in).
+- Current read-back: IS → 1.2 kΩ (5V6 zener; 10 kΩ + BAT54S clamp to 3.3 V)
+  → 2 × ADS7828 (0x48 / 0x49, 12 bit, 2.5 V). One channel every 2 ms (a full
+  round in 32 ms). Load current = IS volts × `io.is_amps_per_volt`
+  (k_ILIS 1500 typ / 1.2 kΩ = 1.25 A/V built-in; a 0.625 A valve reads 0.50 V).
   - On for 200 ms but under `io.open_load_ma` (20 mA) → `act::OutputOpenLoad`
     (coil open, wire off).
-  - IS at or above `io.is_fault_v` (2.4 V) → `act::OutputFault` (the switch
-    reports short, overload or over-temperature with its fault current).
+  - IS at or above `io.is_fault_v` (2.4 V) → `act::OutputFault`: either the
+    switch reports short, overload or over-temperature (its 6–40 mA fault
+    current drives IS to the clamp, full scale) or the load draws ≥ 3 A.
   - Both are **reports**: no abort, but the console shows them before the
     countdown. OUT15 (spare) is not checked.
 
@@ -90,7 +100,8 @@ than 0.5° off for 300 ms, TVC feedback missing, LOX/fuel main position
 switches not matching the command 1 s after a change, CAN TX dropped, A21
 lost, output open load, output fault: **reports only**.
 
-**`act::OutputsLost` is the one exception: it aborts** (see A20 above).
+**`act::OutputsLost` and `act::WdtLatched` are the exceptions: they abort**
+(see A20 above).
 
 `main.cpp` reads the bits with `actuatorsHealth()` every tick, hands them to
 `linkSetActuatorHealth()` (every telemetry packet and SD sample carries them,

@@ -45,7 +45,8 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
   test runs, both TVC servos are powered (the other one holds 0°).
 - The hardware still decides: an output only gets power with the E-stop
   chain closed and its supply switch on (`out` says so when it has none).
-- The 1 ms loop kicks the watchdog U3, so a hang drops every output.
+- The 1 ms loop kicks the watchdog U3, so a hang drops every output and the
+  U9 latch keeps them off until S2 WDT RESET (input `WDT OK` shows it).
 
 ## Suggested order for the first power-on
 

@@ -533,6 +533,19 @@ TEST(output_stage_lost_aborts_and_blocks_arm) {
     CHECK(std::strcmp(abortReasonText(AbortReason::OutputStageLost), "") != 0);
 }
 
+// What main.cpp hands the sequencer: A20 answering AND the U9 watchdog latch
+// armed. Reports (open load, a switch fault, a VESC) do not stop the outputs.
+TEST(output_stage_usable_needs_a20_and_armed_watchdog_latch) {
+    CHECK(act::outputStageUsable(0));
+    CHECK(act::outputStageUsable(act::OutputOpenLoad | act::OutputFault | act::Vesc1Offline | act::InputsLost));
+    CHECK(!act::outputStageUsable(act::OutputsLost));
+    CHECK(!act::outputStageUsable(act::WdtLatched));
+    CHECK(act::kBits == 16 && act::WdtLatched == 0x8000);
+    CHECK(std::strcmp(actuatorBitText(act::WdtLatched), "?") != 0);
+    CHECK(in::WDT_OK == 10 && in::COUNT == 11);
+    CHECK(std::strcmp(kInputs[in::WDT_OK].tag, "WDT OK") == 0);
+}
+
 TEST(low_chamber_pressure_trips_floor) {
     Stand s;
     s.plant.setFault(SimFault::ChamberPressureLow, true);

@@ -132,6 +132,7 @@ Actuators* g_act = nullptr;
 LocalInputs* g_local = nullptr;
 uint16_t g_adc[LocalIoConfig::kAdcCount] = {};
 uint8_t g_adcNext = 0;
+bool g_wdtLatched = false;
 
 }  // namespace
 
@@ -162,8 +163,10 @@ void actuatorsBegin() {
 
 void actuatorsConfigure(const Limits& limits) {
     if (g_act) return;  // once: the limits are locked after boot
+    // Not begin() here: DO_EN high also switches U3 on (SET1 = DO_EN), and the
+    // kicking only starts with loop(). The first service() sets A20 up, every
+    // output off, then raises DO_EN (after retryMs, from loop()).
     static OutputStage out(g_i2c, g_doEn, outputStageConfigFrom(limits));
-    out.begin(millis());  // every output off, then DO_EN high
     g_out = &out;
     static Actuators act(g_hub.port(0), g_hub.port(1), g_servos, out, actuatorConfigFrom(limits));
     static LocalInputs local(localIoConfigFrom(limits));
@@ -186,6 +189,10 @@ void actuatorsFill(Snapshot& snap, uint32_t nowMs) {
     interrupts();
 
     const uint16_t inputs = g_in.read(nowMs);
+    // U9 latch tripped (WDT_OK low): keep DO_EN low until S2 re-arms it.
+    // While A21 is lost it is unknown: InputsLost is reported instead.
+    g_wdtLatched = !g_in.lost() && !(inputs & bit(in::WDT_OK));
+    if (g_out) g_out->hold(g_wdtLatched);
     if (g_act && g_local) g_local->fill(snap, nowMs, inputs, g_adc, hs, g_act->vesc(0), g_act->vesc(1));
 }
 
@@ -205,6 +212,7 @@ void actuatorsHealth(uint16_t& bits, uint8_t vescFault[2]) {
     bits = g_act ? g_act->health() : act::OutputsLost;
     if (g_out) bits = static_cast<uint16_t>(bits | g_out->health());  // also between update() calls
     if (g_in.lost()) bits |= act::InputsLost;
+    if (g_wdtLatched) bits |= act::WdtLatched;
     vescFault[0] = g_act ? g_act->vesc(0).fault : 0;
     vescFault[1] = g_act ? g_act->vesc(1).fault : 0;
 }

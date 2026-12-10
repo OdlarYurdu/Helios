@@ -27,4 +27,18 @@ Rev B.1 (10 Dec 2026, proqram komandasının yoxlaması) — dəyişikliklər:
 - ET-36: 49.0k/1.00k bölücü (x0.02) + AMC1311B. TT-37 NTC izolyasiyalı.
 - LT-06B -> LP-06-25/50/75/100 (Sensor list Rev B adları).
 - 4-20 mA girişlərinə 30 mA PTC və BAV99 qoruması (qeyd).
-PDF: ../HELIOS1_wiring_schematic_RevB1.pdf
+Rev B.2 (10 Dec 2026, Rev B.1-in ikinci yoxlaması) — dəyişikliklər:
+- U3 TPS3431, CWD = 100 pF C0G: timeout 57-69 ms. Bu çiplə 10 ms mümkün
+  deyil (100 pF minimumdur): ELEC-002 §6.6 dəyişməlidir. SET1 = DO_EN:
+  watchdog yalnız DO_EN high olanda işləyir (yavaş boot trip etmir).
+- U9 watchdog latch (74LVC1G74 + 74LVC1G08): WDO onu sıfırlayır,
+  DO_EN_HW = DO_EN AND Q. WDO ~200 ms sonra buraxır, latch buraxmır:
+  çıxışlar S2 WDT RESET və ya power-off-a qədər sönülü qalır.
+  Q = WDT_OK -> A21 IN10 (3.3 V məntiq, 10k pull-down).
+- A20 IS: hər kanalda 1.2k, BZX84C5V6 zener, 10k ardıcıl, BAT54S clamp
+  (+3V3 / 0V), 100 nF; A20 +3V3-də 680R bleeder. k_ILIS 1500:
+  io.is_amps_per_volt = 1.25 A/V.
+- -15V_A, MON_5V, MON_24V, SPI0_MOSI: tək pinli label idi, indi no-connect.
+- kicad-cli "annotation errors": sonu hərflə bitən 9 sensor teqi
+  (PT-28D, IT-36-1A/1B/2A/2B, ET-36-1A/1B/2A/2B). Qəsdən saxlanılıb.
+PDF: ../HELIOS1_wiring_schematic_RevB2.pdf

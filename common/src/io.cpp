@@ -32,6 +32,7 @@ const InputInfo kInputs[in::COUNT] = {
     {"ARM",    "ARM key on"},
     {"VALVES", "VALVES switch on"},
     {"IGN",    "IGNITER switch on"},
+    {"WDT OK", "Watchdog latch armed (U9)"},
 };
 
 uint8_t supplyInput(SupplyGroup g) {

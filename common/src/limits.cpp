@@ -174,9 +174,9 @@ const Key kKeys[] = {
      "WT-34 thrust per mV/V [kN] (500 kg cell at 2 mV/V: 2.4517). 0 = not fitted."},
 
     {"Output stage (A20) current read-back, PLACEHOLDER until measured", "io.is_amps_per_volt", Kind::F32,
-     OFF(ioIsAmpsPerVolt), 0.01f, 100, "Load current per volt on a switch's IS resistor [A/V]."},
+     OFF(ioIsAmpsPerVolt), 0.01f, 100, "Load current per volt on a switch's IS resistor [A/V]: k_ILIS / 1.2 kOhm, 1500 / 1200 = 1.25 for BTT6050-1ERA."},
     {nullptr, "io.open_load_ma", Kind::F32, OFF(ioOpenLoadMa), 0, 1000,
-     "An output on (settled 200 ms) drawing less than this reports 'open load' [mA]. Report only."},
+     "An output on (settled 200 ms) drawing less than this reports 'open load' [mA]. Report only. k_ILIS spreads +-50 % at 50 mA."},
     {nullptr, "io.is_fault_v", Kind::F32, OFF(ioIsFaultV), 0.5f, 2.5f,
      "IS at or above this reports a switch fault [V] (ADS7828 full scale 2.5 V). Report only."},
 
