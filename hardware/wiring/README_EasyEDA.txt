@@ -39,6 +39,10 @@ Rev B.2 (10 Dec 2026, Rev B.1-in ikinci yoxlaması) — dəyişikliklər:
   (+3V3 / 0V), 100 nF; A20 +3V3-də 680R bleeder. k_ILIS 1500:
   io.is_amps_per_volt = 1.25 A/V.
 - -15V_A, MON_5V, MON_24V, SPI0_MOSI: tək pinli label idi, indi no-connect.
-- kicad-cli "annotation errors": sonu hərflə bitən 9 sensor teqi
-  (PT-28D, IT-36-1A/1B/2A/2B, ET-36-1A/1B/2A/2B). Qəsdən saxlanılıb.
+- KiCad 7 "annotation errors" xəbərdarlığı: sonu hərflə bitən 9 sensor
+  teqi (PT-28D, IT-36-1A/1B/2A/2B, ET-36-1A/1B/2A/2B). Qəsdən saxlanılıb;
+  KiCad 9 ERC bunları xəta saymır.
+- KiCad 9 ERC (10 Dec): 0 xəta. PCU sheet-dəki 16 xəbərdarlıq (eyni adlı
+  local və global label) düzəldildi: hamısı global label oldu, bağlantılar
+  dəyişmədi.
 PDF: ../HELIOS1_wiring_schematic_RevB2.pdf
