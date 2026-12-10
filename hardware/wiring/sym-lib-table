@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "helios")(type "KiCad")(uri "${KIPRJMOD}/helios.kicad_sym")(options "")(descr "HELIOS 1 block symbols"))
+)
