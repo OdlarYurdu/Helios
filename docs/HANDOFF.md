@@ -1,0 +1,325 @@
+# HELIOS 1 — handoff for an AI assistant
+
+**Purpose:** everything another assistant needs to continue work on the HELIOS 1
+test-stand software and wiring without the earlier chat history. Read this
+first, then the files it points to. State as of **v0.9.0 (released 10 Dec 2026)**.
+
+Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
+
+---
+
+## 1. Working with this team
+
+- Two people share the account: **Hacı** (aerospace engineering / avionics
+  student, electronics mentor: assume university-level electronics, embedded,
+  Linux, networking) and his partner (biology). This project is Hacı's.
+- Reply in the language of the prompt: **Azerbaijani** or English. **Never use
+  Russian.** Direct, professional, Markdown, no filler.
+- **Ask clarifying questions before a detailed answer or a large change.**
+  Once answered, work without asking again.
+- **Do not open a pull request unless asked.** Push a branch and give the
+  compare link `https://github.com/OdlarYurdu/Helios/compare/main...<branch>?expand=1`;
+  the user merges and creates the release on the web
+  (`https://github.com/OdlarYurdu/Helios/releases/new?tag=vX.Y.Z&target=main`).
+  A `v*` tag makes CI attach the Windows zip to the release.
+- Every change ends with: build, `ctest` green, CHANGELOG entry, docs updated,
+  and CI green (`build` and `windows` workflows).
+- The user's goal (their words, Dec 2026): *"The schematic must have no errors
+  and the code no problems. Our program must not be a simulation — it must be
+  the real program that controls this rocket."* So: no simulator features,
+  real-hardware defaults, safety first.
+- In the cloud sessions, `gh` GraphQL calls were blocked; the REST API
+  (`gh api repos/...`) worked.
+
+---
+
+## 2. What the system is
+
+Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
+(VESC 75/300 motor controllers, two 12S LiPo strings), chamber pressure
+**20 bar(a)**, TVC with two servos, burn of 1/3/5/10 s.
+
+| Part | Folder | Notes |
+|---|---|---|
+| Shared core (C++17, no Qt, no heap) | `common/` | channel table (78 ch), outputs/inputs, protocol, abort limits (redlines), limits-file parser, sequencer, SD log format, `PcuRuntime`. Compiled by both PC and Teensy. |
+| PCU firmware (Teensy 4.1, PlatformIO) | `firmware/` | `src/` = Teensy glue, `drivers/` = Arduino-free drivers (host-tested), `hal/` = interfaces, `bench/` = bench firmware, `test/` = driver tests with fake chips |
+| Ground station (Qt 6) | `gui/` | `helios1-ground`: flow diagram, plots, commands with 2-step confirm, go/no-go, event log, CSV recording |
+| SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
+| Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
+| Wiring | `hardware/` | KiCad 7 project Rev B.1 + `HELIOS1_wiring_schematic_RevB1.pdf` |
+| Tests | `tests/`, `firmware/test/` | 183 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
+| Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
+
+**There is no simulator program any more** (removed in v0.9.0). The stand
+model lives in `tests/plant/` and is linked only into test executables.
+
+Link: UDP over fiber Ethernet (two 100BASE-FX converters). PCU 10.10.0.10:5005,
+laptop 10.10.0.2:5006. Console heartbeat every 50 ms; PCU aborts after 250 ms
+without one. Protocol **v7**, SD log format **4**.
+
+Safety layers (HEL1-ELEC-001 §9): L1 abort limits at 1 kHz, L2 operator ABORT,
+L3 heartbeat — software. L4 watchdog U3, L5 hard-wired E-stop chain, L6 passive
+design — **must work without software**.
+
+---
+
+## 3. Wiring plan — schematic Rev B.1 (`hardware/`)
+
+KiCad 7 project, 11 sheets: 1 overview, 2–3 motor power ch1/ch2, 4 24 V +
+safety chain, 5 PCU (Teensy pin map), 6 pressures (AFE-S1/S2), 7 mixed
+(AFE-S3/S4/S5), 8 AD7606 + load cells, 9 temperatures, 10 outputs (A20),
+11 inputs + pulse (A21). Opens in KiCad 7/8/9 and imports into EasyEDA Pro
+(`hardware/wiring/README_EasyEDA.txt`, Azerbaijani).
+
+### 3.1 Power and ground domains
+
+- **Signal/control domain:** separate 24 V LiFePO4 (8S, 25.6 V, 10 Ah) for PCU,
+  sensors, valves, relay coils. 0 V has **one star point** on the pad-box PE bar.
+- **Motor power domain:** two 12S LiPo strings (ch1 = PU1 LOX pump, ch2 = PU2
+  fuel pump), floating with respect to 0 V. Crossings are isolated: CAN
+  transceiver U2, Hall sensors IT-36, isolation amplifiers (AMC1311B) for
+  ET-36, relay and contactor coils.
+- PS2 isolated sensor supply, **U7 REF5050 = +5V_REF** for the ratiometric
+  sensors, PS3 3.3 V for converter boards.
+- **All logic on SPI/I2C/DRDY is 3.3 V** (Teensy 4.1 is not 5 V tolerant):
+  AFE DVDD, ADS1220 DVDD, AD7606 VDRIVE, A20/A21 logic, U3 — each from its own
+  LDO. I2C pull-ups to +3V3_PCU only.
+
+### 3.2 Hard-wired safety chain (sheet 4)
+
+Operator box E-stop loop → **KS1** (force-guided safety relay) → 24V_SAFE →
+KA1 (ARM), KV1 (VALVE), KI1 (IGNITER) relays from operator-box switches.
+E-stop pressed or W13 cable cut → everything de-energised, no software
+involved. A20 takes **V_ARM, V_VALVE, V_IGN** from these buses, so a software
+command acts only when the matching hard switch is on.
+Safe state = everything off: mains closed (fail-closed), vents open,
+contactors open, igniter off. Fuses F1…F7 per branch.
+
+Watchdog **U3 (TPS3431, 3.3 V)**: the 1 kHz firmware loop toggles WDT_KICK
+(pin 5); > 10 ms without an edge → DO_EN_HW low → A20 switches all outputs
+off. DO_EN_HW = DO_EN (pin 6) AND U3.
+
+### 3.3 Boards
+
+| Ref | Board | Bus |
+|---|---|---|
+| A5 | PCU carrier: Teensy 4.1, +3V3_PCU, NTC pull-ups, 24 V / 5 V monitors, magjack, microSD (SDIO), 8 MB PSRAM | — |
+| AFE-S1..S5 | 5 × ADS131M08 (8 ch, 24 bit, ±1.2 V), one CLKIN Y1 8.192 MHz, one SYNC | SPI1 via decoder U6 |
+| A10 | AD7606 (8 ch simultaneous, ±10 V): IEPE (PT-28D, VT-33), ADXL1001 ×4 | SPI0 alone |
+| LC1..3 | 3 × ADS1220 (bridge, gain 128, ratiometric AVDD) | SPI1 via U6 |
+| RTD | 7 × MAX31865 (PT100, 430 Ω ref) | SPI1 via U5 |
+| TC | 8 × MAX31856 (type K) | SPI1 via U5 |
+| A20 | 16 × 24 V high-side outputs, current read-back | I2C |
+| A21 | 24 V inputs (ISO1212 opto) + 6 pulse comparators (TLV3201) | I2C + GPIO |
+| U2 | isolated CAN transceiver, 120 Ω | CAN1 |
+
+### 3.4 Teensy 4.1 pin map (`firmware/src/pins.h` = sheet PCU)
+
+| Pin | Signal | Pin | Signal |
+|---|---|---|---|
+| 0/1 | CAN2 — **reserved, unused** | 22/23 | CAN1 TX/RX (both VESCs) |
+| 2, 3, 4 | HS0, HS1, HS2 pulse | 24 | DIO_INT (A21 TCA9555 INT, active low) |
+| 5 | WDT_KICK → U3 | 25 | SERVO2_PWM |
+| 6 | **DO_EN** (10 k pull-down) | 26 / 27 / 39 | MOSI1 / SCK1 / MISO1 (`SPI1.setMISO(39)` before `begin`) |
+| 7 | SERVO1_PWM | 28, 29, 32, 40 | CS_A0..CS_A3 (decoder address) |
+| 8 | ADC_SYNC (SYNC/RESET, all five AFEs) | 30 | FAST_CONVST (PWM 20 kHz, pull-down) |
+| 9 | DRDY_F = AD7606 BUSY | 31 | FAST_RST (active high, pull-down) |
+| 10 | CS_F (AD7606) | 33 | HS5 pulse |
+| 11/12/13 | SPI0 MOSI (n.c.) / MISO / SCK | 34 | DRDY_S (AFE-S1) |
+| 14–17 (A0–A3) | TT-37-1..4 pack NTCs, 10 k pull-ups to 3.3 V | 35 | CS_EN_T (U5 enable, pull-up) |
+| 18/19 | I2C SDA/SCL, 400 kHz, 2k2 | 36, 37 | HS3, HS4 pulse |
+| 20/21 (A6/A7) | MON_24V / MON_5V (diagnostics) | 38 | DRDY_S2 (AFE-S2, backup) |
+| | | 41 | CS_EN_S (U6 enable, pull-up) |
+
+**SPI1 chip select:** write the 4-bit address on CS_A0..A3, then pull
+CS_EN_S (U6) or CS_EN_T (U5) low. Both decoders are **74HC154**.
+- U6: Y0..Y4 AFE-S1..S5, Y5..Y7 ADS1220 LC1..3
+- U5: Y0..Y6 MAX31865 R.0..R.6, Y7..Y14 MAX31856 T.0..T.7
+
+**I2C:** A20 TCA9555 **0x20**, ADS7828 **0x48 / 0x49**; A21 TCA9555 **0x21**.
+**CAN1:** 500 kbit/s, VESC 1 (LOX) id **1**, VESC 2 (fuel) id **2**; the PCU
+answers as 100 / 101.
+
+### 3.5 DAQ map (channel → input), from `common/src/channels.cpp`
+
+| Board | .0 | .1 | .2 | .3 | .4 | .5 | .6 | .7 |
+|---|---|---|---|---|---|---|---|---|
+| **S1** | PT-01 | PT-04 | PT-11 | PT-13 | PT-15 | **PT-28** | PT-03-1 | PT-07-1 |
+| **S2** | PT-03-2 | PT-07-2 | PT-18-1 | PT-20-1 | PT-29-1 | PT-22 | PT-25 | PT-27 |
+| **S3** | PT-18-2 | PT-20-2 | PT-29-2 | IT-35-1 | TT-38-2 | TT-39-2 | **+5V_REF read-back** | ZT-40-1 |
+| **S4** (differential) | IT-36-1A | ET-36-1A | IT-36-2A | ET-36-2A | IT-36-1B | ET-36-1B | IT-36-2B | ET-36-2B |
+| **S5** | TT-38-1 | TT-39-1 | IT-35-2 | LP-06-25 | LP-06-50 | LP-06-75 | LP-06-100 | ZT-40-2 |
+| **D** (AD7606) | PT-28D | VT-33 | VT-12-1 | VT-12-2 | VT-19-1 | VT-19-2 | spare | spare |
+| **L** (ADS1220) | LT-06 | LT-09 | WT-34 | | | | | |
+| **R** (MAX31865) | TT-02 | TT-05 | TT-08 | TT-10-1 | TT-10-2 | TT-16 | TT-17 | |
+| **T** (MAX31856) | TT-23 | TT-24 | TT-26-1 | TT-26-2 | TT-30 | TT-31-1 | TT-31-2 | TT-32 |
+
+Pulse: HS0 ST-12-1, HS1 ST-19-1, HS2 FT-21-1, HS3 ST-12-2, HS4 ST-19-2,
+HS5 FT-21-2. Teensy A0..A3: TT-37-1..4. VESC CAN status: BUS-1/2 and the
+VESC temperatures. FT-14 is **calculated** (no sensor). 3-wire RTDs: R.0,
+R.2, R.6 (mask 0x45).
+
+Chamber pressure has three static sensors on three ADCs (PT-28 S1, PT-29-1
+S2, PT-29-2 S3), voted 2-of-3 (median). Two-unit groups: mean, or the safe
+side when they disagree.
+
+### 3.6 Front-end conditioning (values at the sensor)
+
+| Signal | Front end | Firmware conversion / fault |
+|---|---|---|
+| 4-20 mA | 56 Ω shunt (21 mA = 1.18 V), 30 mA PTC + BAV99 | < 3.6 mA WireBroken, > 21 mA Short |
+| 0.5-4.5 V ratiometric | 4:1 divider (30.0k/10.0k 0.1 %), 1k/100 nF | ÷ measured +5V_REF; < 0.25 V / > 4.75 V |
+| +5V_REF read-back (S3.6) | **5:1** (40.0k/10.0k) → 1.0 V | valid within ±5 % of 5 V and fresh |
+| IT-36 HASS 400-S | differential, divider 0.5, zero 0 V | ADC saturated either way → WireBroken |
+| IT-35 ACS724 | 4:1 | < 0.1 V / > 4.9 V |
+| ET-36 | 49.0k/1.00k (×0.02) + AMC1311B | < −0.02 V WireBroken, saturated Short |
+| TT-38/39 NTC | 10 k pull-up to +5V_REF, 4:1 divider (40 k load ∥ NTC) | Beta model; R ≥ 0.95 × load → WireBroken |
+| ZT-40 pot | 0.5 V = −10°, 4.5 V = +10° | < 0.1 V / > 4.9 V |
+| LP-06 point level | 1N4148 at 100 µA | wet at ≥ 0.80 V; saturated WireBroken, < 0.2 V Short |
+| AD7606 | IEPE / ADXL1001, 20 kSPS | rms over 50 ms; ADXL DC 0.5–4.5 V; peak ≥ 4.95 V Short |
+| ADS1220 | bridge, gain 128 | level % from empty/full mV/V (equal → NotFitted); kN = (mV/V − zero) × 2.4517 |
+| TT-37 NTC (Teensy) | 10 k pull-up to 3.3 V | q ≥ 0.98 WireBroken, ≤ 0.02 Short |
+
+### 3.7 A20 outputs (sheet IO_OUT, our design)
+
+U1 TCA9555 0x20 → U2/U3 74HC541 buffers (/OE from DO_EN_HW) → **16 ×
+BTT6050-1ERA** (PROFET+ 24 V, single channel, own IS pin, DEN tied high via
+10 k). 10 k pull-down on every IN. IS → 1.2 kΩ → 2 × ADS7828.
+Output map: OUT0 V10 LOX main, OUT1 V15 fuel main, OUT2 V8, OUT3 V13,
+OUT4 V11, OUT5 V1, OUT6 V4 (vent, energised = closed), OUT7 V6 (vent),
+OUT8 E1 igniter, OUT9 K1, OUT10 K2, OUT11 KP1, OUT12 KP2, OUT13 HL1 beacon,
+OUT14 HA1 siren, OUT15 spare.
+
+### 3.8 A21 inputs
+
+TCA9555 0x21 behind 24 V optos: IN0 ZSO-10, IN1 ZSC-10, IN2 ZSO-15,
+IN3 ZSC-15, IN4 K1 aux, IN5 K2 aux, IN6 SAFE chain, IN7 ARM key,
+IN8 VALVES switch, IN9 IGNITER switch.
+
+### 3.9 Rev B.1 corrections (software review, 10 Dec 2026)
+
+Rev B (electronics team) → Rev B.1 (our review):
+1. ZT-40-1/-2 (TVC feedback) were missing → added on AFE-S3 CH7 / AFE-S5 CH7.
+2. DRDY_S2: AFE-S2 DRDY to pin 38 as backup (one dead board does not stop the ADCs).
+3. U3 powered from 3.3 V; all logic 3.3 V (Teensy not 5 V tolerant).
+4. Power-on states: pull-ups on CS_EN_T/CS_EN_S, pull-downs on DO_EN, CONVST, RST, servo PWM.
+5. A20/A21 parts chosen (TCA9555, 74HC541, ADS7828, ISO1212).
+6. **+5V_REF read-back through 5:1, not 4:1** (4:1 gave 1.25 V > ±1.2 V ADC range).
+7. **16 × BTT6050-1ERA instead of 8 × BTT6030-2ERA** (the dual part shares one IS pin and needs DSEL multiplexing).
+8. ET-36 49.0k/1.00k + AMC1311B; TT-37 NTC isolated; LT-06B → LP-06-25/50/75/100; 4-20 mA PTC + BAV99 protection.
+9. PT-28 must be the absolute Keller PAA-21Y; PT-11/PT-18 should be ordered absolute (NPSH) or a barometric sensor added.
+
+---
+
+## 4. Software state (v0.9.0)
+
+### 4.1 Firmware architecture
+
+- `main.cpp` loop at 1 kHz: `sensorsPoll` → link poll → SD → `sensorsRead` →
+  `actuatorsFill` → `actuatorsHealth` (→ telemetry and
+  `Sequencer::setOutputStageOk`) → `linkTick` (sequencer step, telemetry,
+  logging) → `actuatorsApply` → `watchdogKick` (only at the end of a full tick).
+- **ADC reading (`drivers/adc_scheduler.*`):** all ADS131M08 at OSR 1024
+  (4 kSPS, CLOCK 0xFF0E). A DRDY edge (either line) starts one DMA burst over
+  all five boards; edges within 125 µs = same conversion; no DRDY for 2 ms →
+  `service()` polls a burst every 250 µs. Slow chips use `SharedSpiDevice`
+  (`lockBus/unlockBus`) between bursts. Ring of 1024 frames.
+- **AD7606** (`drivers/ad7606.*`) on SPI0, mode 3, 15 MHz (bench check: mode 2
+  if values are ×2 or sign-flipped). **ADS1220** (`drivers/ads1220.*`): Reg0
+  0x0E, Reg1 0x04, Reg2 0xD0, Reg3 0x00, re-checks Reg0 on every read.
+- **`drivers/sensor_frontend.*`**: sources None/Adc/Rtd/Tc/Lc/Dyn, all
+  conditioning kinds above, stale after 20 ms (ADC, AD7606) / 500 ms (slow),
+  chip retry every 1 s.
+- **`drivers/io_stage.*`**: `OutputStage` (A20) and `InputStage` (A21).
+  Begin: DO_EN low, all off, configure, read back, then DO_EN high. Writes on
+  change, read-back every 50 ms, one current channel every 2 ms. **3 I2C
+  errors in a row (or a read-back mismatch) → lost → DO_EN low,
+  `act::OutputsLost`**; retry every 100 ms. Open load = on ≥ 200 ms and
+  < 20 mA; fault = IS ≥ 2.4 V (reports only). A21 lost → all inputs read 0.
+- **`drivers/can_hub.*`**: one CAN1 bus shared by both `VescDriver`s (each
+  port has a 64-frame queue; every frame copied to both).
+- **Sequencer:** `setOutputStageOk(false)` aborts with
+  **`AbortReason::OutputStageLost`** (hot abort in START/MAINSTAGE → controlled
+  shutdown) and refuses ARM (Interlock) until A20 answers again.
+
+### 4.2 Main behaviours to keep
+
+- No valid limits file on SD → ARM refused (console says why).
+- Abort limits checked at 1 kHz with time filters; most numbers are
+  **PLACEHOLDER** (see the Abort limits tab, `common/src/redlines.cpp`).
+- Actuator health bits are **reports**, except `OutputsLost` which aborts.
+  A new abort limit needs team sign-off.
+- Pressure reference per transmitter (`range.TAG.reference`): **PT-28
+  absolute** by default, others gauge; the PCU converts with `ambient.bar_a`.
+- Only TT-37-1..4 limits can be bypassed (`redline.TT-37-N.bypass = 1`).
+
+### 4.3 Version history (short)
+
+- v0.7.0: one settings file for everything; pumps 26 krpm.
+- v0.8.0: sensor list Rev B, 78 channels, voting, IT-36 300 A/300 ms in
+  START, gauge/absolute, FT-14 calculated. **Merged but never released;
+  shipped inside v0.9.0.**
+- **v0.9.0 (10 Dec 2026):** schematic Rev B.1 fixed and added; pin map =
+  schematic; SPI1 DMA burst reading; AD7606 + ADS1220 drivers; A20/A21 on
+  I2C with current read-back and the output-stage abort; both VESCs on CAN1;
+  PT-28 absolute; simulator program removed (console has no SIM box, default
+  PCU address 10.10.0.10); `helios1-logdecode --write-limits`; protocol v7;
+  183 tests. Details: `CHANGELOG.md`.
+
+### 4.4 Build and test
+
+```bash
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release   # -DHELIOS_BUILD_GUI=OFF without Qt
+cmake --build build && ctest --test-dir build --output-on-failure
+cd firmware && pio run -e teensy41 && pio run -e bench     # Teensy builds (CI does these too)
+./build/helios1-logdecode --write-limits config/helios1-limits.txt   # after changing built-in values (a test checks it)
+```
+
+CI (`.github/workflows/`): `build.yml` (Linux + Qt, no-Qt build, both
+PlatformIO envs), `windows.yml` (MSVC, tests, zip; attaches the zip on a
+`v*` tag).
+
+New settings keys go in the key table in `common/src/limits.cpp`
+(`kLimitsMaxKeys` = 128 in `protocol.h`); document them in `docs/LIMITS.md` and
+regenerate the example file.
+
+---
+
+## 5. Open items before a hot fire
+
+1. Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, level, vibration, wall temps).
+2. Pump over/underspeed 30/22 krpm and clamp 28 krpm: pump team to confirm.
+3. A 10 s burn does not fit the 6.6 L tanks (LOX level abort ~7.5 s into mainstage).
+4. Pump outlet pressures at 26 krpm (LOX ~27, fuel ~32 bar) to be confirmed; 30 % less rise → every burn aborts on Pc.
+5. **Hardware not built and firmware never run on a real Teensy.** First power-on with the bench firmware (`firmware/BENCH.md`), bus by bus. Bench checks: AD7606 SPI mode, CONVST 20 kHz, +5V_REF = 5.00 V ± 5 %.
+6. Placeholder calibration in the settings file: pulse scaling, FT-21 K factors, servo centres/direction, VESC pole pairs, TVC hold angle (5°).
+7. ADS131M08 out of stock until June 2027 (need 5 + spare).
+8. TT-37 NTC part (10 k, β 3950 assumed).
+9. Nominal bands are placeholders; 4-20 mA ranges must match fitted parts.
+10. IT-36 300 A / 300 ms in START: EL to confirm.
+11. Gauge/absolute for every transmitter except PT-28: check datasheets; `ambient.bar_a` = 1.013 until a barometer exists.
+12. **Calibrate on the stand:** LT-06/LT-09 empty/full mV/V (until then they read *not fitted* and FIRE's *sensors OK* stays red), WT-34 zero, Hall zeros, ZT-40 end voltages, A20 `io.is_amps_per_volt` (k_ILIS / 1.2 kΩ).
+13. A20/A21 are our own design: build and verify against the schematic.
+14. Owed by other teams: valve types/coil power (S3), spark-unit interface and igniter confirmation method (Deputy CE), motor/ESC/pump curve (pump team), TVC (S1).
+
+---
+
+## 6. Where to look
+
+| Question | File |
+|---|---|
+| Pin numbers | `firmware/src/pins.h`, sheet PCU |
+| Channel list, DAQ map, ranges | `common/src/channels.cpp`, `common/include/helios/channels.h` |
+| Abort limits | `common/src/redlines.cpp`, `docs/SEQUENCE.md` |
+| Settings keys and checks | `common/src/limits.cpp`, `docs/LIMITS.md`, `config/helios1-limits.txt` |
+| Built-in hardware constants | `common/include/helios/config.h` |
+| States, aborts, interlocks | `common/src/sequencer.cpp`, `docs/SEQUENCE.md` |
+| Protocol / SD log | `common/src/protocol.cpp`, `docs/PROTOCOL.md`, `docs/SDLOG.md` |
+| Sensor reading | `firmware/drivers/sensor_frontend.*`, `adc_scheduler.*`, `firmware/SENSORS.md` |
+| Outputs, inputs, VESC, servos | `firmware/drivers/io_stage.*`, `actuators.*`, `can_hub.*`, `firmware/ACTUATORS.md` |
+| Teensy glue | `firmware/src/sensors_teensy.cpp`, `actuators_teensy.cpp`, `main.cpp` |
+| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB1.pdf` |
+
+Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
+HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
+(26 krpm, Dec 2026), wiring schematic Rev B.1 (10 Dec 2026).
