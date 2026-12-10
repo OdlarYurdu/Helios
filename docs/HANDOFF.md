@@ -237,7 +237,7 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.1)
+## 4. Software state (v0.9.2)
 
 ### 4.1 Firmware architecture
 
@@ -294,6 +294,8 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
 - **v0.9.1:** wiring Rev B.2 (watchdog latch U9 + S2, A20 IS clamp, ERC
   hygiene); input 10 WDT_OK, `act::WdtLatched` aborts; `io.is_amps_per_volt`
   1.25; protocol v8; 188 tests.
+- **v0.9.2:** schematic only: KiCad 9 ERC 0 violations (PCU sheet labels
+  global); firmware and console as v0.9.1.
 
 ### 4.4 Build and test
 

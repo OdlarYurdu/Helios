@@ -9,3 +9,10 @@ CMakeLists.txt.user
 .idea/
 firmware/.pio/
 *.H1L
+# KiCad: per-user view settings, backups, ERC/DRC reports
+*.kicad_prl
+*-backups/
+fp-info-cache
+*.lck
+erc.rpt
+drc.rpt
