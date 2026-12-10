@@ -228,10 +228,12 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
    (the earlier 2240 was not from the datasheet).
 3. ERC hygiene: -15V_A, MON_5V, MON_24V, SPI0_MOSI were labels on one pin
    only → no-connect flags. Every other spare pin already had one.
-4. kicad-cli's *annotation errors* come from 9 sensor-tag references ending
-   in a letter (PT-28D, IT-36-1A/1B/2A/2B, ET-36-1A/1B/2A/2B): KiCad wants a
-   number last. Kept on purpose (refs = sensor list tags); a real ERC will
-   list them as not annotated.
+4. KiCad 7's *annotation errors* warning comes from 9 sensor-tag references
+   ending in a letter (PT-28D, IT-36-1A/1B/2A/2B, ET-36-1A/1B/2A/2B). Kept on
+   purpose (refs = sensor list tags). KiCad 9 ERC (`kicad-cli sch erc
+   --severity-all`, 10 Dec): 0 errors; its 16 warnings (local and global
+   labels with the same name on sheet PCU) are fixed: those labels are global
+   now, connectivity unchanged (netlist compared).
 
 ---
 
