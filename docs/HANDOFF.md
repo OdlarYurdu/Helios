@@ -239,7 +239,7 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.2)
+## 4. Software state (v0.9.3)
 
 ### 4.1 Firmware architecture
 
@@ -298,6 +298,11 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
   1.25; protocol v8; 188 tests.
 - **v0.9.2:** schematic only: KiCad 9 ERC 0 violations (PCU sheet labels
   global); firmware and console as v0.9.1.
+- **v0.9.3:** HEL1-ELEC-002 Rev C.1 (EN + AZ, md / docx / pdf) in
+  `docs/electronics/`, built by `tools/docgen/build_docs.sh`; bench
+  `wdt` / `wdt trip` (ELEC-002 §7.5 step 7); ET-36 live zero
+  (`batt.broken_below_v` 30 V: below = broken wire / pack unplugged / fuse
+  blown); 191 tests.
 
 ### 4.4 Build and test
 
@@ -355,5 +360,6 @@ regenerate the example file.
 | Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB2.pdf` |
 
 Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
-HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
+HEL1-ELEC-002 Rev C.1 (10 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
+and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
 (26 krpm, Dec 2026), wiring schematic Rev B.2 (10 Dec 2026).

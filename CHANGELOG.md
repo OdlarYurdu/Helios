@@ -2,6 +2,35 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## v0.9.3 — 10 Dec — HEL1-ELEC-002 Rev C.1, bench watchdog test, ET-36 live zero
+
+Protocol **v8** and SD log format **4** as before: a v0.9.2 console works
+with a v0.9.3 PCU. Copy the new `config/helios1-limits.txt` to the SD card
+(one new key, `batt.broken_below_v`; an older file still loads and gets the
+built-in 30 V).
+
+- **HEL1-ELEC-002 Rev C.1** in [`docs/electronics/`](docs/electronics/):
+  English and Azerbaijani, Markdown source + Word + PDF, rebuilt by
+  `tools/docgen/build_docs.sh`. The channel table is generated from
+  `channels.cpp`, so the document and the code cannot drift. The team's
+  Rev C is kept as received in `docs/electronics/original/`.
+- Rev C → C.1 corrections: ET-36 fault detection (below), the power-on
+  check of the U9 latch, and §7.5 step 7 rewritten around the new bench
+  command.
+- **ET-36 live zero:** the divider taps the pack after its fuse and before
+  K1, so a healthy 12S pack never reads under ~36 V. Below
+  `batt.broken_below_v` (30 V) the channel is `Broken wire`: broken divider
+  wire, unplugged pack or blown fuse. Before, 0 V read as a healthy value
+  (only < −0.02 V, the AMC1311B fail-safe, was a fault). An unhealthy ET-36
+  blocks FIRE (`SensorsOk`).
+- **Bench firmware `wdt` / `wdt trip`:** shows the U9 latch (WDT OK) and
+  the kick counters; `wdt trip` holds the U3 kicks until WDT OK goes off,
+  prints the time, kicks again and switches everything off, so nothing
+  comes back after S2. No trip within 500 ms = `FAIL`. Refused while A20 or
+  A21 does not answer or the latch is already tripped.
+- Docs: `BENCH.md` step 7 and 11 inputs; "Rev B.2" in the comments that
+  describe the current wiring; 191 tests.
+
 ## v0.9.2 — 10 Dec — schematic passes KiCad 9 ERC
 
 Schematic and docs only: the firmware and the console are the same as

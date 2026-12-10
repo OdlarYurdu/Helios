@@ -29,9 +29,9 @@ The newest version is always on [Releases → latest](https://github.com/OdlarYu
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). `helios1-logdecode --write-limits FILE` writes a fresh settings file with the built-in values. |
 | **Wiring** | `hardware/` | KiCad schematic Rev B.2 ([PDF](hardware/HELIOS1_wiring_schematic_RevB2.pdf)): PCU, sensor front ends, power, outputs, inputs. The firmware pin map is taken from it. |
 | **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file**, read at startup by the PCU (from its SD card) and the console: abort limits and the states they work in, timings, pump speeds, sensor ranges, nominal bands, hardware constants (VESC ids, pole pairs, servo centres, feedback calibration, K factors, NTC, Hall, load cell and output-stage calibration) and the PCU's IP address. No good file → no ARM. See [settings file](docs/LIMITS.md). |
-| **Tests** | `tests/`, `firmware/test/` | 188 tests in 9 programs, run against a simple model of the stand (`tests/plant/`) and fake chips: protocol, sensor voting (2 and 3 units, drift warning, gauge/absolute), 3 s and 10 s burns, every abort path, tank size and pump rise at 26 krpm, the burn-time estimate, the settings file (every key, ranges, nominal bands, limit states) and its TT-37 bypass, the limits and actuator health sent to the console and the SD log, link, the watchdog kick, the bench shell, the A20/A21 I2C stages (lost expander → outputs off → abort), and each firmware driver against fake chips. They run on every push (GitHub Actions). |
+| **Tests** | `tests/`, `firmware/test/` | 191 tests in 9 programs, run against a simple model of the stand (`tests/plant/`) and fake chips: protocol, sensor voting (2 and 3 units, drift warning, gauge/absolute), 3 s and 10 s burns, every abort path, tank size and pump rise at 26 krpm, the burn-time estimate, the settings file (every key, ranges, nominal bands, limit states) and its TT-37 bypass, the limits and actuator health sent to the console and the SD log, link, the watchdog kick, the bench shell, the A20/A21 I2C stages (lost expander → outputs off → abort), and each firmware driver against fake chips. They run on every push (GitHub Actions). |
 | **Windows build** | `packaging/windows/` | Ready-to-run zip (no Qt install needed), built by GitHub Actions. See [Windows](#windows-no-build-needed). |
-| **Docs** | `docs/` | [Handoff for an AI assistant](docs/HANDOFF.md) (start here), [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md), [settings file](docs/LIMITS.md). |
+| **Docs** | `docs/` | [Handoff for an AI assistant](docs/HANDOFF.md) (start here), [Electronics HEL1-ELEC-002 Rev C.1](docs/electronics/) (EN + AZ, Word + PDF), [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md), [settings file](docs/LIMITS.md). |
 
 ## Windows: no build needed
 
@@ -220,7 +220,8 @@ and one stuck device hangs the whole bus. The console's channel table shows the 
 ## Where the numbers come from
 
 - Sensor list Rev B (1 Dec 2026) — channels, redundant groups, sensor types, DAQ map; replaces ELEC-002 Rev A §5.2 for channels
-- HEL1-ELEC-002 Rev A (11 Nov 2026) — ranges, outputs, inputs, safety chain, abort table
+- HEL1-ELEC-002 Rev C.1 (10 Dec 2026, [`docs/electronics/`](docs/electronics/)) — channel list, pin map, outputs, inputs, watchdog; replaces Rev A §5.2 and §6.2–6.6
+- HEL1-ELEC-002 Rev A (11 Nov 2026) — ranges, outputs, inputs, safety chain, abort table (the sections Rev C.1 does not replace)
 - HEL1-ELEC-001 Rev A (5 Nov 2026) — sequencer states, firmware structure, safety layers
 - "Electronics: sensors and communication" (15 Nov 2026) — two-sensor averaging rule
 - Pump team (Dec 2026) — 26 krpm set point for both pumps, impellers redesigned for it
