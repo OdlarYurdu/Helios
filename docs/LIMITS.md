@@ -4,7 +4,7 @@
 states they work in, sequence timings, pump speeds, sensor ranges, nominal
 bands, PCU hardware constants and the PCU's IP address. It is
 **`helios1-limits.txt`** in the SD card's top folder. The PCU reads it at
-power-on; the simulator and the console read the same file with `--limits`.
+power-on; the console reads the same file with `--limits`.
 The example with today's values is [`config/helios1-limits.txt`](../config/helios1-limits.txt):
 open it in any text editor, every key has a comment with its unit and allowed
 range.
@@ -62,11 +62,11 @@ net.pcu_ip = 10.10.0.10
 
 | Section in the file | Keys | Used by |
 |---|---|---|
-| Pumps | `pump.lox_krpm`, `pump.fuel_krpm` (set points), `pump.design_krpm` (simulator pump model), `pump.max_krpm` (VESC clamp), `pump.stopped_krpm` | PCU, sim |
+| Pumps | `pump.lox_krpm`, `pump.fuel_krpm` (set points), `pump.design_krpm` (impeller design speed, test model), `pump.max_krpm` (VESC clamp), `pump.stopped_krpm` | PCU |
 | Link, pre-charge, pressurize, chill-down, count, start, TVC, shutdown | sequence timings and thresholds ([SEQUENCE.md](SEQUENCE.md)) | PCU |
 | Propellant use | `tank.*_litres`, `burn.*` (next sections) | console only |
-| PCU hardware | `pump.pole_pairs`, `pump.speed_pulses_per_rev`, `vesc.lox_can_id`, `vesc.fuel_can_id`, `flow.ft21_1_pulses_per_litre`, `flow.ft21_2_pulses_per_litre`, `tvc.center1_us`/`2`, `tvc.us_per_deg1`/`2` (negative = servo mirrored), `tvc.fb1_v_minus10` … `tvc.fb2_v_plus10` (ZT-40 feedback calibration) | PCU drivers |
-| Signal conditioning | `adc.loop_shunt_ohms`, `adc.ratio_divider`, `hall.it36_*`, `hall.it35_*`, `batt.divider`, `ntc.*`, `lp06.wet_below_v` (next sections) | PCU drivers |
+| PCU hardware | `pump.pole_pairs`, `pump.speed_pulses_per_rev`, `vesc.lox_can_id`, `vesc.fuel_can_id`, `flow.ft21_1_pulses_per_litre`, `flow.ft21_2_pulses_per_litre`, `tvc.center1_us`/`2`, `tvc.us_per_deg1`/`2` (negative = servo mirrored), `tvc.fb1_v_minus10` … `tvc.fb2_v_plus10` (ZT-40 feedback calibration), `io.is_amps_per_volt`, `io.open_load_ma`, `io.is_fault_v` (A20 current read-back) | PCU drivers |
+| Signal conditioning | `adc.loop_shunt_ohms`, `adc.ratio_divider`, `hall.it36_*`, `hall.it35_*`, `batt.divider`, `ntc.*`, `lp06.wet_above_v`, `dyn.*`, `loadcell.*` (next sections) | PCU drivers |
 | Redundant sensors | `vote.tolerance_pct`, `vote.tolerance_span_pct`, `vote.warn_ms` | PCU, console |
 | Pressure reference and calculated flow | `ambient.bar_a`, `ft14.cda_mm2`, `density.lox_kg_m3`, `density.fuel_kg_m3`, `ft14.check_pct`, `ft14.check_window_ms` | PCU |
 | Network | `net.pcu_ip` (the UDP ports stay fixed: PCU 5005, console 5006) | PCU, console |
@@ -97,13 +97,14 @@ net.pcu_ip = 10.10.0.10
 - `range.TAG.reference = gauge | absolute` (pressure channels only): what
   the transmitter measures. A channel in bar(a) (PT-11, PT-18, PT-28/29)
   with a gauge sensor gets `ambient.bar_a` added; a channel in bar(g) with an
-  absolute sensor gets it taken off. Built-in: `gauge` for all
-  (PLACEHOLDER: check each datasheet). The console shows it in the *Range*
-  tooltip. Set it wrong and the value is 1 atm off: a gauge sensor set as
-  `absolute` reads **low** (a low limit trips early, a high limit late), an
-  absolute one set as `gauge` reads **high**. The simulator fault *PT-04
-  gauge set as absolute* shows the first case (the tanks never reach their
-  band: pressurize times out).
+  absolute sensor gets it taken off. Built-in: `absolute` for PT-28 (Keller
+  PAA-21Y, wiring Rev B.1), `gauge` for all others (PLACEHOLDER: check each
+  datasheet; PT-11 / PT-18 should be ordered absolute for NPSH). The console
+  shows it in the *Range* tooltip. Set it wrong and the value is 1 atm off: a
+  gauge sensor set as `absolute` reads **low** (a low limit trips early, a
+  high limit late), an absolute one set as `gauge` reads **high**. A test
+  covers the first case (PT-04: the tanks never reach their band, pressurize
+  times out).
 - `ambient.bar_a` (0.8 .. 1.1, built-in 1.013): the air pressure. A
   barometric sensor replaces it later.
 - `nominal.TAG = low .. high` (or `none`) and `nominal.TAG.states`: where the
@@ -139,26 +140,44 @@ values.
 
 ## Signal conditioning (PCU drivers)
 
+The parts of the AFE boards in the wiring schematic Rev B.1 ([`hardware/`](../hardware/));
+see [firmware/SENSORS.md](../firmware/SENSORS.md) for how each signal is read.
+
 | Keys | Built-in | Sensors |
 |---|---|---|
 | `adc.loop_shunt_ohms` | 56 Ω | 4-20 mA transmitters (21 mA = 1.18 V) |
 | `adc.ratio_divider` | 0.25 | 0.5-4.5 V ratiometric sensors: below 0.25 V *wire broken*, above 4.75 V *short* |
-| `hall.it36_zero_v`, `_v_per_a`, `_divider` | 2.5 V, 1.5625 mV/A, 0.36 | IT-36 battery current, LEM HASS 400-S |
+| `hall.it36_zero_v`, `_v_per_a`, `_divider` | 0 V (read differentially), 1.5625 mV/A, 0.5 | IT-36 battery current, LEM HASS 400-S |
 | `hall.it35_zero_v`, `_v_per_a`, `_divider` | 0.5 V, 0.2 V/A, 0.25 | IT-35 igniter current, ACS724 0-20 A |
 | `batt.divider` | 0.02 | ET-36 battery voltage (50.4 V = 1.008 V) |
-| `ntc.r25_ohms`, `ntc.beta`, `ntc.pullup_ohms`, `ntc.excite_v`, `ntc.divider` | 10 kΩ, 3950 K, 10 kΩ, 2.5 V, 0.45 | TT-37/38/39 NTC (open = *wire broken*, shorted = *short*) |
-| `lp06.wet_below_v` | 0 = not fitted | LP-06 point level sensors: wet below this voltage |
+| `ntc.r25_ohms`, `ntc.beta`, `ntc.pullup_ohms` | 10 kΩ, 3950 K, 10 kΩ | TT-37 (Teensy A0..A3, 3.3 V) and TT-38/39 (AFE) NTCs |
+| `ntc.excite_v`, `ntc.divider`, `ntc.load_ohms` | 5 V, 0.25, 40 kΩ | TT-38/39 on the AFE: +5V_REF excitation (the S3 read-back replaces it when healthy), 4:1 divider, the divider's 40 kΩ in parallel with the NTC. The file is refused when an NTC at the bottom of its range could not be told from an open wire. |
+| `lp06.wet_above_v` | 0.80 V (0 = not fitted) | LP-06 point levels (1N4148 at 100 µA): wet (cold) at or above this forward voltage. PLACEHOLDER: set in LN2. |
+| `dyn.pt28d_mv_per_bar` | 72.52 mV/bar | PT-28D dynamic chamber pressure (PCB 113B24), AD7606 |
+| `dyn.vt33_mv_per_g`, `dyn.adxl_mv_per_g` | 10, 20 mV/g | VT-33 (PCB 352A60), VT-12/19 (ADXL1001), AD7606 |
+| `loadcell.lt06_empty_mvv`, `_full_mvv` (and `lt09_`) | 0, 0 (= *not fitted*) | LT-06 / LT-09 tank weight, ADS1220: 0 % at empty, 100 % at full. Measure on the stand. |
+| `loadcell.wt34_zero_mvv`, `loadcell.wt34_kn_per_mvv` | 0, 2.4517 kN per mV/V | WT-34 thrust (500 kg cell at 2 mV/V) |
 | `flow.ft21_1_pulses_per_litre`, `flow.ft21_2_pulses_per_litre` | 0 = not fitted | FT-21-1 / FT-21-2 K factors (each calibrated with ethanol) |
 
 The ADS131M08 reads ±1.2 V: the file is refused (*values do not fit
-together*) when a sensor's top would not fit after its divider. All
-PLACEHOLDER until the boards are drawn.
+together*) when a sensor's top would not fit after its divider.
+
+## A20 output stage (PCU drivers)
+
+| Keys | Built-in | Meaning |
+|---|---|---|
+| `io.is_amps_per_volt` | 1.87 A/V | load current per volt on a switch's 1.2 kΩ IS resistor (k_ILIS / 1.2 kΩ). PLACEHOLDER: measure |
+| `io.open_load_ma` | 20 mA | an output on for 200 ms that draws less reports *open load* (report only) |
+| `io.is_fault_v` | 2.4 V | IS at or above this reports a switch fault (report only) |
+
+A20 not answering on I2C is not a setting: it always drops DO_EN and aborts
+([SEQUENCE.md](SEQUENCE.md), *Output stage lost*).
 
 ## FT-14: calculated LOX flow
 
 FT-14 has no flow meter (Rev B): the PCU calculates it from the injector drop,
 `Q = CdA · sqrt(2 · (PT-15 + ambient − Pc) / ρ)`, with `ft14.cda_mm2`
-(16 mm², tuned so the simulator gives 0.52 L/s at the design point) and
+(16 mm², tuned so the stand model gives 0.52 L/s at the design point) and
 `density.lox_kg_m3` (1140). Pc is the PT-28 group median. Without a healthy
 PT-15 or Pc it reads *stale*. In MAINSTAGE the PCU compares it with the fall
 of the LT-06 level over `ft14.check_window_ms` (1 s): more than
@@ -167,11 +186,11 @@ abort). Measure CdA with water on the injector before a hot fire.
 
 ## Switching off a pack temperature limit (sensor not fitted)
 
-The battery pack temperatures TT-37-1 … 4 are NTCs on the fifth ADS131M08
-(S5). The v0.8 PCU has no chip select for it (stage 2 adds one), so the
-firmware reports them as *not fitted*, and their limit needs a healthy
-sensor in every state but SAFE, so **without a bypass every ARM aborts after
-0.5 s** ("no healthy sensor", TT-37-1). The simulator reads them.
+The battery pack temperatures TT-37-1 … 4 are NTCs on the Teensy (A0..A3).
+Their limit needs a healthy sensor in every state but SAFE, so while a pack
+has no sensor fitted (open input: *wire broken*) **every ARM aborts after
+0.5 s** ("no healthy sensor", TT-37-1). For that case only, one limit can be
+switched off:
 
 ```
 redline.TT-37-1.bypass = 1
@@ -202,7 +221,7 @@ the propellant above the LT-06 / LT-09 low-level limits can feed, and warns
 (amber, under *Test stage*) when the burn time does not fit: with 6.6 L tanks
 a 10 s burn ends in an LT-06 abort about 8 s after T0. *Set* then needs a
 second click, and the READY hint repeats the warning. The numbers are
-PLACEHOLDERS from the simulator's tank model until S3 (tanks) and P3/P4 (flow
+PLACEHOLDERS until S3 (tanks) and P3/P4 (flow
 at 26 krpm) confirm them; with bigger tanks, raise `tank.*_litres` and the
 warning goes away.
 
@@ -235,20 +254,19 @@ Checks across keys (each value in range, but together wrong):
 - "pumps stopped" speed below both pump set points
 - TVC hold angle ± tolerance inside the servo position sensor range (ZT-40-1, ZT-40-2), and its servo pulse inside 1000 .. 2000 µs
 - `tvc.us_per_deg1`/`2` at least 1 (or -1); feedback volts at -10° and +10° at least 0.1 V apart
-- VESC CAN ids not 100 (the PCU's own id)
+- VESC CAN ids different from each other and not 100 / 101 (the PCU's own ids)
+- ZT-40 feedback volts at ±10° inside 0.25 .. 4.5 V (inside the pot's healthy band)
 - every abort limit inside its sensor range (`redline.TAG.side inside range.TAG`)
 - a nominal band needs both lines: `nominal.TAG = low .. high` (low below high) and `nominal.TAG.states`
 
-## Try it in the simulator
+## Write a fresh file
 
 ```bash
-./build/helios1-sim --limits config/helios1-limits.txt       # like the PCU
-./build/helios1-sim --write-limits my-limits.txt             # a fresh file with the built-in values
+./build/helios1-logdecode --write-limits my-limits.txt     # the built-in values
+./build/helios1-ground --limits my-limits.txt              # see its values in the console
 ```
 
-Without `--limits` the simulator uses the built-in limits (the header shows
-`Limits: built-in`). The simulator fault **SD card missing** shows what the
-PCU does without a card: no log, ARM refused.
+Without a card (or without the file) the PCU logs nothing and refuses ARM.
 
 ## Changing the built-in values
 
@@ -257,7 +275,7 @@ Edit `common/include/helios/config.h`, `common/src/redlines.cpp`,
 regenerate the example file so it matches (a test checks this):
 
 ```bash
-./build/helios1-sim --write-limits config/helios1-limits.txt
+./build/helios1-logdecode --write-limits config/helios1-limits.txt
 ```
 
 New keys go in the key table in `common/src/limits.cpp` (`kLimitsMaxKeys` = 128:

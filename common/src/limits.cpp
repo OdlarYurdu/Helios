@@ -529,6 +529,9 @@ ChannelSetup builtInChannel(uint8_t channel) {
         c.nomHigh = kNominalBands[i].high;
         c.nomStates = kNominalBands[i].states;
     }
+    // PT-28 is the absolute Keller PAA-21Y (wiring Rev B.1, SENS_PRESS
+    // note 6). Every other transmitter: gauge until its datasheet says not.
+    if (channel == ch::PT28) c.reference = PressureRef::Absolute;
     return c;
 }
 
@@ -1011,8 +1014,8 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
     o.printf("# HELIOS 1 - settings file: every setting of the stand in one place.\n");
     o.printf("# Copy it to the PCU's SD card as %s. The PCU reads it once at\n", kLimitsFileName);
     o.printf("# power-on and keeps it until the next restart. Any error in this file (or no\n");
-    o.printf("# file) -> the PCU refuses ARM. The simulator and the console read the same\n");
-    o.printf("# file with --limits. Change a value, raise 'version', restart the PCU.\n");
+    o.printf("# file) -> the PCU refuses ARM. The console reads the same file with\n");
+    o.printf("# --limits. Change a value, raise 'version', restart the PCU.\n");
     o.printf("# A key you leave out keeps the built-in value. Format: docs/LIMITS.md.\n\n");
     o.printf("format = 1\n");
     o.printf("version = %u\n", static_cast<unsigned>(version));

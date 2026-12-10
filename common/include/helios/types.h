@@ -62,9 +62,8 @@ enum class Cmd : uint8_t {
     SetStage = 6,    // arg = burn time in seconds: 1, 3, 5 or 10
     SetOutput = 7,   // arg = (output << 1) | on. SAFE only, checkout.
     Hold = 8,        // TERMINAL -> READY (stop the count, keep chill)
-    // Simulator only. The real PCU answers Unknown.
-    SimSwitch = 100, // arg = (input << 1) | on
-    SimFault = 101,  // arg = (fault << 1) | on
+    // 100, 101: were the v0.8 simulator's SIM SWITCH / SIM FAULT. Reserved;
+    // the PCU answers Unknown.
 };
 
 const char* cmdName(Cmd c);
@@ -120,7 +119,7 @@ constexpr uint16_t kAllForFire = SafeChain | ArmKey | ValvesSw | IgniterSw | Pre
 // Bits of Telemetry::flags.
 namespace flag {
 enum : uint16_t {
-    SimMode = 1u << 0,        // data comes from the simulator, not hardware
+    // bit 0: was SIM (v0.8 simulator). Reserved, always 0.
     LinkAlive = 1u << 1,      // PCU hears the ground station heartbeat
     ConfigLocked = 1u << 2,   // stage and limits frozen (not SAFE)
     PairWarning = 1u << 3,    // redundant sensors disagree (Telemetry::groupWarn: which groups)

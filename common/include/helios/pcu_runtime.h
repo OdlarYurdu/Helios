@@ -35,16 +35,9 @@ protected:
     ~PacketSink() = default;
 };
 
-// Optional hooks, for the simulator and for diagnostics. All no-ops by default.
+// Optional hooks, for diagnostics and tests. All no-ops by default.
 class PcuObserver {
 public:
-    // Called before the Sequencer sees a command. Return true and set result
-    // to answer it here instead (the simulator's SIM SWITCH / SIM FAULT).
-    virtual bool interceptCommand(const Command& c, AckResult& result) {
-        (void)c;
-        (void)result;
-        return false;
-    }
     virtual void onCommand(const Command& c, AckResult result, uint32_t nowMs) {
         (void)c;
         (void)result;
@@ -66,7 +59,6 @@ struct PcuRuntimeConfig {
     uint32_t linkStatsPeriodMs = 1000;   // Link record in the log
     uint32_t limitsPagePeriodMs = 100;   // one MsgType::Limits page to the ground station
     uint32_t limitsLogPeriodMs = 60000;  // all Limits pages again in the log (and at boot, and on a change)
-    bool simMode = false;                // set the SIM flag in telemetry
 };
 
 class PcuRuntime {

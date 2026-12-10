@@ -55,8 +55,6 @@ const char* cmdName(Cmd c) {
         case Cmd::SetStage: return "SET STAGE";
         case Cmd::SetOutput: return "SET OUTPUT";
         case Cmd::Hold: return "HOLD";
-        case Cmd::SimSwitch: return "SIM SWITCH";
-        case Cmd::SimFault: return "SIM FAULT";
     }
     return "?";
 }

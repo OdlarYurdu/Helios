@@ -1,12 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
-project(helios1 VERSION 0.8.0 LANGUAGES CXX)
+project(helios1 VERSION 0.9.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(HELIOS_BUILD_GUI "Build the ground station (needs Qt 6 Widgets)" ON)
-option(HELIOS_BUILD_SIM "Build the PCU simulator (needs Qt 6 Network)" ON)
 
 if(MSVC)
   set(HELIOS_WARNINGS /W4)
@@ -30,9 +29,9 @@ add_library(helios_core STATIC
 target_include_directories(helios_core PUBLIC common/include)
 target_compile_options(helios_core PRIVATE ${HELIOS_WARNINGS} $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wconversion>)
 
-# --- Plant model: used by the simulator and the tests. ----------------------
-add_library(helios_plant STATIC sim/plant.cpp)
-target_include_directories(helios_plant PUBLIC sim)
+# --- Plant model: a stand model for the automated tests only. ----------------
+add_library(helios_plant STATIC tests/plant/plant.cpp)
+target_include_directories(helios_plant PUBLIC tests/plant)
 target_link_libraries(helios_plant PUBLIC helios_core)
 target_compile_options(helios_plant PRIVATE ${HELIOS_WARNINGS})
 
@@ -63,19 +62,9 @@ target_compile_options(helios1-logdecode PRIVATE ${HELIOS_WARNINGS})
 add_subdirectory(firmware)
 
 # --- Qt programs ---------------------------------------------------------------
-if(HELIOS_BUILD_GUI OR HELIOS_BUILD_SIM)
-  find_package(Qt6 REQUIRED COMPONENTS Core Network)
-  set(CMAKE_AUTOMOC ON)
-endif()
-
-if(HELIOS_BUILD_SIM)
-  add_executable(helios1-sim sim/main.cpp)
-  target_link_libraries(helios1-sim PRIVATE helios_plant Qt6::Core Qt6::Network)
-  target_compile_options(helios1-sim PRIVATE ${HELIOS_WARNINGS})
-endif()
-
 if(HELIOS_BUILD_GUI)
-  find_package(Qt6 REQUIRED COMPONENTS Widgets)
+  find_package(Qt6 REQUIRED COMPONENTS Core Network Widgets)
+  set(CMAKE_AUTOMOC ON)
   add_executable(helios1-ground
     gui/main.cpp
     gui/Link.cpp gui/Link.h

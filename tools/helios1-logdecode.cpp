@@ -1,6 +1,7 @@
 // helios1-logdecode — turns a PCU SD log (LOGnnnn.H1L) into CSV files.
 //
 //   helios1-logdecode [--scan-all] LOG0001.H1L [out-prefix]
+//   helios1-logdecode --write-limits helios1-limits.txt
 //
 // Writes <prefix>_samples.csv (one row per logged tick, every channel),
 // <prefix>_events.csv (events, commands, link stats, text, overruns,
@@ -18,6 +19,9 @@
 // (dd), to recover data written after the last sync before a power cut. Each
 // new file header found starts a new session (a "header" row in _events.csv).
 //
+// --write-limits writes the built-in limits as a limits file for the SD card
+// (version 1, with its CRC), e.g. to start config/helios1-limits.txt.
+//
 // Plain C++17, no Qt: builds in both CI jobs.
 
 #include <cinttypes>
@@ -26,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "helios/limits.h"
 #include "helios/sdlog.h"
 
 using namespace helios;
@@ -139,7 +144,25 @@ struct Clock {
 
 }  // namespace
 
+static int writeBuiltInLimits(const char* path) {
+    static char text[helios::kMaxLimitsFileBytes];
+    const size_t n = helios::writeLimits(helios::builtInLimits(), 1, text, sizeof text);
+    FILE* f = n == 0 ? nullptr : std::fopen(path, "wb");
+    if (!f) {
+        std::fprintf(stderr, "Cannot write %s\n", path);
+        return 1;
+    }
+    const bool ok = std::fwrite(text, 1, n, f) == n;
+    if (std::fclose(f) != 0 || !ok) {
+        std::fprintf(stderr, "Cannot write %s\n", path);
+        return 1;
+    }
+    std::printf("Wrote the built-in limits to %s\n", path);
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 3 && std::strcmp(argv[1], "--write-limits") == 0) return writeBuiltInLimits(argv[2]);
     bool scanAll = false;
     if (argc > 1 && std::strcmp(argv[1], "--scan-all") == 0) {
         scanAll = true;
@@ -147,7 +170,9 @@ int main(int argc, char** argv) {
         ++argv;
     }
     if (argc < 2 || argc > 3 || std::strcmp(argv[1], "-h") == 0 || std::strcmp(argv[1], "--help") == 0) {
-        std::fprintf(stderr, "usage: helios1-logdecode [--scan-all] LOG0001.H1L [out-prefix]\n");
+        std::fprintf(stderr,
+                     "usage: helios1-logdecode [--scan-all] LOG0001.H1L [out-prefix]\n"
+                     "       helios1-logdecode --write-limits helios1-limits.txt\n");
         return 2;
     }
     const std::string inPath = argv[1];

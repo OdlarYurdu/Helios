@@ -6,7 +6,7 @@
 // and §9). These are the BUILT-IN values: the PCU reads the values it uses
 // from helios1-limits.txt on its SD card at power-on (helios/limits.h,
 // docs/LIMITS.md). After changing a value here, regenerate the example:
-//   helios1-sim --write-limits config/helios1-limits.txt
+//   helios1-logdecode --write-limits config/helios1-limits.txt
 #pragma once
 
 #include <cstdint>
@@ -22,8 +22,8 @@ struct SequencerConfig {
     // still has to confirm the outlet pressures and the speed limits at
     // 26 krpm: see redlines.cpp (ST-12 / ST-19).
     float pumpSetpointKrpm[2] = {26.0f, 26.0f};
-    // Speed the impellers are designed for. The simulator's pump model uses
-    // it: pump rise = design rise x (n / design)^2 (affinity law).
+    // Speed the impellers are designed for. The test plant uses it: pump
+    // rise = design rise x (n / design)^2 (affinity law).
     float pumpDesignKrpm = 26.0f;
     // Highest set point the PCU ever sends to a VESC (the driver clamps).
     // Above the set point, below the overspeed limit. PLACEHOLDER.
@@ -84,7 +84,7 @@ struct SequencerConfig {
     // Propellant use. NOT used by the sequencer: the console uses them to warn
     // when the burn time set does not fit the propellant left above the
     // LT-06 / LT-09 low-level limits (which would end the burn with an abort).
-    // PLACEHOLDER: from the simulator's tank model until S3 (tanks) and
+    // PLACEHOLDER: from the old desk model's tanks until S3 (tanks) and
     // P3/P4 (flow at 26 krpm) send numbers.
     float tankLitres[2] = {6.6f, 6.6f};    // [0] LOX, [1] fuel: volume at 100 % level
     float burnFlowLps[2] = {0.52f, 0.52f}; // flow in mainstage [L/s]

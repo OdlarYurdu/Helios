@@ -1,6 +1,6 @@
 name: windows
 
-# Builds the ground station, the simulator and the log decoder for Windows,
+# Builds the ground station and the log decoder for Windows,
 # runs the tests, and packs a zip that runs without Qt installed.
 #   Every run: the zip is an artifact of the run (Actions tab, needs a GitHub login).
 #   A tag v* (e.g. v0.2.0): the zip is also attached to a GitHub Release.
@@ -42,9 +42,9 @@ jobs:
         run: |
           $out = "HELIOS1-windows"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item build/Release/helios1-ground.exe, build/Release/helios1-sim.exe, build/Release/helios1-logdecode.exe $out
+          Copy-Item build/Release/helios1-ground.exe, build/Release/helios1-logdecode.exe $out
           windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw `
-            "$out/helios1-ground.exe" "$out/helios1-sim.exe"
+            "$out/helios1-ground.exe"
           Copy-Item packaging/windows/* $out
           Copy-Item config/helios1-limits.txt $out
           Copy-Item LICENSE $out/LICENSE.txt

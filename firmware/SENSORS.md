@@ -1,65 +1,85 @@
-# HELIOS 1 PCU — SPI sensor layer
+# HELIOS 1 PCU — SPI sensor layer (wiring Rev B.1)
 
-Code: `firmware/drivers/{ads131m08,adc_scheduler,max31865,max31856,sensor_frontend}.*`,
+Code: `firmware/drivers/{ads131m08,adc_scheduler,ad7606,ads1220,max31865,max31856,sensor_frontend}.*`,
 Teensy glue `firmware/src/sensors_teensy.cpp`, pins `firmware/src/pins.h`,
 host tests `firmware/test/test_sensors.cpp` (fake chips, no hardware).
+The schematic is in [`hardware/`](../hardware/) (sheets SENS_PRESS,
+SENS_MIXED, SENS_TEMP, SENS_FAST, PCU).
 
 | Bus | Chips | DAQ slots | Rate |
 |---|---|---|---|
-| SPI (20 MHz, mode 1) | 5 x ADS131M08, own CS + DRDY | S1..S5 | 2 kSPS; S3 (chamber pressure) 8 kSPS |
-| SPI1 (4 MHz, mode 1) | 7 x MAX31865 (1 RTD each) | R.0..R.6 | ~50 Hz each |
-| SPI1 (4 MHz, mode 1) | 8 x MAX31856 (1 TC each, type K) | T.0..T.7 | ~10 Hz each |
-| stage 2 | AD7606 (D.: PT-28D, VT-12/19/33), ADS1220 (L.: LT-06/09, WT-34) | D., L. | not in v0.8 |
+| SPI1 (20 MHz, mode 1), decoder U6 Y0..Y4, DMA | 5 × ADS131M08 (AFE-S1..S5), one CLKIN 8.192 MHz, one SYNC | S1..S5 | 4 kSPS each, all five in one burst |
+| SPI1 (4 MHz, mode 1), decoder U6 Y5..Y7 | 3 × ADS1220 (bridge, gain 128, ratiometric to AVDD) | L.0 LT-06, L.1 LT-09, L.2 WT-34 | 20 SPS |
+| SPI1 (4 MHz, mode 1), decoder U5 Y0..Y6 | 7 × MAX31865 (PT100, 430 Ω; R.0, R.2, R.6 3-wire) | R.0..R.6 | one chip every 4 ms |
+| SPI1 (4 MHz, mode 1), decoder U5 Y7..Y14 | 8 × MAX31856 (type K) | T.0..T.7 | one chip every 4 ms |
+| SPI0 (15 MHz, mode 3), CS_F, BUSY on DRDY_F | AD7606 (8 ch, ±10 V, simultaneous) | D.0 PT-28D, D.1 VT-33, D.2..D.5 VT-12/19 | 20 kSPS (CONVST PWM on pin 30) |
+| Teensy ADC | pack NTCs | A0..A3 TT-37 | see [ACTUATORS.md](ACTUATORS.md) |
 
-Sensor list Rev B (1 Dec 2026). The channel -> chip mapping is read from
-`kChannels[].daq` in the core, the conversion from `kChannels[].signal`.
+Selecting a SPI1 device: write its 4-bit address on CS_A0..A3 (pins 28, 29,
+32, 40), then pull CS_EN_S (pin 41, U6) or CS_EN_T (pin 35, U5) low. Both
+enables have pull-ups: nothing is selected at reset.
 
-**Stage 1 (v0.8):** the Teensy has pins for S1..S4, R.0..R.5 and T.0..T.5
-only. Channels on S5, R.6, T.6/T.7, D. and L. read **NotFitted** on the real
-PCU (a null chip pointer, or `Source::NoDriver`); the simulator reads them all.
-Stage 2 (v0.9) adds the CS decoder, the pins and the AD7606/ADS1220 drivers.
+The channel → chip mapping is read from `kChannels[].daq` in the core
+(`common/src/channels.cpp`, the DAQ map of the schematic), the conversion
+from `kChannels[].signal`.
 
-## Signal conditioning (Rev B)
+## Signal conditioning
+
+Every AFE input has a divider in front of the ±1.2 V ADC input (4:1 for
+0–5 V signals, 5:1 for the +5V_REF read-back). Values below are at the sensor.
 
 | Signal | Sensors | Conversion | WireBroken / Short |
 |---|---|---|---|
-| 4-20 mA, 56 Ω shunt | most pressure, flow, thrust | `range` min at 4 mA, max at 20 mA | < 3.6 mA / > 21 mA |
-| Ratiometric 0.5-4.5 V, divider 0.25 | some pressures (Rev B list) | `range` min at 0.5 V, max at 4.5 V | < 0.25 V / > 4.75 V at the sensor |
-| Hall (HASS 400-S, ACS724) | IT-36 (±400 A), IT-35 (0-20 A) | (V − zero) / (V per A), after the divider | < 0.1 V / > 4.9 V or ADC at 1.19 V |
-| Divider | ET-36 battery voltage | V / `batt.divider` | — |
-| NTC (Beta model, pull-up to excitation) | TT-37, TT-38-1, TT-39-1 | `ntc.*` | > 98 % of excitation (open) / < 2 % (short) |
-| Linear / AC rms | others, vibration | as set | — |
+| 4-20 mA, 56 Ω shunt | most pressures | `range` min at 4 mA, max at 20 mA | < 3.6 mA / > 21 mA |
+| Ratiometric 0.5-4.5 V | PT-03/07/18/20/29 … | `range` min at 0.5 V, max at 4.5 V of +5V_REF | < 0.25 V / > 4.75 V |
+| Hall differential (HASS 400-S) | IT-36 (±400 A) | (V − `hall.it36_zero_v`) / V-per-A, divider 0.5 | ADC saturated either way → WireBroken |
+| Hall (ACS724) | IT-35 (0-20 A) | (V − zero) / V-per-A | < 0.1 V / > 4.9 V |
+| Divider | ET-36 battery voltage | V / `batt.divider` | < −0.02 V / ADC saturated |
+| NTC, 10 k pull-up to +5V_REF, 40 k divider load | TT-38-1/2, TT-39-1/2 | Beta model (`ntc.*`), the divider's load in parallel | R ≥ 0.95 × load → WireBroken |
+| Pot 0.5 / 4.5 V | ZT-40-1/2 (TVC) | −10° / +10° (`tvc.fb*`) | < 0.1 V / > 4.9 V |
+| Point level (diode) | LP-06-25/50/75/100 | wet at ≥ `lp06.wet_above_v` (0.80 V) | ADC saturated / < 0.2 V |
+| AC rms over 50 ms (AD7606) | PT-28D, VT-33, VT-12/19 (ADXL) | `dyn.*` mV per bar / g | ADXL DC level outside 0.5–4.5 V; any peak ≥ 4.95 V → Short |
+| Load cell level (ADS1220) | LT-06, LT-09 | 0–100 % between `loadcell.*_empty_mvv` and `_full_mvv` | NotFitted while empty = full |
+| Load cell force (ADS1220) | WT-34 | kN = (mV/V − zero) × `loadcell.wt34_kn_per_mvv` | — |
+
+**Ratiometric:** ratiometric transmitters, pots and NTCs are divided by the
+measured +5V_REF (AFE-S3 CH6 through 5:1, `refDivider` 0.2), not by 5.000 V.
+The read-back is valid within ±5 % of 5 V and fresh; when it is not, those
+channels are not healthy.
 
 All coefficients come from the settings file (`adc.*`, `hall.*`, `batt.*`,
-`ntc.*`, see [docs/LIMITS.md](../docs/LIMITS.md)); `calFor()` builds each
-channel's scaling from them at boot. The file is refused when a sensor's top
-would not fit the ±1.2 V input after its shunt or divider.
+`ntc.*`, `lp06.*`, `dyn.*`, `loadcell.*`, `tvc.*`, see
+[docs/LIMITS.md](../docs/LIMITS.md)); `calFor()` builds each channel's scaling
+from them at boot. The file is refused when a sensor's top would not fit the
+±1.2 V input after its shunt or divider, or an NTC at the bottom of its range
+could not be told from an open wire.
 
 Pressure transmitters are converted to the channel's unit (bar or bar(a))
 in the core (`Sequencer::condition()`, `range.TAG.reference` and
 `ambient.bar_a`), not in the driver: the driver reports what the sensor
-measures.
+measures. PT-28 is `absolute` by default (Keller PAA-21Y).
 
 ## How the ADCs are read (AdcScheduler)
 
-After the chips are configured, the main SPI bus belongs to `AdcScheduler`:
+The five ADS131M08 share CLKIN and SYNC, so they convert at the same instant.
+AFE-S1 brings its DRDY to pin 34, AFE-S2 to pin 38 (backup):
 
-Below, F is the fast board: S3 since Rev B (8 kSPS, 125 µs period; the
-scheduler also runs at 32 kSPS in the host tests).
-
-1. F DRDY falling edge -> interrupt -> DMA reads F's 30-byte frame (~12 µs at 20 MHz).
-2. DMA done -> interrupt -> frame goes into a 512-frame ring buffer, then ONE
-   S board whose DRDY is low is read the same way.
-3. `loop()` -> `SensorFrontend::poll()` takes frames from the ring, checks CRC,
+1. DRDY falling edge (either line) → interrupt → a burst: DMA reads the
+   30-byte frame of each of the five boards in turn (~13 µs each, ~70 µs of
+   the 250 µs period). An edge within 125 µs of the last is the same
+   conversion and is ignored.
+2. Each DMA done → interrupt → frame into a 1024-frame ring, next board.
+3. `loop()` → `SensorFrontend::poll()` takes frames from the ring, checks CRC,
    decodes and averages them.
 
-So each F period carries at most F + one S frame (~24 µs; fits even at
-32 kSPS = 31.25 µs). The S boards keep DRDY low for 500 µs, so all four are
-read in time. If the F
-board is missing, re-configured or its DRDY line is broken (no F frame for
-2 ms), `loop()` reads the S boards itself. If `loop()` stalls for more than
-~14 ms the ring overflows: frames are dropped and counted (`dropped()`), and
-the channels go Stale if it lasts longer than 20 ms.
+The slow chips (ADS1220, MAX31865, MAX31856) share SPI1: `SharedSpiDevice`
+takes the bus between bursts (`lockBus()`), and a DRDY that comes during a
+slow transfer starts its burst as soon as the bus is free. If both DRDY
+lines are dead (no edge for 2 ms), `service()` from `loop()` reads a burst
+every 250 µs instead.
+
+The AD7606 runs on its own SPI0: CONVST at 20 kHz from a PWM pin, the BUSY
+falling edge (pin 9) reads the 8 channels.
 
 DMA buffers live in normal globals (DTCM on the Teensy 4.1, not cached), so no
 cache maintenance is needed. Keep them out of `DMAMEM`.
@@ -71,42 +91,38 @@ cache maintenance is needed. Keep them out of `DMAMEM`.
 | 4–20 mA loop < 3.6 mA / > 21 mA | WireBroken / Short |
 | RTD open (REFIN/RTDIN fault or top of range) / < 0.1 R0 | WireBroken / Short |
 | TC open / over-under voltage / out of table | WireBroken / Short / Stale |
-| no good sample for 20 ms (ADC) or 500 ms (RTD, TC) | Stale |
+| ADS1220 does not read back its configuration | Stale (re-configured every 1 s) |
+| +5V_REF read-back missing or off by > 5 % | ratiometric, pot and NTC channels not healthy |
+| no good sample for 20 ms (ADC, AD7606) or 500 ms (RTD, TC, load cell) | Stale |
 | scaling set to NotFitted | NotFitted |
 
 ADC frames with a bad CRC are dropped and counted. If an ADS131M08 reports
 an unexpected reset (brown-out), the frontend reconfigures it and re-syncs all
-five within 1 s. A missing RTD/TC chip is retried every 1 s.
+five within 1 s. A missing RTD/TC/ADS1220 chip is retried every 1 s.
 
 ## Open items (need the team)
 
-- **Scaling is PLACEHOLDER** (settings file, built-in values in
-  `limits.cpp`): 56 Ω shunt, ratiometric divider, Hall zero/gain, battery
-  divider, NTC Beta, vibration gain. The span of each transmitter comes from
-  `range.TAG` ([docs/LIMITS.md](../docs/LIMITS.md)): `sensorsConfigure()`
-  applies it at boot (`calFor(ch, cfg)`), so it must match the part that is
-  fitted. FT-21-1/-2 K factors are `flow.ft21_1_pulses_per_litre` and
-  `flow.ft21_2_pulses_per_litre` (0 = not fitted).
-- **15 chips on SPI1** (7 RTD + 8 TC) plus S5, AD7606 and ADS1220 on SPI: not
-  enough pins for one CS each. Stage 2 adds a CS decoder (74HC138 style).
-- **6 ADS131M08** needed (S1..S5 and a spare): out of stock until June 2027.
-- **CLKIN**: one 8.192 MHz oscillator shared by the five ADS131M08.
-  The Teensy cannot make exactly 8.192 MHz from its clocks.
-- **8 kSPS on S3** (and 32 kSPS) works through `AdcScheduler` in the host
-  tests (every frame read, no overruns). On real hardware check timing with a
-  scope: CS low time and the gap between F DRDY and CS must fit in the period.
-- Full-rate raw F data is not written to the SD card yet (the SD logger has
+- **Scaling is PLACEHOLDER** until the parts are fitted and measured (see the
+  open items in the README): Hall zeros, NTC Beta, load cell empty / full /
+  zero, vibration sensitivities, FT-21 K factors. The span of each
+  transmitter comes from `range.TAG`, so it must match the part that is fitted.
+- **6 ADS131M08** (S1..S5 and a spare): out of stock until June 2027.
+- **AD7606 SPI mode**: the code uses mode 3. If the bench shows values off by
+  a factor of 2 or with the wrong sign, change `kFastSpi` to mode 2.
+- Full-rate raw data is not written to the SD card yet (the SD logger has
   `rawAdc()` records for this).
-- Assumptions (user: nothing is final yet): 12 chips/CS on SPI1, external
-  8.192 MHz oscillator, placeholder scaling. Change them here when decided.
-- RTD type: PT100 with 430 Ω Rref assumed (set PT1000/4300 Ω in `FrontendConfig`).
-- Pin map is a DRAFT: check against the PCU schematic before power-on.
 
 ## Bench bring-up
 
-1. One ADS131M08 board: `begin()` must return Ok (ID 0x28xx, all writes read back).
-2. Short an input: ~0 V. Feed 12 mA through the shunt: mid-scale value.
+With the bench firmware ([BENCH.md](BENCH.md)), `status` shows each chip:
+
+1. AFE-S1..S5: `begin()` must return Ok (ID 0x28xx, all writes read back);
+   frames counting, no bad frames.
+2. `+5V_REF (S3 CH6)` must read 5.00 V ± 5 %.
+3. Short an input: ~0 V. Feed 12 mA through the shunt: mid-scale value.
    Ratiometric: 2.5 V at the sensor = mid-scale. NTC: 10 kΩ = 25 °C.
-3. Pull a loop wire: WireBroken within 1 ms.
-4. RTD: 100 Ω resistor = 0 °C; remove it = WireBroken.
-5. TC: ice bath ~0 °C; unplug = WireBroken.
+4. Pull a loop wire: WireBroken within 1 ms.
+5. RTD: 100 Ω resistor = 0 °C; remove it = WireBroken.
+6. TC: ice bath ~0 °C; unplug = WireBroken.
+7. ADS1220: empty tank / no load → note the mV/V for `loadcell.*`.
+8. AD7606: conversions counting; a 1 kHz sine on D.1 gives its rms.

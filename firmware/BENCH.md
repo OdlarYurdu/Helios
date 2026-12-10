@@ -21,7 +21,7 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 
 | Command | What it does |
 |---|---|
-| `status` | Each ADS131M08 (answers? frames, bad frames), MAX31865 1–6, MAX31856 1–6, SD card, limits file (would the PCU allow ARM?), Ethernet cable, VESC 1/2, watchdog kicks |
+| `status` | AFE-S1..S5 (ADS131M08: answers? frames, bad frames), AD7606 conversions, +5V_REF read-back, MAX31865 R.0–R.6, MAX31856 T.0–T.7, ADS1220 L.0–L.2, SD card, limits file (would the PCU allow ARM?), Ethernet cable, VESC 1/2, actuator health (A20/A21 lost, open load), watchdog kicks |
 | `read` / `read PT-28` | All 78 channels, or one: value, unit, health |
 | `watch PT-04` | One channel 5 times a second. Any typed line stops it. |
 | `inputs` | The 10 discrete inputs: valve position switches, K1/K2 aux, E-stop chain, ARM key, VALVES and IGNITER switches |
@@ -49,8 +49,9 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 
 ## Suggested order for the first power-on
 
-1. Without 24 V: `status` — all four ADCs answer, RTD/TC chips OK, SD card
-   found, limits file OK.
+1. Without 24 V: `status` — all five AFE boards answer, +5V_REF reads
+   5.00 V ± 5 %, AD7606 counts, RTD/TC/ADS1220 chips OK, SD card found,
+   limits file OK, no `Outputs lost` / `Inputs lost` (A20 / A21 answer on I2C).
 2. `read`: values plausible (pressures near 0 bar, temperatures near room).
    Pull a 4–20 mA plug: that channel must show `Broken wire`.
 3. `inputs`: work each switch on the operator box and see its bit change.
@@ -60,5 +61,6 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
    impeller (or with liquid), watch `ST-12-1`.
 6. TVC: `servo 1 3`, `watch ZT-40-1`.
 
-The pin map in `src/pins.h` is still a placeholder and differs from ELEC-002:
-check it against the schematic before step 1.
+The pin map in `src/pins.h` is the one of the wiring schematic Rev B.1
+([`hardware/`](../hardware/)): check the board against the schematic before
+step 1. If A20 is not answering, DO_EN stays low and `out` switches nothing.

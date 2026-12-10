@@ -160,9 +160,6 @@ QWidget* MainWindow::buildHeader() {
     abort_->setWordWrap(true);
     warn_ = new QLabel;
     warn_->setStyleSheet(QStringLiteral("color:#ffd54f;"));
-    sim_ = new QLabel(QStringLiteral(" SIMULATOR "));
-    sim_->setStyleSheet(QStringLiteral("background:#6a1b9a; color:white; font-weight:bold; border-radius:3px; padding:4px;"));
-    sim_->setToolTip(QStringLiteral("Data comes from helios1-sim, not from the stand."));
     rec_ = new QLabel;
     linkLabel_ = new QLabel;
 
@@ -176,7 +173,6 @@ QWidget* MainWindow::buildHeader() {
     act_->setTextFormat(Qt::RichText);
     l->addWidget(act_);
     l->addWidget(warn_);
-    l->addWidget(sim_);
     l->addWidget(rec_);
     l->addWidget(linkLabel_);
     return w;
@@ -574,11 +570,7 @@ void MainWindow::onEvent(const Event& e, quint32 pcuMs) {
 
 void MainWindow::onAck(const Ack& a) {
     if (a.result == AckResult::Ok) {
-        if (a.cmd != Cmd::SimSwitch && a.cmd != Cmd::SimFault) {
-            log(QStringLiteral("%1 accepted").arg(cmdName(a.cmd)), QStringLiteral("#8a949e"), Command);
-        }
-    } else if (a.cmd == Cmd::SimSwitch || a.cmd == Cmd::SimFault) {
-        log(QStringLiteral("%1 refused: %2").arg(cmdName(a.cmd), ackResultText(a.result)), QStringLiteral("#ffd54f"), Warning);
+        log(QStringLiteral("%1 accepted").arg(cmdName(a.cmd)), QStringLiteral("#8a949e"), Command);
     }
 }
 
@@ -594,7 +586,6 @@ void MainWindow::onLink(bool up) {
 
 void MainWindow::sendCommand(Cmd cmd, quint32 arg) {
     link_->sendCommand(cmd, arg);
-    if (cmd == Cmd::SimSwitch || cmd == Cmd::SimFault) return;
     log(QStringLiteral("> %1%2").arg(cmdName(cmd), arg && cmd != Cmd::Abort ? QStringLiteral(" (%1)").arg(arg) : QString()),
         QStringLiteral("#90caf9"), Command);
 }
@@ -743,7 +734,6 @@ void MainWindow::refreshHeader() {
                                                 : QStringLiteral("Outside their nominal band (warning only, no abort): ") +
                                                       offNominal_.join(QStringLiteral(", ")));
     }
-    sim_->setVisible(have_ && (last_.flags & flag::SimMode));
     rec_->setText(recorder_.isRecording() ? QStringLiteral("<span style='color:#ef5350'>● REC</span>") : QString());
 
     const qint64 age = link_->msSinceTelemetry();

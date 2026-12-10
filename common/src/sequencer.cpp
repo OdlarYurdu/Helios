@@ -701,7 +701,7 @@ void Sequencer::fillTelemetry(Telemetry& t) const {
     if (countdown_) f |= flag::CountdownActive;
     if (limitsInfo_.ok()) f |= flag::LimitsOk;
     if (anyBypassed_) f |= flag::LimitBypass;
-    t.flags = static_cast<uint16_t>((t.flags & (flag::SimMode | flag::SdOk)) | f);
+    t.flags = static_cast<uint16_t>((t.flags & flag::SdOk) | f);
     t.limitsSource = static_cast<uint8_t>(limitsInfo_.source);
     t.limitsError = static_cast<uint8_t>(limitsInfo_.error);
     t.limitsVersion = limitsInfo_.version;

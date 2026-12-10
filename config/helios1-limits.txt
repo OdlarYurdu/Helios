@@ -1,8 +1,8 @@
 # HELIOS 1 - settings file: every setting of the stand in one place.
 # Copy it to the PCU's SD card as helios1-limits.txt. The PCU reads it once at
 # power-on and keeps it until the next restart. Any error in this file (or no
-# file) -> the PCU refuses ARM. The simulator and the console read the same
-# file with --limits. Change a value, raise 'version', restart the PCU.
+# file) -> the PCU refuses ARM. The console reads the same file with
+# --limits. Change a value, raise 'version', restart the PCU.
 # A key you leave out keeps the built-in value. Format: docs/LIMITS.md.
 
 format = 1
@@ -631,7 +631,7 @@ nominal.PT-27.states = MAINSTAGE
 
 # PT-28 Chamber pressure (static) [bar(a)], 4-20 mA S1.5, ADS131M08 #1 · SPI: 4-20 mA transmitter: min at 4 mA, max at 20 mA.
 range.PT-28 = 0 .. 40
-range.PT-28.reference = gauge
+range.PT-28.reference = absolute
 nominal.PT-28 = 19 .. 21
 nominal.PT-28.states = MAINSTAGE
 

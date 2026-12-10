@@ -7,7 +7,7 @@
 //   - the PCU uses its built-in limits (or the file was refused: then the
 //     built-in values watch the stand),
 //   - the PCU's file is the built-in values written by
-//     `helios1-sim --write-limits` (same CRC), e.g. config/helios1-limits.txt,
+//     `helios1-logdecode --write-limits` (same CRC), e.g. config/helios1-limits.txt,
 //   - the operator started helios1-ground with --limits <the same file>.
 // Otherwise the values are unknown here, and the GUI says so instead of
 // showing numbers that may be wrong.

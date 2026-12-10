@@ -206,6 +206,16 @@ void BenchShell::status(const BenchStatus& st) {
         printf("VESC %d: %s%s\r\n", i + 1, v.online ? "online" : (v.everHeard ? "LOST" : "not heard"),
                v.fault ? " FAULT" : "");
     }
+    if (st.actuatorHealth == 0) {
+        printf("Actuators: OK\r\n");
+    } else {
+        printf("Actuators:");
+        for (int b = 0; b < act::kBits; ++b) {
+            const uint16_t m = static_cast<uint16_t>(1u << b);
+            if (st.actuatorHealth & m) printf(" [%s]", actuatorBitText(m));
+        }
+        printf("\r\n");
+    }
     printf("Watchdog kick: %lu edges, %lu late ticks\r\n", static_cast<unsigned long>(st.watchdogEdges),
            static_cast<unsigned long>(st.watchdogLate));
 }

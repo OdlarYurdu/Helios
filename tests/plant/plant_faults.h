@@ -1,5 +1,5 @@
-// Faults the simulator can inject, so the abort paths can be tested on a
-// desk. The real PCU ignores Cmd::SimFault.
+// Faults the test plant (plant.h) can inject, so the tests drive every abort
+// path. Tests only: nothing on the wire can set them.
 #pragma once
 
 #include <cstdint>

@@ -8,7 +8,7 @@
 #include <functional>
 #include <vector>
 
-#include "../sim/plant.h"
+#include "plant/plant.h"
 #include "helios/crc32.h"
 #include "helios/io.h"
 #include "helios/pcu_runtime.h"
@@ -417,7 +417,7 @@ TEST(no_telemetry_before_the_ground_station_is_heard) {
     CHECK(p.ground.telemetry == 5);  // 50 Hz
     CHECK(p.ground.lastIp == kGroundIp);
     CHECK(p.ground.lastTelemetry.flags & flag::LinkAlive);
-    CHECK(!(p.ground.lastTelemetry.flags & flag::SimMode));
+    CHECK(!(p.ground.lastTelemetry.flags & 1u));  // bit 0 (old SIM) stays 0
 }
 
 TEST(bad_packets_are_dropped_without_answer) {

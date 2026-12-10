@@ -247,6 +247,11 @@ TEST(status_shows_chips_card_and_limits) {
     CHECK(b.text.has("AFE-S5 (ADS131M08)  NO ANSWER"));
     CHECK(b.text.has("+5V_REF (S3 CH6): NOT VALID"));
     CHECK(b.text.has("LC  (ADS1220)  L.0-L.2: -- -- --"));
+    CHECK(b.text.has("Actuators: OK"));
+    b.text.clear();
+    b.st.actuatorHealth = act::OutputsLost;
+    b.type("status");
+    CHECK(b.text.has("Actuators: [output stage (A20) not answering"));
     CHECK(b.text.has("-- -- OK --"));
     CHECK(b.text.has("line 40 (tank.band_hi_bar)"));
     CHECK(b.text.has("REFUSE ARM"));

@@ -2,8 +2,8 @@
 // the PCU's SD card (helios1-limits.txt): abort limits and the states they
 // are active in, sequencer timings, pump speeds, sensor ranges, nominal
 // bands, the hardware settings of the PCU drivers (VESC, TVC servos, pulse
-// inputs) and the PCU's IP address. The simulator and the console read the
-// same file (--limits).
+// inputs) and the PCU's IP address. The console reads the same file
+// (--limits).
 //
 // Rules (HEL1-ELEC-001 §6, decided Dec 2026):
 //   - The PCU reads the file once, at power-on. It is locked from then on:
@@ -68,8 +68,8 @@ const char* limitsErrorText(LimitsError e);
 
 // Where the limits in use came from.
 enum class LimitsSource : uint8_t {
-    BuiltIn = 0,  // compiled in (simulator, tests). ARM allowed.
-    File = 1,     // from the SD card (or the simulator's --limits file)
+    BuiltIn = 0,  // compiled in (tests, the console without a file). ARM allowed.
+    File = 1,     // from the SD card (or the console's --limits file)
 };
 
 struct LimitsInfo {

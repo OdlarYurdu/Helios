@@ -80,7 +80,8 @@ void fillStatus() {
     g_status.sdLogOk = false;  // the bench firmware writes no log
     g_status.ethLinkUp = qn::Ethernet.linkState();
     for (int i = 0; i < 2; ++i) g_status.vesc[i] = actuators().vesc(i);
-    g_status.actuatorHealth = actuators().health();
+    uint8_t vescFault[2];
+    actuatorsHealth(g_status.actuatorHealth, vescFault);  // also A21 lost
     g_status.watchdogEdges = watchdogEdges();
     g_status.watchdogLate = watchdogLateTicks();
 }

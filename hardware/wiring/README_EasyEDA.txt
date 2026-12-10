@@ -18,7 +18,12 @@ Rev B.1 (10 Dec 2026, proqram komandasının yoxlaması) — dəyişikliklər:
 - DRDY_S2: AFE-S2-nin DRDY xətti Teensy pin 38-ə (ehtiyat). Bir lövhə ölsə 5 ADC dayanmır.
 - U3 watchdog 3.3 V ilə qidalanır; Teensy 5 V-a dözümlü deyil: bütün məntiq 3.3 V (PCU qeyd 11).
 - Açılış vəziyyətləri: CS_EN_T/CS_EN_S pull-up, DO_EN/CONVST/RST/servo pull-down.
-- A20/A21 hissələri seçildi (TCA9555, 74HC541, BTT6030-2ERA, ADS7828, ISO1212).
+- A20/A21 hissələri seçildi (TCA9555, 74HC541, 16x BTT6050-1ERA, ADS7828, ISO1212).
+  BTT6050-1ERA tək kanallıdır: hər çıxışın öz IS pini var, DEN +5V-a bağlı
+  (ikikanallı BTT6030-2ERA-da IS paylaşılırdı və DSEL lazım idi).
+- +5V_REF geri oxuması (AFE-S3 CH6) 5:1 bölücü ilə (40.0k/10.0k): 1.0 V.
+  4:1 ilə 1.25 V olurdu, ADS131M08-in ±1.2 V diapazonundan kənar.
+- PT-28: mütləq (absolute) sensor, Keller PAA-21Y; proqramda default absolute.
 - ET-36: 49.0k/1.00k bölücü (x0.02) + AMC1311B. TT-37 NTC izolyasiyalı.
 - LT-06B -> LP-06-25/50/75/100 (Sensor list Rev B adları).
 - 4-20 mA girişlərinə 30 mA PTC və BAV99 qoruması (qeyd).

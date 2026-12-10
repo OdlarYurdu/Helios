@@ -6,7 +6,7 @@
 // The hard-wired layers (watchdog L4, E-stop L5, passive design L6) work
 // without this code; see HEL1-ELEC-002 §6.6.
 //
-// Plain C++17, no heap, no Qt: the simulator and the Teensy run the same code.
+// Plain C++17, no heap, no Qt: the tests and the Teensy run the same code.
 #pragma once
 
 #include <cstdint>
@@ -29,7 +29,7 @@ struct Snapshot {
 
 class Sequencer {
 public:
-    // Built-in redlines with these timings (simulator, tests). ARM allowed.
+    // Built-in redlines with these timings (tests). ARM allowed.
     explicit Sequencer(const SequencerConfig& cfg = SequencerConfig{});
     // Limits from the SD card file (or the built-in ones marked unusable).
     explicit Sequencer(const Limits& limits);

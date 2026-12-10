@@ -18,7 +18,7 @@ foreach(test_src ${HELIOS_FW_TESTS})
   get_filename_component(test_name ${test_src} NAME_WE)
   add_executable(fw_${test_name} ${test_src})
   target_include_directories(fw_${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/test)
-  # helios_plant: the stand model from sim/, for closed-loop driver tests.
+  # helios_plant: the stand model from tests/plant/, for closed-loop driver tests.
   target_link_libraries(fw_${test_name} PRIVATE helios_fw helios_plant)
   target_compile_options(fw_${test_name} PRIVATE ${HELIOS_WARNINGS})
   add_test(NAME fw_${test_name} COMMAND fw_${test_name})

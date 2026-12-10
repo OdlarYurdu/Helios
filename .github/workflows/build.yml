@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build core and tests
         run: |
-          cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DHELIOS_BUILD_SIM=OFF
+          cmake -S . -B build -DHELIOS_BUILD_GUI=OFF
           cmake --build build
           ctest --test-dir build --output-on-failure
 
