@@ -16,6 +16,10 @@ v0.9.1 works with a v0.9.2 console and the other way round.
 - The 9 sensor tags that end in a letter (PT-28D, IT-36-1A/1B/2A/2B,
   ET-36-1A/1B/2A/2B) are kept: KiCad 9 does not count them as errors
   (only KiCad 7's netlist export warns).
+- A20 IS zener: **BZT52C5V6 in SOD-123** (370–500 mW; alternative
+  MMSZ5232B) instead of BZX84C5V6 in SOT-23 (250 mW). In a switch fault the
+  zener carries ~35 mA at 5.6 V = 0.20 W, continuously: too close to the
+  SOT-23 rating. Leakage ≤ 1 µA at 2 V (≤ 1.2 mV on the 1.2 kΩ).
 - `.gitignore`: KiCad `*.kicad_prl`, backups, `erc.rpt`.
 
 ## v0.9.1 — 10 Dec — wiring Rev B.2: watchdog latch, A20 current-sense clamp
