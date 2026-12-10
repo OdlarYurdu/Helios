@@ -191,7 +191,9 @@ side when they disagree.
 U1 TCA9555 0x20 → U2/U3 74HC541 buffers (/OE from DO_EN_HW) → **16 ×
 BTT6050-1ERA** (PROFET+ 24 V, single channel, own IS pin, DEN tied high via
 10 k). 10 k pull-down on every IN. IS per channel: 1.2 kΩ 0.1 % to 0 V,
-BZX84C5V6 to 0 V (fault current 6–40 mA would give 7–48 V), 10 kΩ series,
+BZT52C5V6 (SOD-123, 370–500 mW; alt. MMSZ5232B) to 0 V (fault current 6–40 mA
+would give 7–48 V; the zener then takes ~0.20 W, too close to SOT-23’s
+250 mW), 10 kΩ series,
 BAT54S to +3V3 / 0 V, 100 nF → 2 × ADS7828 (Vref 2.5 V). 680 Ω bleeder on
 A20 +3V3 (the LDO cannot sink the ≤ 3.7 mA the clamps push in).
 k_ILIS 1500 typ → `io.is_amps_per_volt` 1.25 A/V (±50 % spread near 50 mA).
@@ -237,7 +239,7 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.1)
+## 4. Software state (v0.9.2)
 
 ### 4.1 Firmware architecture
 
@@ -294,6 +296,8 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
 - **v0.9.1:** wiring Rev B.2 (watchdog latch U9 + S2, A20 IS clamp, ERC
   hygiene); input 10 WDT_OK, `act::WdtLatched` aborts; `io.is_amps_per_volt`
   1.25; protocol v8; 188 tests.
+- **v0.9.2:** schematic only: KiCad 9 ERC 0 violations (PCU sheet labels
+  global); firmware and console as v0.9.1.
 
 ### 4.4 Build and test
 

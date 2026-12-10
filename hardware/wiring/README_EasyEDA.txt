@@ -35,7 +35,8 @@ Rev B.2 (10 Dec 2026, Rev B.1-in ikinci yoxlaması) — dəyişikliklər:
   DO_EN_HW = DO_EN AND Q. WDO ~200 ms sonra buraxır, latch buraxmır:
   çıxışlar S2 WDT RESET və ya power-off-a qədər sönülü qalır.
   Q = WDT_OK -> A21 IN10 (3.3 V məntiq, 10k pull-down).
-- A20 IS: hər kanalda 1.2k, BZX84C5V6 zener, 10k ardıcıl, BAT54S clamp
+- A20 IS: hər kanalda 1.2k, BZT52C5V6 zener (SOD-123, SOT-23 yox: fault-da
+  ~35 mA x 5.6 V = 0.20 W), 10k ardıcıl, BAT54S clamp
   (+3V3 / 0V), 100 nF; A20 +3V3-də 680R bleeder. k_ILIS 1500:
   io.is_amps_per_volt = 1.25 A/V.
 - -15V_A, MON_5V, MON_24V, SPI0_MOSI: tək pinli label idi, indi no-connect.
