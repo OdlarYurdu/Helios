@@ -148,7 +148,7 @@ tvc.fb2_v_minus10 = 0.5
 # ZT-40-2 feedback wiper at +10 deg [V]. Allowed 0 .. 5.
 tvc.fb2_v_plus10 = 4.5
 
-# --- Signal conditioning (wiring schematic Rev B.1): the parts on the AFE boards, measure on the bench ---
+# --- Signal conditioning (wiring schematic Rev B.2): the parts on the AFE boards, measure on the bench ---
 # 4-20 mA transmitters: shunt [ohm] (56: 20 mA -> 1.12 V). Allowed 10 .. 100.
 adc.loop_shunt_ohms = 56
 # 0.5-4.5 V sensors: divider to the ADC (0.25: 4.75 V -> 1.19 V). Allowed 0.05 .. 1.
@@ -167,6 +167,8 @@ hall.it35_v_per_a = 0.2
 hall.it35_divider = 0.25
 # ET-36 battery voltage divider (49.0k / 1.00k + AMC1311B: 0.02, 50.4 V -> 1.008 V). Allowed 0.005 .. 0.1.
 batt.divider = 0.02
+# ET-36 live zero [V]: a reading below it is a broken wire, an unplugged pack or a blown fuse (12S never reads under ~36 V). 0 = off. Allowed 0 .. 36.
+batt.broken_below_v = 30
 # TT-37/38/39 NTC resistance at 25 degC [ohm]. Allowed 100 .. 1e+06.
 ntc.r25_ohms = 10000
 # NTC B value [K] (B25/85). Allowed 1000 .. 10000.

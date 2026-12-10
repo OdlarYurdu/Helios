@@ -1,5 +1,5 @@
 // Analog Devices AD7606 — 8-channel, 16-bit, simultaneous-sampling SAR ADC
-// (A10, wiring schematic Rev B.1, sheet SENS_FAST). Reads the dynamic
+// (A10, wiring schematic Rev B.2, sheet SENS_FAST). Reads the dynamic
 // channels: PT-28D (D.0), VT-33 (D.1), VT-12-1/2 (D.2/3), VT-19-1/2 (D.4/5).
 //
 // It has SPI0 to itself, read-only (DOUTA only, MOSI not connected):

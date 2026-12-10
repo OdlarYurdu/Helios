@@ -104,7 +104,7 @@ struct SequencerConfig {
     float tvcFbVoltsAtPlus10[2] = {4.5f, 4.5f};   // ... and at +10 deg
     uint32_t pcuIp = (10u << 24) | (10u << 16) | (0u << 8) | 10u;  // 10.10.0.10 on the fiber link
 
-    // Signal conditioning on the ADS131M08 boards (wiring schematic Rev B.1,
+    // Signal conditioning on the ADS131M08 boards (wiring schematic Rev B.2,
     // hardware/wiring; the firmware sensor frontend takes them at boot).
     // Input range +-1.2 V. Divider = volts at the ADC per volt at the sensor.
     // Values are the schematic's parts; measure each board on the bench.
@@ -117,6 +117,9 @@ struct SequencerConfig {
     float acs724VPerA = 0.2f;              //   4.5 V at 20 A
     float acs724Divider = 0.25f;
     float batteryDivider = 0.02f;          // ET-36: 49.0k / 1.00k + AMC1311B (gain 1): 50.4 V -> 1.008 V
+    float batteryBrokenBelowV = 30.0f;     // ET-36 live zero: the divider taps the pack after the fuse,
+                                           //   before K1, so a healthy 12S pack never reads below ~36 V.
+                                           //   Below this = broken wire, pack unplugged or fuse blown. 0 = off.
     float ntcR25Ohms = 10000.0f;           // TT-37/38/39: NTC 10k B3950 to ground,
     float ntcBeta = 3950.0f;               //   10k pull-up to the excitation voltage
     float ntcPullupOhms = 10000.0f;        //   (TT-38/39: +5V_REF, 4:1 divider to the ADS131M08;

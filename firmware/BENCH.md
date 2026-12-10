@@ -24,12 +24,14 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 | `status` | AFE-S1..S5 (ADS131M08: answers? frames, bad frames), AD7606 conversions, +5V_REF read-back, MAX31865 R.0–R.6, MAX31856 T.0–T.7, ADS1220 L.0–L.2, SD card, limits file (would the PCU allow ARM?), Ethernet cable, VESC 1/2, actuator health (A20/A21 lost, open load), watchdog kicks |
 | `read` / `read PT-28` | All 78 channels, or one: value, unit, health |
 | `watch PT-04` | One channel 5 times a second. Any typed line stops it. |
-| `inputs` | The 10 discrete inputs: valve position switches, K1/K2 aux, E-stop chain, ARM key, VALVES and IGNITER switches |
+| `inputs` | The 11 discrete inputs: valve position switches, K1/K2 aux, E-stop chain, ARM key, VALVES and IGNITER switches, WDT OK (U9 latch) |
 | `can` | VESC 1 and 2: speed, currents, voltage, temperatures, fault |
 | `out V10 on` / `out V10 off` | One output. Allowed: V10 V15 V8 V13 V11 V1 V4 V6 KP1 KP2 HL1 HA1 OUT15 |
 | `pump 1 2.5` | Pump 1 (LOX) or 2 (fuel) at up to 3 krpm; `pump 1 0` stops |
 | `servo 1 -4` / `servo 1 off` | TVC servo 1 or 2 to an angle, ±10° at most |
-| `stop` or an empty line | Everything off at once |
+| `wdt` | Watchdog latch U9 (WDT OK on = armed, off = tripped) and the kick counters |
+| `wdt trip` | Stops kicking U3 until the latch trips (or 500 ms: FAIL), then kicks again and switches everything off. Watchdog trip test, ELEC-002 §7.5 step 7 |
+| `stop` or an empty line | Everything off at once (also cancels a running `wdt trip`) |
 
 ## Safety rules (built in, tested on the PC)
 
@@ -61,7 +63,16 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 5. VESCs on a bench supply: `can` shows both online; `pump 1 1.5` without the
    impeller (or with liquid), watch `ST-12-1`.
 6. TVC: `servo 1 3`, `watch ZT-40-1`.
+7. Watchdog trip test (ELEC-002 §7.5 step 7). Right after power-on `wdt`
+   must show `OK`; if it shows `TRIPPED`, the power-on RC on U9 /PRE is too
+   short for U3. Scope: CH1 WDT_KICK (pin 5), CH2 DO_EN_HW. Valve test load
+   on A20, VALVES switch on. `out V10 on`, then within 5 s `wdt trip`.
+   DO_EN_HW must fall 57-69 ms after the last kick edge and stay low; V10
+   goes off; the shell prints `WATCHDOG TRIPPED`. `wdt` shows `TRIPPED`.
+   Press S2 WDT RESET: `wdt` shows `OK`, and V10 stays off until a new
+   `out V10 on`. A `FAIL` line means U3, U9 or the WDT OK wire is wrong: do
+   not flash the PCU firmware until it is fixed.
 
-The pin map in `src/pins.h` is the one of the wiring schematic Rev B.1
+The pin map in `src/pins.h` is the one of the wiring schematic Rev B.2
 ([`hardware/`](../hardware/)): check the board against the schematic before
 step 1. If A20 is not answering, DO_EN stays low and `out` switches nothing.

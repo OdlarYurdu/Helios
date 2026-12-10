@@ -1,6 +1,6 @@
 // HELIOS 1 PCU — interrupt + DMA reading of the five ADS131M08 (AFE-S1..S5).
 //
-// Wiring schematic Rev B.1: all five sit on SPI1 behind the chip-select
+// Wiring schematic Rev B.2: all five sit on SPI1 behind the chip-select
 // decoder U6, share one CLKIN (8.192 MHz) and one SYNC, and run at 4 kSPS.
 // After the SYNC they convert at the same instant, so one DRDY edge says
 // "all five have a new sample". Two boards bring their DRDY to the Teensy:

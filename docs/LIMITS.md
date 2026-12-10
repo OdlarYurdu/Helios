@@ -66,7 +66,7 @@ net.pcu_ip = 10.10.0.10
 | Link, pre-charge, pressurize, chill-down, count, start, TVC, shutdown | sequence timings and thresholds ([SEQUENCE.md](SEQUENCE.md)) | PCU |
 | Propellant use | `tank.*_litres`, `burn.*` (next sections) | console only |
 | PCU hardware | `pump.pole_pairs`, `pump.speed_pulses_per_rev`, `vesc.lox_can_id`, `vesc.fuel_can_id`, `flow.ft21_1_pulses_per_litre`, `flow.ft21_2_pulses_per_litre`, `tvc.center1_us`/`2`, `tvc.us_per_deg1`/`2` (negative = servo mirrored), `tvc.fb1_v_minus10` … `tvc.fb2_v_plus10` (ZT-40 feedback calibration), `io.is_amps_per_volt`, `io.open_load_ma`, `io.is_fault_v` (A20 current read-back) | PCU drivers |
-| Signal conditioning | `adc.loop_shunt_ohms`, `adc.ratio_divider`, `hall.it36_*`, `hall.it35_*`, `batt.divider`, `ntc.*`, `lp06.wet_above_v`, `dyn.*`, `loadcell.*` (next sections) | PCU drivers |
+| Signal conditioning | `adc.loop_shunt_ohms`, `adc.ratio_divider`, `hall.it36_*`, `hall.it35_*`, `batt.divider`, `batt.broken_below_v`, `ntc.*`, `lp06.wet_above_v`, `dyn.*`, `loadcell.*` (next sections) | PCU drivers |
 | Redundant sensors | `vote.tolerance_pct`, `vote.tolerance_span_pct`, `vote.warn_ms` | PCU, console |
 | Pressure reference and calculated flow | `ambient.bar_a`, `ft14.cda_mm2`, `density.lox_kg_m3`, `density.fuel_kg_m3`, `ft14.check_pct`, `ft14.check_window_ms` | PCU |
 | Network | `net.pcu_ip` (the UDP ports stay fixed: PCU 5005, console 5006) | PCU, console |
@@ -98,7 +98,7 @@ net.pcu_ip = 10.10.0.10
   the transmitter measures. A channel in bar(a) (PT-11, PT-18, PT-28/29)
   with a gauge sensor gets `ambient.bar_a` added; a channel in bar(g) with an
   absolute sensor gets it taken off. Built-in: `absolute` for PT-28 (Keller
-  PAA-21Y, wiring Rev B.1), `gauge` for all others (PLACEHOLDER: check each
+  PAA-21Y, wiring Rev B.2), `gauge` for all others (PLACEHOLDER: check each
   datasheet; PT-11 / PT-18 should be ordered absolute for NPSH). The console
   shows it in the *Range* tooltip. Set it wrong and the value is 1 atm off: a
   gauge sensor set as `absolute` reads **low** (a low limit trips early, a
@@ -140,7 +140,7 @@ values.
 
 ## Signal conditioning (PCU drivers)
 
-The parts of the AFE boards in the wiring schematic Rev B.1 ([`hardware/`](../hardware/));
+The parts of the AFE boards in the wiring schematic Rev B.2 ([`hardware/`](../hardware/));
 see [firmware/SENSORS.md](../firmware/SENSORS.md) for how each signal is read.
 
 | Keys | Built-in | Sensors |
@@ -150,6 +150,7 @@ see [firmware/SENSORS.md](../firmware/SENSORS.md) for how each signal is read.
 | `hall.it36_zero_v`, `_v_per_a`, `_divider` | 0 V (read differentially), 1.5625 mV/A, 0.5 | IT-36 battery current, LEM HASS 400-S |
 | `hall.it35_zero_v`, `_v_per_a`, `_divider` | 0.5 V, 0.2 V/A, 0.25 | IT-35 igniter current, ACS724 0-20 A |
 | `batt.divider` | 0.02 | ET-36 battery voltage (50.4 V = 1.008 V) |
+| `batt.broken_below_v` | 30 | ET-36 live zero: below it = broken wire, pack unplugged or fuse blown (a 12S pack never reads under ~36 V; the divider taps the pack after the fuse, before K1). 0 = off |
 | `ntc.r25_ohms`, `ntc.beta`, `ntc.pullup_ohms` | 10 kΩ, 3950 K, 10 kΩ | TT-37 (Teensy A0..A3, 3.3 V) and TT-38/39 (AFE) NTCs |
 | `ntc.excite_v`, `ntc.divider`, `ntc.load_ohms` | 5 V, 0.25, 40 kΩ | TT-38/39 on the AFE: +5V_REF excitation (the S3 read-back replaces it when healthy), 4:1 divider, the divider's 40 kΩ in parallel with the NTC. The file is refused when an NTC at the bottom of its range could not be told from an open wire. |
 | `lp06.wet_above_v` | 0.80 V (0 = not fitted) | LP-06 point levels (1N4148 at 100 µA): wet (cold) at or above this forward voltage. PLACEHOLDER: set in LN2. |

@@ -453,7 +453,7 @@ TEST(frontend_maps_channels_from_daq_text) {
     }
     for (int u : used) CHECK(u <= 1);
     CHECK(rtd == kRtdCount && tc == kTcCount && lc == kLcCount && dyn == 6);
-    CHECK(adc == 8 + 8 + 7 + 8 + 8);  // wiring Rev B.1: S3 input 6 is +5V_REF
+    CHECK(adc == 8 + 8 + 7 + 8 + 8);  // wiring Rev B.2: S3 input 6 is +5V_REF
     CHECK(channelAt(2, 6) == kNoChannel);
 }
 
@@ -601,9 +601,15 @@ TEST(frontend_battery_voltage) {
     r.run(5);
     CHECK(r.status(ch::ET36_1A) == st(ChannelStatus::Ok));
     CHECK_NEAR(r.snap.value[ch::ET36_1A], 50.0f, 0.01f);
-    r.adcChip[3].volts = midscale(3, 1, 0.0);  // pack unplugged: 0 V, healthy
+    r.adcChip[3].volts = midscale(3, 1, 36.0 * 0.02);  // empty 12S pack (3.0 V a cell): still healthy
     r.run(5);
     CHECK(r.status(ch::ET36_1A) == st(ChannelStatus::Ok));
+    r.adcChip[3].volts = midscale(3, 1, 0.0);  // live zero: wire broken, pack unplugged or fuse blown
+    r.run(5);
+    CHECK(r.status(ch::ET36_1A) == st(ChannelStatus::WireBroken));
+    r.adcChip[3].volts = midscale(3, 1, 29.0 * 0.02);  // under batt.broken_below_v (30 V)
+    r.run(5);
+    CHECK(r.status(ch::ET36_1A) == st(ChannelStatus::WireBroken));
     r.adcChip[3].volts = midscale(3, 1, -1.0);  // AMC1311B lost its high-side supply
     r.run(5);
     CHECK(r.status(ch::ET36_1A) == st(ChannelStatus::WireBroken));
