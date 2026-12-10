@@ -1,5 +1,7 @@
 #include "local_io.h"
 
+#include <cmath>
+
 #include "helios/channels.h"
 #include "helios/io.h"
 
@@ -46,9 +48,7 @@ LocalIoConfig localIoConfigFrom(const Limits& l) {
             pc = k > 0 ? PulseCal{true, 1.0f / k, pc.timeoutMs} : PulseCal{};
         }
     }
-    c.lp06WetBelowV = s.lp06WetBelowV;
-    for (int i = 0; i < 2; ++i)
-        c.adc[4 + i] = AnalogCal{true, s.tvcFbVoltsAtMinus10[i], -10.0f, s.tvcFbVoltsAtPlus10[i], 10.0f};
+    for (auto& n : c.ntc) n = NtcCal{true, s.ntcR25Ohms, s.ntcBeta, s.ntcPullupOhms};
     return c;
 }
 
@@ -99,33 +99,20 @@ void LocalInputs::fill(Snapshot& s, uint32_t nowMs, uint16_t inputBits, const ui
                 break;
             }
             case Source::Adc: {
-                if (kChannels[c].signal == Signal::PointLevel) {
-                    // LP-06: a switch-like output, wet below the threshold.
-                    if (cfg_.lp06WetBelowV <= 0 || !adcCounts) {
-                        status = st(ChannelStatus::NotFitted);
-                        break;
-                    }
-                    const float volts = static_cast<float>(adcCounts[sl.index]) * cfg_.adcRefV /
-                                        static_cast<float>(cfg_.adcFullScale);
-                    v = volts < cfg_.lp06WetBelowV ? 1.0f : 0.0f;
-                    status = st(ChannelStatus::Ok);
-                    break;
-                }
-                const AnalogCal& ac = cfg_.adc[sl.index];
-                if (!ac.fitted || !adcCounts) {
+                const NtcCal& nc = cfg_.ntc[sl.index];
+                if (!nc.fitted || !adcCounts || kChannels[c].signal != Signal::Ntc) {
                     status = st(ChannelStatus::NotFitted);
                     break;
                 }
-                const float volts = static_cast<float>(adcCounts[sl.index]) * cfg_.adcRefV /
-                                    static_cast<float>(cfg_.adcFullScale);
-                const float span = ac.v1 - ac.v0;
-                v = span != 0.0f ? ac.value0 + (volts - ac.v0) * (ac.value1 - ac.value0) / span : ac.value0;
-                // A pot wiper outside its travel = broken wire or short.
-                if (volts < ac.v0 - 0.2f) {
-                    status = st(ChannelStatus::WireBroken);
-                } else if (volts > ac.v1 + 0.2f) {
+                // Pull-up and ADC share the 3.3 V: the count is the ratio.
+                const float q = static_cast<float>(adcCounts[sl.index]) / static_cast<float>(cfg_.adcFullScale);
+                if (q >= 0.98f) {
+                    status = st(ChannelStatus::WireBroken);  // NTC open: pulled to 3.3 V
+                } else if (q <= 0.02f) {
                     status = st(ChannelStatus::Short);
                 } else {
+                    const float r = nc.pullupOhms * q / (1.0f - q);
+                    v = 1.0f / (1.0f / 298.15f + std::log(r / nc.r25) / nc.beta) - 273.15f;
                     status = st(ChannelStatus::Ok);
                 }
                 break;

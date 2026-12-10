@@ -511,7 +511,7 @@ TEST(actuator_config_from_the_limits_file) {
     CHECK(sv.pulseFor(5.0f) == 1420);
     // Built-in values: what the drivers had before the file had these keys.
     const ActuatorConfig b = actuatorConfigFrom(builtInLimits());
-    CHECK(b.vesc[0].controllerId == 10 && b.vesc[1].controllerId == 11 && b.vesc[0].polePairs == 1);
+    CHECK(b.vesc[0].controllerId == 1 && b.vesc[1].controllerId == 2 && b.vesc[0].polePairs == 1);
     CHECK(b.vesc[0].maxKrpm == 28.0f && b.tvc[0].usPerDeg == 10.0f);
 }
 

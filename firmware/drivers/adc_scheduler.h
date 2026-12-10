@@ -1,22 +1,34 @@
-// HELIOS 1 PCU — interrupt + DMA reading of the five ADS131M08 at full rate.
+// HELIOS 1 PCU — interrupt + DMA reading of the five ADS131M08 (AFE-S1..S5).
 //
-// The fast board (F below; S3 with the chamber pressure since sensor list
-// Rev B, 8 kSPS; the scheduler also runs it at 32 kSPS) paces the bus.
-// Polling from loop() does not keep up with that, so once the chips are
-// configured the main SPI bus belongs to this scheduler:
+// Wiring schematic Rev B.1: all five sit on SPI1 behind the chip-select
+// decoder U6, share one CLKIN (8.192 MHz) and one SYNC, and run at 4 kSPS.
+// After the SYNC they convert at the same instant, so one DRDY edge says
+// "all five have a new sample". Two boards bring their DRDY to the Teensy:
+// AFE-S1 (DRDY_S, pin 34) and AFE-S2 (DRDY_S2, pin 38, the backup), so one
+// dead board or broken DRDY line does not stop the other four.
 //
-//   F DRDY falling edge (interrupt) -> onFastDrdy() -> DMA reads F's frame
-//   DMA done (interrupt)            -> onDone(): frame into the ring buffer,
-//                                      then read ONE S board whose DRDY is low
-//   loop()                          -> pop() frames, parse and use them
+//   DRDY edge (either line, interrupt) -> onDrdy(): a burst starts: DMA reads
+//                                         the frame of every enabled board,
+//                                         one after the other
+//   DMA done (interrupt)               -> onDone(): frame into the ring, next
+//                                         board, until the burst is complete
+//   loop()                             -> pop() frames, parse and use them
 //
-// A 30-byte frame at 20 MHz takes ~12 µs, so one F frame plus one S frame
-// fit in each 31.25 µs F period. The S boards (2 kSPS) keep DRDY low for
-// 500 µs, so all four are read long before their next sample.
+// Both DRDY lines fall within a CLKIN period of each other: the second edge
+// within kMinGapUs of the first is the same conversion and is ignored. A
+// 30-byte frame at 20 MHz is ~13 µs, so a burst of five is ~70 µs of the
+// 250 µs period.
 //
-// If the F board is not running (missing, re-configured, or its DRDY line is
-// broken), service() from loop() reads the S boards instead, so they never
-// depend on F.
+// The same SPI1 also serves the slow chips (3 ADS1220, 7 MAX31865, 8
+// MAX31856), from loop(). They take the bus with lockBus() between bursts;
+// a DRDY that comes while a slow transfer is on the bus is kept and its
+// burst starts as soon as the bus is free (a slow transfer is < 30 µs, well
+// inside the 250 µs the ADCs keep their sample). SharedSpiDevice wraps a
+// slow chip so its driver does this on its own.
+//
+// If both DRDY lines are dead (or the boards lost their configuration),
+// service() from loop() reads a burst every period instead, so the data
+// keeps coming (not sample-aligned, but every board still read).
 //
 // Only atomics, no locks: the ISR side writes the ring head, loop() the tail.
 // No Arduino, no heap; host tests drive it with a fake bus.
@@ -34,67 +46,94 @@ namespace helios::fw {
 class AdcScheduler {
 public:
     static constexpr int kChips = 5;
-    static constexpr int kRingSize = 512;  // ~14 ms of F + S frames
+    static constexpr int kRingSize = 1024;      // ~50 ms of bursts
+    static constexpr uint32_t kPeriodUs = 250;  // 4 kSPS
+    static constexpr uint32_t kMinGapUs = 125;  // two edges closer than this = one conversion
+    static constexpr uint32_t kStallUs = 2000;  // no DRDY this long -> service() reads
 
     struct Frame {
         uint8_t chip;
         uint8_t bytes[Ads131m08::kFrameBytes];
     };
 
-    // drdy[i]: DRDY line of chip i (active low). fastChip: the one whose DRDY
-    // edge drives onFastDrdy().
-    AdcScheduler(AsyncSpiBus& bus, DigitalIn* const drdy[kChips], uint8_t fastChip);
+    explicit AdcScheduler(AsyncSpiBus& bus);
 
-    // Which chips may be read (bit per chip). Set by the frontend after begin().
+    // Which chips are read (bit per chip). Set by the frontend after begin().
     void setEnabled(uint8_t mask) { enabled_.store(mask); }
     uint8_t enabled() const { return enabled_.load(); }
 
-    // start(): accept interrupts. stop(): refuse new transfers and wait for
-    // the one in flight to finish, so the caller may use the bus directly.
-    void start();
+    // start(): accept interrupts. stop(): refuse new bursts and wait for the
+    // one in flight to finish, so the caller may use the bus directly.
+    void start(uint32_t nowUs = 0);
     void stop();
     bool running() const { return running_.load(); }
 
-    // Interrupt side.
-    void onFastDrdy();
+    // Interrupt side. line: 0 = DRDY_S (AFE-S1), 1 = DRDY_S2 (AFE-S2).
+    void onDrdy(uint32_t nowUs, uint8_t line = 0);
     void onDone();
 
-    // loop() side. fastStalled: no F frame came for a while (F board dead
-    // or its DRDY line broken): then read the S boards from here.
-    void service(bool fastStalled = false);
+    // loop() side: slow chips on the same bus. lockBus() waits for a burst
+    // in flight to finish and keeps new ones off the bus until unlockBus().
+    // While the scheduler is stopped the bus is the caller's anyway.
+    void lockBus();
+    void unlockBus();
+
+    // loop() side: reads a burst itself when no DRDY came for kStallUs.
+    void service(uint32_t nowUs);
     bool pop(Frame& f);
 
     // Diagnostics.
+    uint32_t bursts() const { return bursts_.load(); }
     uint32_t transfers() const { return transfers_.load(); }
-    uint32_t overruns() const { return overruns_.load(); }  // F edge while bus busy (late, not lost)
-    uint32_t dropped() const { return dropped_.load(); }    // ring full: frame lost
-    bool busy() const { return busy_.load(); }
+    uint32_t edges(uint8_t line) const { return edges_[line & 1].load(); }
+    uint32_t delayed() const { return delayed_.load(); }      // DRDY while the bus was busy (late, not lost)
+    uint32_t dropped() const { return dropped_.load(); }      // ring full: frame lost
+    uint32_t polledBursts() const { return polled_.load(); }  // read by service(): no DRDY
+    bool busy() const { return owner_.load() != kIdle; }
 
 private:
-    bool tryStart(uint8_t chip);
-    bool startSlowIfReady();
-    bool isEnabled(uint8_t chip) const { return (enabled_.load() >> chip) & 1u; }
+    enum : uint8_t { kIdle = 0, kBurst = 1, kSlow = 2 };
+    bool startBurst();
+    bool startFrom(uint8_t first);
 
     AsyncSpiBus& bus_;
-    DigitalIn* drdy_[kChips];
-    uint8_t fast_;
     uint8_t tx_[Ads131m08::kFrameBytes];
     uint8_t rx_[Ads131m08::kFrameBytes];
     uint8_t current_ = 0;
-    uint8_t nextSlow_ = 0;
 
-    std::atomic<bool> busy_{false};
+    std::atomic<uint8_t> owner_{kIdle};
     std::atomic<bool> running_{false};
-    std::atomic<bool> fastPending_{false};
+    std::atomic<bool> pending_{false};
     std::atomic<uint8_t> enabled_{0};
+    std::atomic<uint32_t> lastEdgeUs_{0};
+    std::atomic<uint32_t> lastPollUs_{0};
 
     Frame ring_[kRingSize];
     std::atomic<uint32_t> head_{0};  // written by the interrupt side
     std::atomic<uint32_t> tail_{0};  // written by loop()
 
+    std::atomic<uint32_t> bursts_{0};
     std::atomic<uint32_t> transfers_{0};
-    std::atomic<uint32_t> overruns_{0};
+    std::atomic<uint32_t> edges_[2] = {{0}, {0}};
+    std::atomic<uint32_t> delayed_{0};
     std::atomic<uint32_t> dropped_{0};
+    std::atomic<uint32_t> polled_{0};
+};
+
+// A slow chip on the scheduler's bus: every transfer takes the bus between
+// two ADC bursts.
+class SharedSpiDevice : public SpiDevice {
+public:
+    SharedSpiDevice(SpiDevice& chip, AdcScheduler& scheduler) : chip_(chip), sched_(scheduler) {}
+    void transfer(const uint8_t* tx, uint8_t* rx, size_t n) override {
+        sched_.lockBus();
+        chip_.transfer(tx, rx, n);
+        sched_.unlockBus();
+    }
+
+private:
+    SpiDevice& chip_;
+    AdcScheduler& sched_;
 };
 
 }  // namespace helios::fw

@@ -6,6 +6,8 @@
 #include <cstring>
 #include <functional>
 
+#include "ad7606.h"
+#include "ads1220.h"
 #include "ads131m08.h"
 #include "crc16.h"
 #include "fake_chips.h"
@@ -216,6 +218,90 @@ TEST(tc_faults) {
     CHECK(tc.read().health == Max31856::Health::Ok);
 }
 
+// ---- ADS1220, AD7606 ------------------------------------------------------------
+
+TEST(ads1220_setup_and_bridge_reading) {
+    fake::Ads1220 chip;
+    Ads1220 lc(chip);
+    CHECK(lc.begin());
+    CHECK(chip.reg[0] == Ads1220::kReg0 && chip.reg[1] == Ads1220::kReg1 && chip.reg[2] == Ads1220::kReg2);
+    CHECK(chip.started);
+    chip.mvPerV = 1.234;
+    const Ads1220::Reading r = lc.read();
+    CHECK(r.valid && !r.saturated);
+    CHECK_NEAR(r.mvPerV, 1.234f, 0.0005f);
+    chip.mvPerV = -0.5;
+    CHECK_NEAR(lc.read().mvPerV, -0.5f, 0.0005f);
+    chip.mvPerV = 20.0;  // bridge wire open: at full scale
+    CHECK(lc.read().saturated);
+}
+
+TEST(ads1220_missing_or_reset_chip) {
+    fake::Ads1220 chip;
+    chip.present = false;
+    Ads1220 lc(chip);
+    CHECK(!lc.begin());
+    CHECK(!lc.read().valid);
+    chip.present = true;
+    CHECK(lc.begin());
+    // Brown-out: registers back to default (gain 1); noticed on the next read.
+    std::memset(chip.reg, 0, sizeof chip.reg);
+    CHECK(!lc.read().valid && !lc.ready());
+}
+
+// Stands in for the Teensy SPI0 DMA: the AD7606 frame of conversion n.
+struct FakeDynBus : AsyncSpiBus {
+    Ad7606* adc = nullptr;
+    bool pending = false;
+    uint8_t* rx = nullptr;
+    uint32_t n = 0;
+    std::function<double(int ch, uint32_t n)> volts = [](int, uint32_t) { return 0.0; };
+    void start(uint8_t, const uint8_t*, uint8_t* r, size_t len) override {
+        CHECK(!pending && len == Ad7606::kFrameBytes);
+        pending = true;
+        rx = r;
+    }
+    bool complete() {
+        if (!pending) return false;
+        for (int c = 0; c < 8; ++c) {
+            double code = volts(c, n) / 5.0 * 32768.0;
+            if (code > 32767) code = 32767;
+            if (code < -32768) code = -32768;
+            const uint16_t u = static_cast<uint16_t>(static_cast<int16_t>(std::lround(code)));
+            rx[2 * c] = uint8_t(u >> 8);
+            rx[2 * c + 1] = uint8_t(u);
+        }
+        ++n;
+        pending = false;
+        adc->onDone();
+        return true;
+    }
+    void spin() override { complete(); }
+};
+
+TEST(ad7606_frames_through_the_ring) {
+    FakeDynBus bus;
+    Ad7606 adc(bus);
+    bus.adc = &adc;
+    bus.volts = [](int c, uint32_t) { return c == 0 ? 2.5 : c == 1 ? -1.25 : 0.0; };
+    adc.onBusy();  // not started: ignored
+    CHECK(!bus.pending);
+    adc.start();
+    adc.onBusy();
+    adc.onBusy();  // the frame is still on the bus: lost, counted
+    CHECK(adc.overruns() == 1);
+    bus.complete();
+    int16_t raw[8];
+    CHECK(adc.pop(raw));
+    CHECK_NEAR(Ad7606::volts(raw[0]), 2.5f, 0.001f);
+    CHECK_NEAR(Ad7606::volts(raw[1]), -1.25f, 0.001f);
+    CHECK(!adc.pop(raw));
+    fake::OutPin rst;
+    fake::Clock clk;
+    Ad7606::reset(rst, clk);
+    CHECK(rst.level == false && clk.us >= 25);
+}
+
 // ---- Frontend -----------------------------------------------------------------
 
 // Channel wired to input `in` of ADS131M08 `chip`, or kNoChannel.
@@ -227,8 +313,15 @@ uint8_t channelAt(int chip, int in) {
     return kNoChannel;
 }
 
+double ntcNode(double tC, double excite = 5.0, double load = 40000.0) {
+    const double r = 10000.0 * std::exp(3950.0 * (1.0 / (tC + 273.15) - 1.0 / 298.15));
+    const double reff = load > 0 ? r * load / (r + load) : r;
+    return excite * reff / (reff + 10000.0);
+}
+
 // ADC input volts that give a healthy mid-scale reading on channel c with the
-// built-in conditioning: 12 mA, 2.5 V ratiometric, 0 A, 44.4 V, 25 degC.
+// built-in conditioning: 12 mA, 2.5 V ratiometric, 0 A, 44.4 V, 25 degC,
+// pot at mid travel, LP-06 dry (0.5 V). S3 input 6: +5V_REF through 5:1.
 double midVolts(uint8_t c) {
     if (c >= kChannelCount) return 0;
     const AnalogCal k = defaultCal(c);
@@ -236,70 +329,92 @@ double midVolts(uint8_t c) {
         case Conditioning::Loop4to20mA: return 0.012 * k.shuntOhms;
         case Conditioning::Ratiometric: return 2.5 * k.divider;
         case Conditioning::HallOffset: return k.zeroV * k.divider;
+        case Conditioning::HallDiff: return k.zeroV * k.divider;
         case Conditioning::Divider: return 44.4 * k.divider;
-        case Conditioning::Ntc: return 0.5 * k.exciteV * k.divider;
+        case Conditioning::Ntc: return ntcNode(25.0) * k.divider;
+        case Conditioning::Pot: return 2.5 * k.divider;
+        case Conditioning::PointLevel: return 0.5 * k.divider;  // LP-06 dry (warm)
         default: return 0;
     }
 }
 
-// Every input of `chip` at mid-scale, except `over` (input -> volts) if set.
-std::function<double(int, uint32_t)> midscale(int chip, int overIn = -1, double overV = 0) {
-    return [chip, overIn, overV](int in, uint32_t) { return in == overIn ? overV : midVolts(channelAt(chip, in)); };
+double inputVolts(int chip, int in) {
+    if (chip == 2 && in == 6) return 5.0 * 0.2;  // +5V_REF read-back
+    return midVolts(channelAt(chip, in));
 }
 
-// The whole SPI sensor layer with fake chips, stepped 1 ms at a time.
-// stage1: only the chips the v0.8 Teensy has a chip select for (S1..S4,
-// R.0..R.5, T.0..T.5).
+// Every input of `chip` at mid-scale, except `over` (input -> volts) if set.
+std::function<double(int, uint32_t)> midscale(int chip, int overIn = -1, double overV = 0) {
+    return [chip, overIn, overV](int in, uint32_t) { return in == overIn ? overV : inputVolts(chip, in); };
+}
+
+// The dynamic channels at rest: IEPE at 0 V, ADXL1001 at 2.5 V.
+double dynRest(int in) { return in >= 2 && in <= 5 ? 2.5 : 0.0; }
+
+// The whole sensor layer with fake chips, stepped 1 ms at a time: the five
+// ADCs at 4 kSPS (no scheduler: poll() reads each DRDY), the AD7606 at
+// 20 kSPS, the slow chips on their round robin.
 struct Rig {
     fake::Ads131m08 adcChip[kAdcCount];
     fake::Pin drdy[kAdcCount];
     fake::Max31865 rtdChip[kRtdCount];
     fake::Max31856 tcChip[kTcCount];
+    fake::Ads1220 lcChip[kLcCount];
     fake::OutPin sync;
     fake::Clock clock;
+    FakeDynBus dynBus;
+    Ad7606 dyn{dynBus};
     Ads131m08 adc[kAdcCount] = {{adcChip[0], drdy[0]}, {adcChip[1], drdy[1]}, {adcChip[2], drdy[2]},
                                 {adcChip[3], drdy[3]}, {adcChip[4], drdy[4]}};
     Max31865 rtd[kRtdCount] = {Max31865(rtdChip[0]), Max31865(rtdChip[1]), Max31865(rtdChip[2]), Max31865(rtdChip[3]),
                                Max31865(rtdChip[4]), Max31865(rtdChip[5]), Max31865(rtdChip[6])};
     Max31856 tc[kTcCount] = {Max31856(tcChip[0]), Max31856(tcChip[1]), Max31856(tcChip[2]), Max31856(tcChip[3]),
                              Max31856(tcChip[4]), Max31856(tcChip[5]), Max31856(tcChip[6]), Max31856(tcChip[7])};
+    Ads1220 lc[kLcCount] = {Ads1220(lcChip[0]), Ads1220(lcChip[1]), Ads1220(lcChip[2])};
     SensorFrontend fe;
     Snapshot snap;
     uint32_t ms = 0;
     bool adcRunning = true;
+    bool dynRunning = true;
 
-    static SensorFrontend::Hardware hw(Rig& r, bool stage1) {
+    static SensorFrontend::Hardware hw(Rig& r, bool withDyn) {
         SensorFrontend::Hardware h;
-        for (int i = 0; i < (stage1 ? 4 : kAdcCount); ++i) h.adc[i] = &r.adc[i];
-        for (int i = 0; i < (stage1 ? 6 : kRtdCount); ++i) h.rtd[i] = &r.rtd[i];
-        for (int i = 0; i < (stage1 ? 6 : kTcCount); ++i) h.tc[i] = &r.tc[i];
+        for (int i = 0; i < kAdcCount; ++i) h.adc[i] = &r.adc[i];
+        for (int i = 0; i < kRtdCount; ++i) h.rtd[i] = &r.rtd[i];
+        for (int i = 0; i < kTcCount; ++i) h.tc[i] = &r.tc[i];
+        for (int i = 0; i < kLcCount; ++i) h.lc[i] = &r.lc[i];
+        h.dyn = withDyn ? &r.dyn : nullptr;
         h.syncReset = &r.sync;
         h.clock = &r.clock;
         return h;
     }
 
-    explicit Rig(bool stage1 = false) : fe(hw(*this, stage1)) {
+    explicit Rig(bool withDyn = true) : fe(hw(*this, withDyn)) {
+        dynBus.adc = &dyn;
+        dynBus.volts = [](int in, uint32_t) { return dynRest(in); };
         for (int i = 0; i < kAdcCount; ++i) adcChip[i].volts = midscale(i);
         for (auto& c : rtdChip) c.ohms = 110.0;
         for (auto& c : tcChip) c.tempC = 200.0;
         fe.begin(0);
     }
 
-    // One millisecond: DRDY of the slow boards fires twice (2 kSPS), the
-    // fast one (S3) eight times (8 kSPS), each followed by a poll.
     void stepMs() {
         ++ms;
-        for (int k = 0; k < 8; ++k) {
-            for (int i = 0; i < kAdcCount; ++i) {
-                const bool fires = i == kFastAdc || (k % 4) == 0;
-                drdy[i].level = !(adcRunning && fires);
+        clock.us = ms * 1000;
+        for (int k = 0; k < 20; ++k) {
+            if (dynRunning) {
+                dyn.onBusy();
+                dynBus.complete();
             }
+            for (int i = 0; i < kAdcCount; ++i) drdy[i].level = !(adcRunning && k % 5 == 0);
             fe.poll(ms);
         }
         fe.fill(snap, ms);
     }
     void run(int n) { for (int i = 0; i < n; ++i) stepMs(); }
     uint8_t status(uint8_t c) const { return snap.status[c]; }
+    // Every slow chip read at least once more.
+    void slowRound() { run(80); }
 };
 
 uint8_t st(ChannelStatus s) { return static_cast<uint8_t>(s); }
@@ -312,8 +427,9 @@ TEST(frontend_maps_channels_from_daq_text) {
     CHECK(p("S5.3").source == S::Adc && p("S5.3").chip == 4 && p("S5.3").input == 3);
     CHECK(p("R.6").source == S::Rtd && p("R.6").chip == 6);
     CHECK(p("T.7").source == S::Tc && p("T.7").chip == 7);
-    CHECK(p("D.1").source == S::NoDriver);
-    CHECK(p("L.2").source == S::NoDriver);
+    CHECK(p("D.1").source == S::Dyn && p("D.1").input == 1);
+    CHECK(p("L.2").source == S::Lc && p("L.2").chip == 2);
+    CHECK(p("L.3").source == S::None);
     CHECK(p("F.4").source == S::None);  // the Rev A fast board is gone
     CHECK(p("R.7").source == S::None);
     CHECK(p("T.8").source == S::None);
@@ -324,18 +440,21 @@ TEST(frontend_maps_channels_from_daq_text) {
     CHECK(p("CAN 1").source == S::None);
     CHECK(p("CALC").source == S::None);
 
-    // Every S/R/T slot in the channel table is used at most once.
-    int used[kAdcCount * 8 + kRtdCount + kTcCount] = {};
-    int adc = 0, rtd = 0, tc = 0;
+    // Every slot in the channel table is used at most once.
+    int used[kAdcCount * 8 + kRtdCount + kTcCount + kLcCount + kDynCount] = {};
+    int adc = 0, rtd = 0, tc = 0, lc = 0, dyn = 0;
     for (uint8_t c = 0; c < kChannelCount; ++c) {
         const auto s = p(kChannels[c].daq);
         if (s.source == S::Adc) ++used[s.chip * 8 + s.input], ++adc;
         if (s.source == S::Rtd) ++used[kAdcCount * 8 + s.chip], ++rtd;
         if (s.source == S::Tc) ++used[kAdcCount * 8 + kRtdCount + s.chip], ++tc;
+        if (s.source == S::Lc) ++used[kAdcCount * 8 + kRtdCount + kTcCount + s.chip], ++lc;
+        if (s.source == S::Dyn) ++used[kAdcCount * 8 + kRtdCount + kTcCount + kLcCount + s.input], ++dyn;
     }
     for (int u : used) CHECK(u <= 1);
-    CHECK(rtd == kRtdCount && tc == kTcCount);
-    CHECK(adc == 8 + 8 + 7 + 8 + 6);  // sensor list Rev B: S1..S5
+    CHECK(rtd == kRtdCount && tc == kTcCount && lc == kLcCount && dyn == 6);
+    CHECK(adc == 8 + 8 + 7 + 8 + 8);  // wiring Rev B.1: S3 input 6 is +5V_REF
+    CHECK(channelAt(2, 6) == kNoChannel);
 }
 
 TEST(frontend_configures_and_syncs_all_chips) {
@@ -344,16 +463,20 @@ TEST(frontend_configures_and_syncs_all_chips) {
     for (int i = 0; i < kAdcCount; ++i) CHECK(r.fe.adcReady(i));
     for (int i = 0; i < kRtdCount; ++i) CHECK(r.fe.rtdReady(i));
     for (int i = 0; i < kTcCount; ++i) CHECK(r.fe.tcReady(i));
-    CHECK(r.adcChip[0].reg[Ads131m08::CLOCK] == 0xFF12);  // S1: OSR 2048
-    CHECK(r.adcChip[2].reg[Ads131m08::CLOCK] == 0xFF0A);  // S3: OSR 512
+    for (int i = 0; i < kLcCount; ++i) CHECK(r.fe.lcReady(i));
+    for (int i = 0; i < kAdcCount; ++i) CHECK(r.adcChip[i].reg[Ads131m08::CLOCK] == 0xFF0E);  // OSR 1024: 4 kSPS
+    // 3-wire RTDs: R.0 TT-02, R.2 TT-08, R.6 TT-17 (config bit 0x10).
+    for (int i = 0; i < kRtdCount; ++i) CHECK(((r.rtdChip[i].reg[0] & 0x10) != 0) == (i == 0 || i == 2 || i == 6));
 }
 
 TEST(frontend_fills_engineering_values) {
     Rig r;
-    r.adcChip[0].volts = midscale(0, 2, 0.0080 * 56.0);               // PT-04 (S1.2) at 8 mA
+    r.adcChip[0].volts = midscale(0, 1, 0.0080 * 56.0);               // PT-04 (S1.1) at 8 mA
     r.rtdChip[3].ohms = Max31865::ohmsFromTemp(-183.0f, 100.0f);    // TT-10-1 (R.3)
     r.tcChip[5].tempC = 650.0;                                      // TT-31-1 (T.5)
     r.run(100);
+    CHECK(r.fe.refValid());
+    CHECK_NEAR(r.fe.refVolts(), 5.0f, 0.001f);
     CHECK(r.status(ch::PT04) == st(ChannelStatus::Ok));
     CHECK_NEAR(r.snap.value[ch::PT04], 2.5f, 0.001f);   // 0..10 bar over 4..20 mA, 56 ohm
     CHECK_NEAR(r.snap.value[ch::PT01], 200.0f, 0.01f);  // 0..400 bar at 12 mA
@@ -363,59 +486,56 @@ TEST(frontend_fills_engineering_values) {
     CHECK_NEAR(r.snap.value[ch::TT10_1], -183.0f, 0.1f);
     CHECK(r.status(ch::TT31_1) == st(ChannelStatus::Ok));
     CHECK_NEAR(r.snap.value[ch::TT31_1], 650.0f, 0.01f);
-    CHECK_NEAR(r.snap.value[ch::IT36_1A], 0.0f, 0.05f);  // Hall at its zero
+    CHECK(r.status(ch::IT36_1A) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::IT36_1A], 0.0f, 0.05f);  // 0 A reads 0 A, healthy
     CHECK_NEAR(r.snap.value[ch::ET36_2B], 44.4f, 0.01f);
-    CHECK_NEAR(r.snap.value[ch::TT37_1], 25.0f, 0.05f);  // NTC at R25
+    CHECK_NEAR(r.snap.value[ch::TT38_2], 25.0f, 0.05f);  // NTC at R25, 40k load
+    CHECK_NEAR(r.snap.value[ch::ZT40_1], 0.0f, 0.01f);   // pot at mid travel
+    CHECK(r.status(ch::ZT40_2) == st(ChannelStatus::Ok));
+    // Dynamic channels at rest.
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Ok));
+    CHECK(r.status(ch::VT12_1) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::VT12_1], 0.0f, 0.01f);
+    // Load cells: built in, the tank levels are not calibrated; thrust is.
+    CHECK(r.status(ch::LT06) == st(ChannelStatus::NotFitted));
+    CHECK(r.status(ch::WT34) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::WT34], 0.0f, 0.001f);
+    // LP-06 built in: threshold set (PLACEHOLDER) -> readings.
+    CHECK(r.status(ch::LP06_25) == st(ChannelStatus::Ok) && r.snap.value[ch::LP06_25] == 0.0f);
     // Channels that are not on SPI are left alone.
     CHECK(r.snap.value[ch::ST12_1] == 0.0f);
+    CHECK(r.status(ch::TT37_1) == st(ChannelStatus::Ok));  // Teensy ADC: local_io
     CHECK(r.status(ch::TT38_CAN) == st(ChannelStatus::Ok));
     CHECK(r.status(ch::FT14) == st(ChannelStatus::Ok));
-    // D. (AD7606) and L. (ADS1220): no driver before stage 2.
-    CHECK(r.status(ch::VT33) == st(ChannelStatus::NotFitted));
-    CHECK(r.status(ch::PT28D) == st(ChannelStatus::NotFitted));
-    CHECK(r.status(ch::LT06) == st(ChannelStatus::NotFitted));
-    CHECK(r.status(ch::WT34) == st(ChannelStatus::NotFitted));
 }
 
-// v0.8 PCU: chips without a chip select read NotFitted, never "Ok, 0".
-TEST(frontend_chips_without_a_pin_are_not_fitted) {
-    Rig r(true);
+TEST(frontend_missing_chips_are_not_fitted) {
+    Rig r(false);  // no AD7606
     r.run(100);
-    for (uint8_t c = 0; c < kChannelCount; ++c) {
-        const char* d = kChannels[c].daq;
-        const bool missing = (d[0] == 'S' && d[1] == '5') || std::strcmp(d, "R.6") == 0 ||
-                             std::strcmp(d, "T.6") == 0 || std::strcmp(d, "T.7") == 0 || d[0] == 'D' ||
-                             d[0] == 'L';
-        if (missing) {
-            CHECK(r.status(c) == st(ChannelStatus::NotFitted));
-            CHECK(r.snap.value[c] == 0.0f);
-        }
-    }
-    CHECK(r.status(ch::TT37_1) == st(ChannelStatus::NotFitted));   // S5
-    CHECK(r.status(ch::TT17) == st(ChannelStatus::NotFitted));     // R.6
-    CHECK(r.status(ch::TT31_2) == st(ChannelStatus::NotFitted));   // T.6
-    CHECK(r.status(ch::TT38_2) == st(ChannelStatus::Ok));          // S4: fitted
+    for (uint8_t c = 0; c < kChannelCount; ++c)
+        if (kChannels[c].daq[0] == 'D') CHECK(r.status(c) == st(ChannelStatus::NotFitted) && r.snap.value[c] == 0.0f);
     CHECK(r.status(ch::PT29_2) == st(ChannelStatus::Ok));
 }
 
 TEST(frontend_loop_broken_and_short) {
     Rig r;
-    // S2.2 PT-15 (4-20 mA): open loop, then 22 mA.
-    r.adcChip[1].volts = midscale(1, 2, 0.0);
+    // S1.4 PT-15 (4-20 mA): open loop, then 22 mA.
+    r.adcChip[0].volts = midscale(0, 4, 0.0);
     r.run(10);
     CHECK(r.status(ch::PT15) == st(ChannelStatus::WireBroken));
-    CHECK(r.status(ch::PT07_2) == st(ChannelStatus::Ok));
-    r.adcChip[1].volts = midscale(1, 2, 0.022 * 56.0);
+    CHECK(r.status(ch::PT07_1) == st(ChannelStatus::Ok));
+    r.adcChip[0].volts = midscale(0, 4, 0.022 * 56.0);
     r.run(10);
     CHECK(r.status(ch::PT15) == st(ChannelStatus::Short));
 }
 
-// 0.5-4.5 V ratiometric sensors (Rev B), through the 0.25 divider.
+// 0.5-4.5 V ratiometric sensors, through the 4:1 divider, divided by the
+// +5V_REF read-back.
 TEST(frontend_ratiometric) {
     Rig r;
-    // PT-03-1 on S1.1: 0..10 bar over 0.5..4.5 V at the sensor.
+    // PT-03-1 on S1.6: 0..10 bar over 0.5..4.5 V at the sensor.
     auto at = [&](double sensorV) {
-        r.adcChip[0].volts = midscale(0, 1, sensorV * 0.25);
+        r.adcChip[0].volts = midscale(0, 6, sensorV * 0.25);
         r.run(5);
     };
     at(0.5);
@@ -431,93 +551,200 @@ TEST(frontend_ratiometric) {
     CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Short));
 }
 
-// Hall current sensors: LEM HASS 400-S (IT-36) and ACS724 (IT-35).
+// +5V_REF 2 % low: a ratiometric sensor's output drops with it, the reading
+// does not. A read-back outside +-5 % is not used.
+TEST(frontend_ratiometric_follows_the_reference) {
+    Rig r;
+    r.adcChip[2].volts = midscale(2, 6, 4.9 * 0.2);
+    r.adcChip[0].volts = midscale(0, 6, 2.5 * 0.98 * 0.25);  // 50 % of a 4.9 V supply
+    r.run(5);
+    CHECK(r.fe.refValid());
+    CHECK_NEAR(r.snap.value[ch::PT03_1], 5.0f, 0.005f);
+    r.adcChip[2].volts = midscale(2, 6, 4.0 * 0.2);  // read-back implausible
+    r.run(5);
+    CHECK(!r.fe.refValid());
+    CHECK_NEAR(r.snap.value[ch::PT03_1], 4.875f, 0.005f);  // nominal 5 V used
+    r.adcChip[2].present = false;  // S3 gone: nominal too
+    r.run(30);
+    CHECK(!r.fe.refValid());
+    CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Ok));
+}
+
+// Hall current sensors: LEM HASS 400-S (IT-36, differential) and ACS724 (IT-35).
 TEST(frontend_hall_current_sensors) {
     Rig r;
-    // IT-36-1A on S3.3: 2.5 V at 0 A, 1.5625 mV/A, divider 0.36.
-    r.adcChip[2].volts = [](int in, uint32_t) {
-        if (in == 3) return (2.5 + 250.0 * 0.0015625) * 0.36;  // 250 A
-        if (in == 2) return (0.5 + 3.2 * 0.2) * 0.25;          // IT-35-1: 3.2 A
-        return midVolts(channelAt(2, in));
-    };
+    // IT-36-1A on S4.0: (OUT - REF) / 2 = 1.5625 mV/A / 2.
+    r.adcChip[3].volts = midscale(3, 0, 250.0 * 0.0015625 * 0.5);
+    r.adcChip[2].volts = midscale(2, 3, (0.5 + 3.2 * 0.2) * 0.25);  // IT-35-1 (S3.3): 3.2 A
     r.run(10);
     CHECK(r.status(ch::IT36_1A) == st(ChannelStatus::Ok));
     CHECK_NEAR(r.snap.value[ch::IT36_1A], 250.0f, 0.2f);
     CHECK(r.status(ch::IT35_1) == st(ChannelStatus::Ok));
     CHECK_NEAR(r.snap.value[ch::IT35_1], 3.2f, 0.01f);
-    // Sensor unpowered / output open: 0 V.
-    r.adcChip[2].volts = midscale(2, 3, 0.0);
+    // OUT wire broken: that leg at 0 V, the difference -1.25 V: full scale.
+    r.adcChip[3].volts = midscale(3, 0, -1.25);
     r.run(10);
     CHECK(r.status(ch::IT36_1A) == st(ChannelStatus::WireBroken));
     CHECK(r.status(ch::IT36_2A) == st(ChannelStatus::Ok));
+    r.adcChip[3].volts = midscale(3, 0, 1.25);  // REF wire broken
+    r.run(10);
+    CHECK(r.status(ch::IT36_1A) == st(ChannelStatus::WireBroken));
+    // ACS724 output open: 0 V.
+    r.adcChip[2].volts = midscale(2, 3, 0.0);
+    r.run(10);
+    CHECK(r.status(ch::IT35_1) == st(ChannelStatus::WireBroken));
 }
 
-TEST(frontend_battery_divider) {
+TEST(frontend_battery_voltage) {
     Rig r;
-    r.adcChip[2].volts = midscale(2, 5, 50.0 * 0.02);  // ET-36-1A on S3.5
+    r.adcChip[3].volts = midscale(3, 1, 50.0 * 0.02);  // ET-36-1A on S4.1
     r.run(5);
     CHECK(r.status(ch::ET36_1A) == st(ChannelStatus::Ok));
     CHECK_NEAR(r.snap.value[ch::ET36_1A], 50.0f, 0.01f);
+    r.adcChip[3].volts = midscale(3, 1, 0.0);  // pack unplugged: 0 V, healthy
+    r.run(5);
+    CHECK(r.status(ch::ET36_1A) == st(ChannelStatus::Ok));
+    r.adcChip[3].volts = midscale(3, 1, -1.0);  // AMC1311B lost its high-side supply
+    r.run(5);
+    CHECK(r.status(ch::ET36_1A) == st(ChannelStatus::WireBroken));
 }
 
-// NTC 10k B3950 with a 10k pull-up to 2.5 V, node through a 0.45 divider.
+// NTC 10k B3950, 10k pull-up to +5V_REF, 40k divider load, 4:1 to the ADC.
 TEST(frontend_ntc) {
     Rig r;
-    auto nodeAt = [](double tC) {
-        const double rT = 10000.0 * std::exp(3950.0 * (1.0 / (tC + 273.15) - 1.0 / 298.15));
-        return 2.5 * rT / (rT + 10000.0);
-    };
-    r.adcChip[3].volts = midscale(3, 6, nodeAt(80.0) * 0.45);  // TT-38-2 on S4.6
+    r.adcChip[4].volts = midscale(4, 0, ntcNode(80.0) * 0.25);  // TT-38-1 on S5.0
     r.run(5);
-    CHECK(r.status(ch::TT38_2) == st(ChannelStatus::Ok));
-    CHECK_NEAR(r.snap.value[ch::TT38_2], 80.0f, 0.05f);
-    r.adcChip[3].volts = midscale(3, 6, nodeAt(-10.0) * 0.45);
+    CHECK(r.status(ch::TT38_1) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::TT38_1], 80.0f, 0.05f);
+    r.adcChip[4].volts = midscale(4, 0, ntcNode(-20.0) * 0.25);
     r.run(5);
-    CHECK_NEAR(r.snap.value[ch::TT38_2], -10.0f, 0.05f);
-    r.adcChip[3].volts = midscale(3, 6, 2.5 * 0.45);  // thermistor open
+    CHECK(r.status(ch::TT38_1) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::TT38_1], -20.0f, 0.1f);
+    r.adcChip[4].volts = midscale(4, 0, 5.0 * 40.0 / 50.0 * 0.25);  // thermistor open: only the divider
     r.run(5);
-    CHECK(r.status(ch::TT38_2) == st(ChannelStatus::WireBroken));
-    r.adcChip[3].volts = midscale(3, 6, 0.0);  // shorted
+    CHECK(r.status(ch::TT38_1) == st(ChannelStatus::WireBroken));
+    r.adcChip[4].volts = midscale(4, 0, 0.0);  // shorted
     r.run(5);
-    CHECK(r.status(ch::TT38_2) == st(ChannelStatus::Short));
+    CHECK(r.status(ch::TT38_1) == st(ChannelStatus::Short));
 }
 
-// Every built-in conditioning stays inside the ADS131M08 +-1.2 V input.
+// ZT-40 servo feedback pot: 0.5 V = -10 deg, 4.5 V = +10 deg (built in).
+TEST(frontend_tvc_feedback_pot) {
+    Rig r;
+    r.adcChip[2].volts = midscale(2, 7, 4.5 * 0.25);  // ZT-40-1 on S3.7
+    r.adcChip[4].volts = midscale(4, 7, 1.5 * 0.25);  // ZT-40-2 on S5.7
+    r.run(5);
+    CHECK_NEAR(r.snap.value[ch::ZT40_1], 10.0f, 0.01f);
+    CHECK_NEAR(r.snap.value[ch::ZT40_2], -5.0f, 0.01f);
+    r.adcChip[2].volts = midscale(2, 7, 0.0);  // wiper open
+    r.adcChip[4].volts = midscale(4, 7, 1.25);  // wiper on +5 V
+    r.run(5);
+    CHECK(r.status(ch::ZT40_1) == st(ChannelStatus::WireBroken));
+    CHECK(r.status(ch::ZT40_2) == st(ChannelStatus::Short));
+}
+
+// LP-06 diodes on 100 uA: cold (wet) reads a higher forward voltage.
+TEST(frontend_lp06_point_levels) {
+    Rig r;
+    r.adcChip[4].volts = [](int in, uint32_t) {
+        if (in == 3) return 0.95 * 0.25;  // 25 %: in LOX
+        if (in == 4) return 0.90 * 0.25;  // 50 %: in LOX
+        if (in == 5) return 0.55 * 0.25;  // 75 %: in gas
+        if (in == 6) return 1.25;         // 100 %: diode open, source at its rail
+        return inputVolts(4, in);
+    };
+    r.run(5);
+    CHECK(r.status(ch::LP06_25) == st(ChannelStatus::Ok) && r.snap.value[ch::LP06_25] == 1.0f);
+    CHECK(r.snap.value[ch::LP06_50] == 1.0f);
+    CHECK(r.status(ch::LP06_75) == st(ChannelStatus::Ok) && r.snap.value[ch::LP06_75] == 0.0f);
+    CHECK(r.status(ch::LP06_100) == st(ChannelStatus::WireBroken));
+    // Threshold 0: not fitted.
+    AnalogCal none = r.fe.cal(ch::LP06_25);
+    none.kind = Conditioning::NotFitted;
+    r.fe.setCal(ch::LP06_25, none);
+    r.run(2);
+    CHECK(r.status(ch::LP06_25) == st(ChannelStatus::NotFitted));
+}
+
+// Every built-in conditioning keeps its working range inside the ADS131M08
+// +-1.2 V input.
 TEST(frontend_full_scale_fits_the_adc) {
     for (uint8_t c = 0; c < kChannelCount; ++c) {
+        if (SensorFrontend::parseDaq(kChannels[c].daq).source != SensorFrontend::Source::Adc) continue;
         const AnalogCal k = defaultCal(c);
         double top = 0;
         switch (k.kind) {
             case Conditioning::Loop4to20mA: top = 0.021 * k.shuntOhms; break;
             case Conditioning::Ratiometric: top = 4.75 * k.divider; break;
-            case Conditioning::HallOffset: top = (k.zeroV + kChannels[c].max * k.vPerUnit) * k.divider; break;
+            case Conditioning::HallOffset:
+            case Conditioning::HallDiff: top = (k.zeroV + kChannels[c].max * k.vPerUnit) * k.divider; break;
             case Conditioning::Divider: top = kChannels[c].max * k.divider; break;
-            case Conditioning::Ntc: top = k.exciteV * k.divider; break;
+            case Conditioning::Ntc: top = ntcNode(kChannels[c].min) * k.divider; break;
+            case Conditioning::Pot: top = k.v1 > k.v0 ? k.v1 * k.divider : k.v0 * k.divider; break;
+            case Conditioning::PointLevel: top = 1.2 * k.divider; break;
             default: break;
         }
-        CHECK(top <= 1.2);
-        if (top > 1.2) std::printf("    %s: %.3f V\n", kChannels[c].tag, top);
+        CHECK(top <= 1.19);
+        if (top > 1.19) std::printf("    %s: %.3f V\n", kChannels[c].tag, top);
     }
+    CHECK(5.0 * FrontendConfig{}.refDivider <= 1.19);  // the +5V_REF read-back too
 }
 
-// AC RMS conditioning (the D. vibration channels use it from stage 2):
-// tested here on an ADS131M08 input.
-TEST(frontend_vibration_rms) {
+// Dynamic channels on the AD7606: RMS over 50 ms windows.
+TEST(frontend_dynamic_rms) {
     Rig r;
-    AnalogCal acc;
-    acc.kind = Conditioning::AccelRms;
-    acc.scale = 70.0f / 0.8f;
-    r.fe.setCal(ch::PT28, acc);  // S3.0, 8 kSPS
-    // 1 kHz sine, 0.4 V peak at 8 kSPS, on a 0.1 V offset.
-    r.adcChip[2].volts = [](int in, uint32_t n) {
-        if (in != 0) return midVolts(channelAt(2, in));
-        return 0.1 + 0.4 * std::sin(2.0 * kPi * 1000.0 * n / 8000.0 + 0.3);
+    // VT-33 (D.1, 10 mV/g): 2 kHz sine 0.5 V peak = 35.4 g rms. PT-28D (D.0,
+    // 72.52 mV/bar): 0.1 V peak. VT-12-1 (D.2, ADXL1001 20 mV/g on 2.5 V):
+    // 0.2 V peak = 7.07 g rms.
+    r.dynBus.volts = [](int in, uint32_t n) {
+        const double s = std::sin(2.0 * kPi * 2000.0 * n / 20000.0 + 0.3);
+        if (in == 1) return 0.5 * s;
+        if (in == 0) return 0.1 * s;
+        if (in == 2) return 2.5 + 0.2 * s;
+        return dynRest(in);
     };
-    r.run(30);
-    CHECK(r.status(ch::PT28) == st(ChannelStatus::Stale));  // first 50 ms window not full yet
-    r.run(30);
-    CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
-    CHECK_NEAR(r.snap.value[ch::PT28], 70.0f / 0.8f * 0.4f / std::sqrt(2.0f), 0.5f);
+    r.run(110);
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::VT33], 35.36f, 0.2f);
+    CHECK_NEAR(r.snap.value[ch::PT28D], 0.1f / std::sqrt(2.0f) * 1000.0f / 72.52f, 0.02f);
+    CHECK_NEAR(r.snap.value[ch::VT12_1], 7.07f, 0.05f);
+    // ADXL1001 without supply: 0 V DC. IEPE clipping at the +-5 V range.
+    r.dynBus.volts = [](int in, uint32_t n) {
+        if (in == 2) return 0.0;
+        if (in == 1) return 6.0 * std::sin(2.0 * kPi * 1000.0 * n / 20000.0);
+        return dynRest(in);
+    };
+    r.run(110);
+    CHECK(r.status(ch::VT12_1) == st(ChannelStatus::WireBroken));
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Short));
+    // AD7606 stops (BUSY line broken): stale within adcStaleMs.
+    r.dynRunning = false;
+    r.run(25);
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Stale));
+}
+
+TEST(frontend_load_cells) {
+    const char* text =
+        "format = 1\nversion = 1\n"
+        "loadcell.lt06_empty_mvv = 0.40\nloadcell.lt06_full_mvv = 0.70\n"
+        "loadcell.wt34_zero_mvv = 0.01\n";
+    Limits l;
+    CHECK(parseLimits(text, std::strlen(text), l).ok());
+    Rig r;
+    for (uint8_t c : {ch::LT06, ch::LT09, ch::WT34}) r.fe.setCal(c, defaultCal(c, l));
+    r.lcChip[0].mvPerV = 0.61;   // LT-06: 70 %
+    r.lcChip[2].mvPerV = 1.01;   // WT-34: 1 mV/V above zero = 2.45 kN
+    r.slowRound();
+    CHECK(r.status(ch::LT06) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::LT06], 70.0f, 0.1f);
+    CHECK(r.status(ch::LT09) == st(ChannelStatus::NotFitted));  // not calibrated
+    CHECK_NEAR(r.snap.value[ch::WT34], 2.4517f, 0.002f);
+    r.lcChip[0].mvPerV = 30.0;  // bridge wire open
+    r.slowRound();
+    CHECK(r.status(ch::LT06) == st(ChannelStatus::WireBroken));
+    r.lcChip[2].present = false;  // chip gone: stale, then retried
+    r.run(600);
+    CHECK(r.status(ch::WT34) == st(ChannelStatus::Stale));
 }
 
 TEST(frontend_stale_when_adc_stops_and_recovers_after_reset) {
@@ -527,7 +754,7 @@ TEST(frontend_stale_when_adc_stops_and_recovers_after_reset) {
     r.adcRunning = false;  // DRDY never comes
     r.run(25);
     CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Stale));
-    CHECK(r.status(ch::TT10_1) == st(ChannelStatus::Ok));  // SPI1 chips unaffected
+    CHECK(r.status(ch::TT10_1) == st(ChannelStatus::Ok));  // slow chips unaffected
     r.adcRunning = true;
     r.run(5);
     CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Ok));
@@ -549,11 +776,11 @@ TEST(frontend_crc_errors_do_not_reach_the_sequencer) {
     Rig r;
     r.run(5);
     for (int k = 0; k < 5; ++k) {
-        r.adcChip[2].corruptNext = true;
+        r.adcChip[3].corruptNext = true;
         r.stepMs();
         CHECK(r.status(ch::IT36_1A) == st(ChannelStatus::Ok));  // other frames this ms were good
     }
-    CHECK(r.fe.adcBadFrames(2) >= 5);
+    CHECK(r.fe.adcBadFrames(3) >= 5);
     CHECK_NEAR(r.snap.value[ch::PT28], 20.0f, 0.01f);
 }
 
@@ -588,20 +815,20 @@ TEST(sequencer_sees_sensor_health_from_spi_layer) {
     Rig r;
     Sequencer seq;
     r.run(100);
-    // The stage 2 chips (D., L.) stand in here as healthy.
-    auto stage2 = [&] {
+    // Channels filled by other layers (Teensy ADC, pulses, CAN) and the
+    // uncalibrated tank levels stand in here as healthy.
+    auto others = [&] {
         for (uint8_t c = 0; c < kChannelCount; ++c)
-            if (SensorFrontend::parseDaq(kChannels[c].daq).source == SensorFrontend::Source::NoDriver)
-                r.snap.status[c] = st(ChannelStatus::Ok);
+            if (r.snap.status[c] == st(ChannelStatus::NotFitted)) r.snap.status[c] = st(ChannelStatus::Ok);
     };
-    stage2();
+    others();
     seq.step(r.ms, r.snap, true);
     CHECK(seq.checks() & check::SensorsOk);
 
     // LOX tank pressure wire cut: go/no-go turns red and a fault event goes out.
-    r.adcChip[0].volts = midscale(0, 2, 0.0);
+    r.adcChip[0].volts = midscale(0, 1, 0.0);
     r.run(5);
-    stage2();
+    others();
     seq.step(r.ms, r.snap, true);
     CHECK(!(seq.checks() & check::SensorsOk));
     bool sawFault = false;
@@ -612,22 +839,19 @@ TEST(sequencer_sees_sensor_health_from_spi_layer) {
     CHECK(sawFault);
 }
 
-// ---- DMA path: AdcScheduler, S3 as the fast board ---------------------------
+// ---- DMA path: AdcScheduler, one burst per DRDY ---------------------------------
 
-// Stands in for the Teensy DMA SPI: start() remembers the transfer,
-// complete() moves the bytes through the fake chip and fires the
-// "DMA done" interrupt.
+// Stands in for the Teensy DMA SPI1: start() remembers the transfer,
+// complete() moves the bytes through the fake chip and fires the "DMA done"
+// interrupt. Also counts how slow chips and bursts share the bus.
 struct FakeAsyncBus : AsyncSpiBus {
     fake::Ads131m08* chips = nullptr;
-    fake::Pin* drdy = nullptr;
     AdcScheduler* sched = nullptr;
     bool pending = false;
     uint8_t chip = 0;
     const uint8_t* tx = nullptr;
     uint8_t* rx = nullptr;
     size_t n = 0;
-    int maxChain = 0;
-
     void start(uint8_t c, const uint8_t* t, uint8_t* r, size_t len) override {
         CHECK(!pending);  // never two transfers at once
         pending = true;
@@ -637,18 +861,26 @@ struct FakeAsyncBus : AsyncSpiBus {
         if (!pending) return false;
         pending = false;
         chips[chip].transfer(tx, rx, n);
-        drdy[chip].level = true;  // reading the frame releases DRDY
         sched->onDone();
         return true;
     }
     void spin() override { complete(); }
-    bool holdSlow = false;  // leave an S transfer on the bus (finishes late)
-    // Let the DMA chain run until the bus is idle; returns frames moved.
     int drain() {
         int k = 0;
-        while (!(holdSlow && pending && chip != kFastAdc) && complete()) ++k;
-        if (k > maxChain) maxChain = k;
+        while (complete()) ++k;
         return k;
+    }
+};
+
+// A slow chip that checks no ADC frame is on the bus while it talks.
+struct GuardedChip : SpiDevice {
+    SpiDevice& inner;
+    FakeAsyncBus& bus;
+    int clashes = 0;
+    GuardedChip(SpiDevice& c, FakeAsyncBus& b) : inner(c), bus(b) {}
+    void transfer(const uint8_t* tx, uint8_t* rx, size_t n) override {
+        if (bus.pending) ++clashes;
+        inner.transfer(tx, rx, n);
     }
 };
 
@@ -660,67 +892,61 @@ struct DmaRig {
     fake::OutPin sync;
     fake::Clock clock;
     FakeAsyncBus bus;
-    DigitalIn* const drdyPtr[kAdcCount] = {&drdy[0], &drdy[1], &drdy[2], &drdy[3], &drdy[4]};
-    AdcScheduler sched{bus, drdyPtr, kFastAdc};
+    AdcScheduler sched{bus};
+    GuardedChip rtdGuard[kRtdCount] = {{rtdChip[0], bus}, {rtdChip[1], bus}, {rtdChip[2], bus}, {rtdChip[3], bus},
+                                       {rtdChip[4], bus}, {rtdChip[5], bus}, {rtdChip[6], bus}};
+    SharedSpiDevice rtdShared[kRtdCount] = {{rtdGuard[0], sched}, {rtdGuard[1], sched}, {rtdGuard[2], sched},
+                                            {rtdGuard[3], sched}, {rtdGuard[4], sched}, {rtdGuard[5], sched},
+                                            {rtdGuard[6], sched}};
     Ads131m08 adc[kAdcCount] = {{adcChip[0], drdy[0]}, {adcChip[1], drdy[1]}, {adcChip[2], drdy[2]},
                                 {adcChip[3], drdy[3]}, {adcChip[4], drdy[4]}};
-    Max31865 rtd[kRtdCount] = {Max31865(rtdChip[0]), Max31865(rtdChip[1]), Max31865(rtdChip[2]), Max31865(rtdChip[3]),
-                               Max31865(rtdChip[4]), Max31865(rtdChip[5]), Max31865(rtdChip[6])};
-    Max31856 tc[kTcCount] = {Max31856(tcChip[0]), Max31856(tcChip[1]), Max31856(tcChip[2]), Max31856(tcChip[3]),
-                             Max31856(tcChip[4]), Max31856(tcChip[5]), Max31856(tcChip[6]), Max31856(tcChip[7])};
+    Max31865 rtd[kRtdCount] = {Max31865(rtdShared[0]), Max31865(rtdShared[1]), Max31865(rtdShared[2]),
+                               Max31865(rtdShared[3]), Max31865(rtdShared[4]), Max31865(rtdShared[5]),
+                               Max31865(rtdShared[6])};
     SensorFrontend fe;
     Snapshot snap;
     uint32_t ms = 0;
-    uint32_t fEdges = 0;
-    bool fRunning = true;
-    bool sRunning = true;
-    bool loopRuns = true;     // false: loop() stalls, nobody drains the ring
-    bool sLateCompletion = false;  // S DMA finishes after the next fast edge
+    bool line[2] = {true, true};   // DRDY_S, DRDY_S2 working
+    bool loopRuns = true;          // false: loop() stalls, nobody drains the ring
+    bool slowDuringEdge = false;   // a slow transfer holds the bus when DRDY comes
 
     static SensorFrontend::Hardware hw(DmaRig& r) {
         SensorFrontend::Hardware h;
         for (int i = 0; i < kAdcCount; ++i) h.adc[i] = &r.adc[i];
         for (int i = 0; i < kRtdCount; ++i) h.rtd[i] = &r.rtd[i];
-        for (int i = 0; i < kTcCount; ++i) h.tc[i] = &r.tc[i];
         h.syncReset = &r.sync;
         h.clock = &r.clock;
         h.scheduler = &r.sched;
         return h;
     }
 
-    explicit DmaRig(bool fPresent = true) : fe(hw(*this)) {
-        adcChip[kFastAdc].present = fPresent;
+    explicit DmaRig(bool s1Present = true) : fe(hw(*this)) {
+        adcChip[0].present = s1Present;
         bus.chips = adcChip;
-        bus.drdy = drdy;
         bus.sched = &sched;
         for (int i = 0; i < kAdcCount; ++i) adcChip[i].volts = midscale(i);
         for (auto& c : rtdChip) c.ohms = 110.0;
-        for (auto& c : tcChip) c.tempC = 200.0;
         fe.begin(0);
     }
 
-    // One millisecond = 8 conversions of the fast board (8 kSPS). The slow
-    // boards convert on every 4th of its edges (2 kSPS, same CLKIN, synced).
-    // loop() runs once per edge (8 kHz; the real loop is faster). Without the
-    // fast board it reads one slow frame per pass, so 4 boards x 2 kSPS need
-    // all eight.
+    // One millisecond = 4 conversions (4 kSPS). Each: both DRDY lines fall
+    // (a few µs apart), the burst runs on the DMA, loop() polls twice.
     void stepMs() {
         ++ms;
-        for (int k = 0; k < 8; ++k) {
-            ++fEdges;
-            if (sRunning && fEdges % 4 == 0)
-                for (int i = 0; i < kAdcCount; ++i)
-                    if (i != kFastAdc) drdy[i].level = false;
-            if (fRunning) {
-                drdy[kFastAdc].level = false;
-                sched.onFastDrdy();
-            }
-            if (sLateCompletion && bus.pending && bus.chip != kFastAdc) {
-                // The S frame started in the last period is still on the bus.
-                bus.complete();
+        for (int k = 0; k < 4; ++k) {
+            const uint32_t t = ms * 1000 + static_cast<uint32_t>(k) * 250;
+            clock.us = t;
+            if (slowDuringEdge) sched.lockBus();
+            if (line[0]) sched.onDrdy(t, 0);
+            if (line[1]) sched.onDrdy(t + 2, 1);
+            if (slowDuringEdge) {
+                CHECK(!bus.pending);  // the burst waits for the slow chip
+                sched.unlockBus();
             }
             bus.drain();
+            clock.us = t + 120;
             if (loopRuns) fe.poll(ms);
+            bus.drain();
         }
         if (loopRuns) fe.fill(snap, ms);
     }
@@ -728,118 +954,104 @@ struct DmaRig {
     uint8_t status(uint8_t c) const { return snap.status[c]; }
 };
 
-TEST(dma_reads_fast_board_and_slow_boards) {
+TEST(dma_reads_all_boards_in_one_burst_per_drdy) {
     DmaRig r;
     CHECK(r.sched.running());
     CHECK(r.sched.enabled() == 0x1F);
-    CHECK(r.adcChip[kFastAdc].reg[Ads131m08::CLOCK] == 0xFF0A);  // S3: OSR 512 = 8 kSPS
-    const uint32_t f0 = r.fe.adcSamples(kFastAdc);
     uint32_t s0[kAdcCount];
     for (int i = 0; i < kAdcCount; ++i) s0[i] = r.fe.adcSamples(i);
-    r.run(100);
-    CHECK(r.fe.adcSamples(kFastAdc) - f0 == 800);  // every fast conversion read
-    CHECK(r.fe.adcSamples(0) - s0[0] == 200);      // and every slow one
-    // The others are read one to three fast periods after S1, so the last
-    // one of each may land just after the 100 ms.
-    for (int i = 1; i < kAdcCount; ++i)
-        if (i != kFastAdc) CHECK(r.fe.adcSamples(i) - s0[i] >= 199);
-    CHECK(r.bus.maxChain <= 2);              // at most fast + one slow per fast period
-    CHECK(r.sched.overruns() == 0);
+    const uint32_t b0 = r.sched.bursts();
+    r.run(200);
+    CHECK(r.sched.bursts() - b0 == 800);  // the second DRDY line's edge is the same conversion
+    for (int i = 0; i < kAdcCount; ++i) CHECK(r.fe.adcSamples(i) - s0[i] == 800);
     CHECK(r.sched.dropped() == 0);
-    for (int i = 0; i < kAdcCount; ++i) CHECK(r.fe.adcBadFrames(i) == 0);
+    CHECK(r.sched.polledBursts() == 0);
     CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
-    CHECK_NEAR(r.snap.value[ch::PT28], 20.0f, 0.01f);  // 0..40 bar(a) at 12 mA
-    CHECK_NEAR(r.snap.value[ch::PT04], 5.0f, 0.01f);
-    CHECK_NEAR(r.snap.value[ch::TT37_1], 25.0f, 0.05f);  // S5
+    CHECK(r.status(ch::ZT40_2) == st(ChannelStatus::Ok));
+    CHECK(r.status(ch::TT02) == st(ChannelStatus::Ok));  // slow chips on the same bus
+    for (auto& g : r.rtdGuard) CHECK(g.clashes == 0);
 }
 
-TEST(dma_late_s_frame_delays_fast_but_loses_nothing) {
+TEST(dma_backup_drdy_line_keeps_it_running) {
     DmaRig r;
-    r.sLateCompletion = true;
-    r.bus.holdSlow = true;
-    const uint32_t f0 = r.fe.adcSamples(kFastAdc);
+    r.line[0] = false;  // DRDY_S broken
+    const uint32_t s0 = r.fe.adcSamples(4);
+    r.run(50);
+    CHECK(r.fe.adcSamples(4) - s0 == 200);
+    CHECK(r.sched.polledBursts() == 0);
+    CHECK(r.status(ch::PT01) == st(ChannelStatus::Ok));
+}
+
+TEST(dma_both_drdy_lines_dead_loop_reads_on_its_own) {
+    DmaRig r;
+    r.line[0] = r.line[1] = false;
+    r.run(50);
+    CHECK(r.sched.polledBursts() > 0);
+    CHECK(r.status(ch::PT01) == st(ChannelStatus::Ok));  // never went stale for long
+    CHECK(r.status(ch::IT36_2B) == st(ChannelStatus::Ok));
+}
+
+TEST(dma_drdy_during_a_slow_transfer_is_late_not_lost) {
+    DmaRig r;
+    r.slowDuringEdge = true;
+    const uint32_t s0 = r.fe.adcSamples(2);
     r.run(20);
-    CHECK(r.sched.overruns() > 0);                  // fast edge came while S was on the bus
-    CHECK(r.fe.adcSamples(kFastAdc) - f0 == 160);   // ...but every fast frame was still read
-    CHECK(r.sched.dropped() == 0);
+    CHECK(r.fe.adcSamples(2) - s0 == 80);
+    CHECK(r.sched.delayed() >= 80);
 }
 
-TEST(dma_slow_boards_keep_running_without_the_fast_one) {
-    DmaRig r;
-    r.fRunning = false;  // S3's DRDY never comes (broken line)
-    r.run(10);
-    // 2 ms without fast frames: loop() reads the others itself.
-    CHECK(r.status(ch::PT04) == st(ChannelStatus::Ok));
-    CHECK(r.status(ch::PT28) == st(ChannelStatus::Stale));
-    uint32_t s0[kAdcCount];
-    for (int i = 0; i < kAdcCount; ++i) s0[i] = r.fe.adcSamples(i);
-    r.run(10);
-    // One slow frame per loop() pass at 8 kHz is just enough for 4 boards at
-    // 2 kSPS; the odd conversion is overwritten before it is read (the real
-    // loop() is faster). Most are read, and none of them goes stale.
-    for (int i = 0; i < kAdcCount; ++i)
-        if (i != kFastAdc) CHECK(r.fe.adcSamples(i) - s0[i] >= 16);
-    CHECK(r.status(ch::PT29_2) == st(ChannelStatus::Ok));
-    CHECK(r.status(ch::TT37_1) == st(ChannelStatus::Ok));
-}
-
-TEST(dma_missing_fast_board) {
-    DmaRig* r = new DmaRig(false);  // S3 not fitted at power-on; large, so off the stack
-    CHECK(!r->fe.adcReady(kFastAdc));
-    CHECK(r->sched.enabled() == 0x1B);
-    r->run(10);
-    CHECK(r->status(ch::PT04) == st(ChannelStatus::Ok));
-    CHECK(r->status(ch::PT28) == st(ChannelStatus::Stale));
-    CHECK(r->status(ch::PT29_2) == st(ChannelStatus::Ok));  // S4: Pc still has one sensor
-    delete r;
+TEST(dma_missing_board) {
+    DmaRig r(false);  // AFE-S1 not answering
+    CHECK(!r.fe.adcReady(0));
+    CHECK(r.sched.enabled() == 0x1E);
+    r.run(20);
+    CHECK(r.status(ch::PT01) == st(ChannelStatus::Stale));
+    CHECK(r.status(ch::PT03_2) == st(ChannelStatus::Ok));  // S2 still read (its DRDY paces)
 }
 
 TEST(dma_ring_overflow_is_counted_and_recovers) {
     DmaRig r;
-    r.loopRuns = false;  // loop() blocked for 100 ms: the ring holds less
-    r.run(100);
+    r.loopRuns = false;
+    r.run(60);  // 240 bursts x 5 frames > 1024
     CHECK(r.sched.dropped() > 0);
     r.loopRuns = true;
-    r.run(30);
-    CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
-    CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Ok));
+    r.run(10);
+    CHECK(r.status(ch::PT01) == st(ChannelStatus::Ok));
 }
 
-TEST(dma_fast_board_brownout_recovers) {
+TEST(dma_board_brownout_recovers) {
     DmaRig r;
     r.run(5);
-    r.adcChip[kFastAdc].powerOn();
-    r.adcChip[kFastAdc].pendingSet = false;
-    r.run(50);
-    CHECK(!r.fe.adcReady(kFastAdc));
-    CHECK(r.status(ch::PT28) == st(ChannelStatus::Stale));
-    CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Ok));  // slow boards carry on
+    r.adcChip[2].powerOn();
+    r.adcChip[2].pendingSet = false;
+    r.run(5);
+    CHECK(!r.fe.adcReady(2));
+    CHECK((r.sched.enabled() & 0x04) == 0);
     r.run(1000);
-    CHECK(r.fe.adcReady(kFastAdc));
-    CHECK(r.sched.enabled() == 0x1F);
-    CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
-    CHECK(r.adcChip[kFastAdc].reg[Ads131m08::CLOCK] == 0xFF0A);
+    CHECK(r.fe.adcReady(2));
+    CHECK(r.status(ch::PT29_2) == st(ChannelStatus::Ok));
+    CHECK(r.adcChip[2].reg[Ads131m08::CLOCK] == 0xFF0E);
 }
 
 TEST(dma_crc_error_dropped) {
     DmaRig r;
     r.run(5);
-    r.adcChip[kFastAdc].corruptNext = true;
+    r.adcChip[1].corruptNext = true;
     r.run(1);
-    CHECK(r.fe.adcBadFrames(kFastAdc) == 1);
-    CHECK(r.status(ch::PT28) == st(ChannelStatus::Ok));
+    CHECK(r.fe.adcBadFrames(1) == 1);
+    CHECK(r.status(ch::PT29_1) == st(ChannelStatus::Ok));
 }
 
-// range.TAG in the limits file is the span of a 4-20 mA or ratiometric
-// transmitter; the conditioning keys set the rest.
 TEST(sensor_conditioning_from_the_limits_file) {
     const char* text =
         "format = 1\nversion = 1\n"
         "range.PT-13 = 0 .. 100\n"
         "range.PT-03-1 = 0 .. 16\n"
         "adc.loop_shunt_ohms = 50\n"
-        "hall.it36_zero_v = 2.48\n"
-        "ntc.beta = 3435\n";
+        "hall.it36_zero_v = 0.01\n"
+        "ntc.beta = 3435\n"
+        "tvc.fb2_v_minus10 = 4.0\ntvc.fb2_v_plus10 = 1.0\n"
+        "lp06.wet_above_v = 0\n";
     Limits l;
     const LimitsResult res = parseLimits(text, std::strlen(text), l);
     CHECK(res.ok());
@@ -850,12 +1062,18 @@ TEST(sensor_conditioning_from_the_limits_file) {
     const AnalogCal ra = defaultCal(ch::PT03_1, l);
     CHECK(ra.kind == Conditioning::Ratiometric && ra.hi == 16.0f && ra.divider == 0.25f);
     const AnalogCal it = defaultCal(ch::IT36_1A, l);
-    CHECK(it.kind == Conditioning::HallOffset && it.zeroV == 2.48f && it.divider == 0.36f);
-    CHECK(defaultCal(ch::IT35_1, l).zeroV == 0.5f);  // ACS724 keys are separate
-    CHECK(defaultCal(ch::TT37_1, l).kind == Conditioning::Ntc && defaultCal(ch::TT37_1, l).beta == 3435.0f);
+    CHECK(it.kind == Conditioning::HallDiff && it.zeroV == 0.01f && it.divider == 0.5f);
+    CHECK(defaultCal(ch::IT35_1, l).zeroV == 0.5f && defaultCal(ch::IT35_1, l).kind == Conditioning::HallOffset);
+    CHECK(defaultCal(ch::TT38_1, l).kind == Conditioning::Ntc && defaultCal(ch::TT38_1, l).beta == 3435.0f);
+    CHECK(defaultCal(ch::TT38_1, l).loadOhms == 40000.0f);
+    const AnalogCal z = defaultCal(ch::ZT40_2, l);
+    CHECK(z.kind == Conditioning::Pot && z.v0 == 4.0f && z.v1 == 1.0f && z.value0 == -10.0f);
+    CHECK(defaultCal(ch::LP06_50, l).kind == Conditioning::NotFitted);
     CHECK(defaultCal(ch::ET36_1A, l).kind == Conditioning::Divider);
-    CHECK(defaultCal(ch::VT33, l).kind == Conditioning::AccelRms);
+    CHECK(defaultCal(ch::VT33, l).kind == Conditioning::AccelRms && defaultCal(ch::VT33, l).scale == 100.0f);
+    CHECK(defaultCal(ch::VT19_2, l).kind == Conditioning::AccelRms && defaultCal(ch::VT19_2, l).dcLoV == 0.5f);
     CHECK(defaultCal(ch::LT06, l).kind == Conditioning::NotFitted);
+    CHECK(defaultCal(ch::WT34, l).kind == Conditioning::LoadCellForce);
 }
 
 }  // namespace

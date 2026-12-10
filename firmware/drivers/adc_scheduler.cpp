@@ -4,53 +4,55 @@
 
 namespace helios::fw {
 
-AdcScheduler::AdcScheduler(AsyncSpiBus& bus, DigitalIn* const drdy[kChips], uint8_t fastChip)
-    : bus_(bus), fast_(fastChip) {
-    for (int i = 0; i < kChips; ++i) drdy_[i] = drdy[i];
-    Ads131m08::nullFrame(tx_);
-}
+AdcScheduler::AdcScheduler(AsyncSpiBus& bus) : bus_(bus) { Ads131m08::nullFrame(tx_); }
 
-void AdcScheduler::start() {
-    fastPending_.store(false);
+void AdcScheduler::start(uint32_t nowUs) {
+    pending_.store(false);
+    lastEdgeUs_.store(nowUs);
+    lastPollUs_.store(nowUs);
     running_.store(true);
 }
 
 void AdcScheduler::stop() {
     running_.store(false);
-    while (busy_.load()) {
-        // A transfer is at most ~15 µs; its DMA interrupt clears busy_.
+    while (owner_.load() == kBurst) {
+        // A burst is at most ~70 µs; its last DMA interrupt frees the bus.
         bus_.spin();
     }
 }
 
-bool AdcScheduler::tryStart(uint8_t chip) {
-    if (!running_.load() || !isEnabled(chip)) return false;
-    bool idle = false;
-    if (!busy_.compare_exchange_strong(idle, true)) return false;
-    current_ = chip;
-    transfers_.fetch_add(1);
-    bus_.start(chip, tx_, rx_, Ads131m08::kFrameBytes);
-    return true;
-}
-
-bool AdcScheduler::startSlowIfReady() {
-    for (int k = 0; k < kChips; ++k) {
-        const uint8_t c = static_cast<uint8_t>((nextSlow_ + k) % kChips);
-        if (c == fast_ || !isEnabled(c) || !drdy_[c] || drdy_[c]->read()) continue;
-        nextSlow_ = static_cast<uint8_t>((c + 1) % kChips);
-        if (tryStart(c)) return true;
-        return false;
+bool AdcScheduler::startFrom(uint8_t first) {
+    const uint8_t mask = enabled_.load();
+    for (uint8_t c = first; c < kChips; ++c) {
+        if (!((mask >> c) & 1u)) continue;
+        current_ = c;
+        transfers_.fetch_add(1);
+        bus_.start(c, tx_, rx_, Ads131m08::kFrameBytes);
+        return true;
     }
     return false;
 }
 
-void AdcScheduler::onFastDrdy() {
-    if (!running_.load() || !isEnabled(fast_)) return;
-    if (!tryStart(fast_)) {
-        // An S frame is still on the bus: read F right after it.
-        overruns_.fetch_add(1);
-        fastPending_.store(true);
+bool AdcScheduler::startBurst() {
+    if (!running_.load() || !enabled_.load()) return false;
+    uint8_t idle = kIdle;
+    if (!owner_.compare_exchange_strong(idle, kBurst)) {
+        pending_.store(true);  // the bus is taken: start right after
+        delayed_.fetch_add(1);
+        return false;
     }
+    bursts_.fetch_add(1);
+    if (!startFrom(0)) owner_.store(kIdle);
+    return true;
+}
+
+void AdcScheduler::onDrdy(uint32_t nowUs, uint8_t line) {
+    edges_[line & 1].fetch_add(1);
+    if (!running_.load()) return;
+    // The other line's edge of the same conversion.
+    if (nowUs - lastEdgeUs_.load() < kMinGapUs) return;
+    lastEdgeUs_.store(nowUs);
+    startBurst();
 }
 
 void AdcScheduler::onDone() {
@@ -63,20 +65,34 @@ void AdcScheduler::onDone() {
         std::memcpy(f.bytes, rx_, sizeof f.bytes);
         head_.store(head + 1, std::memory_order_release);
     }
-    busy_.store(false);
-
-    if (fastPending_.exchange(false)) {
-        if (tryStart(fast_)) return;
-    }
-    if (current_ == fast_) startSlowIfReady();
+    if (running_.load() && startFrom(static_cast<uint8_t>(current_ + 1))) return;
+    owner_.store(kIdle);
+    // A DRDY came while the burst was still on the bus (it ran late).
+    if (pending_.exchange(false)) startBurst();
 }
 
-void AdcScheduler::service(bool fastStalled) {
-    // Without a running F board nothing triggers the S reads: do it here.
-    if (running_.load() && (fastStalled || !isEnabled(fast_))) {
-        while (!busy_.load() && startSlowIfReady()) {
-        }
+void AdcScheduler::lockBus() {
+    if (!running_.load()) return;
+    for (;;) {
+        uint8_t idle = kIdle;
+        if (owner_.compare_exchange_strong(idle, kSlow)) return;
+        bus_.spin();
     }
+}
+
+void AdcScheduler::unlockBus() {
+    uint8_t slow = kSlow;
+    if (!owner_.compare_exchange_strong(slow, kIdle)) return;  // was not locked (scheduler stopped)
+    if (pending_.exchange(false)) startBurst();
+}
+
+void AdcScheduler::service(uint32_t nowUs) {
+    if (!running_.load()) return;
+    if (nowUs - lastEdgeUs_.load() < kStallUs) return;
+    if (nowUs - lastPollUs_.load() < kPeriodUs) return;
+    lastPollUs_.store(nowUs);
+    if (owner_.load() != kIdle) return;
+    if (startBurst()) polled_.fetch_add(1);
 }
 
 bool AdcScheduler::pop(Frame& f) {

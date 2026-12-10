@@ -35,18 +35,18 @@ enum class ChannelStatus : uint8_t {
 enum class Signal : uint8_t {
     Loop4to20mA,  // 4-20 mA transmitter through a shunt into an ADS131M08
     Ratiometric,  // 0.5-4.5 V sensor (5 V supply) through a divider into an ADS131M08
-    HallHass400,  // LEM HASS 400-S: 2.5 V +- 0.625 V at +-400 A, through a divider
+    HallHass400,  // LEM HASS 400-S: OUT - REF read differentially (0.625 V at 400 A), 2:1 divider
     HallAcs724,   // ACS724 0-20 A: about 0.5 V at 0 A, through a divider
-    Divider,      // battery voltage through a resistor divider
-    Ntc,          // NTC 10k B3950 with a pull-up, into an ADS131M08
+    Divider,      // battery voltage: x0.02 divider + AMC1311B isolation amp (differential)
+    Ntc,          // NTC 10k B3950 with a pull-up: ADS131M08 (TT-38/39) or Teensy ADC (TT-37)
     Rtd,          // PT100 on a MAX31865
     Thermocouple, // type K on a MAX31856
     Iepe,         // IEPE sensor (4 mA source) on the AD7606
     Accel,        // ADXL1001 analog accelerometer on the AD7606
     LoadCell,     // strain gauge bridge on an ADS1220
     Pulse,        // pulse input (Hall speed sensor, flow meter): timer capture
-    PointLevel,   // LOX point-level sensor on the Teensy ADC
-    Pot,          // potentiometer on the Teensy ADC (TVC servo feedback)
+    PointLevel,   // LOX point-level diode (1N4148, 100 uA) on an ADS131M08: cold = wet
+    Pot,          // TVC servo feedback potentiometer on +5V_REF, into an ADS131M08
     Can,          // VESC STATUS frame
     Calculated,   // computed by the PCU from other channels
 };

@@ -193,4 +193,38 @@ struct Max31856 : helios::fw::SpiDevice {
     }
 };
 
+// ---- ADS1220 -----------------------------------------------------------------
+struct Ads1220 : helios::fw::SpiDevice {
+    bool present = true;
+    uint8_t reg[4] = {};
+    double mvPerV = 0.0;  // bridge output
+    bool started = false;
+
+    void transfer(const uint8_t* tx, uint8_t* rx, size_t n) override {
+        if (!present) { std::memset(rx, 0xFF, n); return; }
+        std::memset(rx, 0, n);
+        const uint8_t c = tx[0];
+        if (c == 0x06) { std::memset(reg, 0, sizeof reg); started = false; return; }
+        if (c == 0x08) { started = true; return; }
+        if ((c & 0xF0) == 0x40) {
+            const int r0 = (c >> 2) & 3, cnt = (c & 3) + 1;
+            for (int i = 0; i < cnt && size_t(i + 1) < n; ++i) reg[(r0 + i) & 3] = tx[i + 1];
+            return;
+        }
+        if ((c & 0xF0) == 0x20) {
+            const int r0 = (c >> 2) & 3, cnt = (c & 3) + 1;
+            for (int i = 0; i < cnt && size_t(i + 1) < n; ++i) rx[i + 1] = reg[(r0 + i) & 3];
+            return;
+        }
+        if (c == 0x10 && n >= 4) {
+            const int gain = 1 << ((reg[0] >> 1) & 7);
+            double code = mvPerV / 1000.0 * gain * 8388608.0;
+            if (code > 8388607) code = 8388607;
+            if (code < -8388608) code = -8388608;
+            const uint32_t u = static_cast<uint32_t>(static_cast<int32_t>(std::lround(code))) & 0xFFFFFF;
+            rx[1] = uint8_t(u >> 16); rx[2] = uint8_t(u >> 8); rx[3] = uint8_t(u);
+        }
+    }
+};
+
 }  // namespace fake

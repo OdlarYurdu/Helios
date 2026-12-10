@@ -527,7 +527,8 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\nversion = 3\nvesc.lox_can_id = 100\n", LimitsError::CrossCheck, 0},
         {"format = 1\nversion = 3\ntvc.us_per_deg1 = 0.5\n", LimitsError::CrossCheck, 0},
         {"format = 1\nversion = 3\ntvc.center1_us = 1990\n", LimitsError::CrossCheck, 0},  // 5 deg hold -> 2040 us
-        {"format = 1\nversion = 3\ntvc.fb2_v_plus10 = 0.35\n", LimitsError::CrossCheck, 0},
+        {"format = 1\nversion = 3\ntvc.fb2_v_plus10 = 0.55\n", LimitsError::CrossCheck, 0},
+        {"format = 1\nversion = 3\ntvc.fb1_v_plus10 = 4.9\n", LimitsError::CrossCheck, 0},
     };
     for (const Case& c : cases) {
         Limits l;

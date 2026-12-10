@@ -514,4 +514,8 @@
 (text "11. Input protection on every AFE channel: 30 mA PTC (or current" (at 271.78 119.888 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 9ee450b7-e3b9-4e93-932c-555cebc0c922))
 (text "    limiter) in the 24 V loop feed, so a shorted transmitter cannot" (at 271.78 121.92 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid c0dd7159-2a69-427c-a27c-15115358c32d))
 (text "    put 24 V on the 56R shunt; BAV99 clamps to the ADC rails on IN." (at 271.78 123.952 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 3870b373-b1a2-4be2-8a47-896c082b09fd))
+(text "12. 4:1 divider on every IN: 30.0k / 10.0k 0.1 % (40k load), then" (at 271.78 125.984 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 3e8a22a1-cf38-4c9a-b0b3-5fd23f200066))
+(text "    1k / 100 nF to the ADC input. Ratiometric channels are divided by" (at 271.78 128.016 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 444202f9-b53d-4448-88ab-6b6b62e54705))
+(text "    the +5V_REF read-back (AFE-S3 CH6, 5:1 divider: 1.0 V at the ADC)." (at 271.78 130.048 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid e035f21b-d3d2-4480-882f-c4537ad3128d))
+(text "    The 40k load sits in parallel with an NTC: firmware ntc.load_ohms." (at 271.78 132.08 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid a0081fbb-4138-4938-8a35-59f061e3386c))
 )
