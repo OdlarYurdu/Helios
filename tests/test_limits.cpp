@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "../sim/plant.h"
+#include "plant/plant.h"
 #include "helios/io.h"
 #include "helios/limits.h"
 #include "helios/propellant.h"
@@ -267,7 +267,7 @@ TEST(state_lists_and_addresses) {
 }
 
 // The built-in nominal bands fit their sensor ranges, and a nominal burn in
-// the simulator stays inside them (or the band, or the model, is wrong).
+// the test plant stays inside them (or the band, or the model, is wrong).
 TEST(nominal_bands_fit_and_a_good_burn_stays_inside) {
     const Limits l = builtInLimits();
     for (size_t i = 0; i < kNominalBandCount; ++i) {
@@ -333,7 +333,7 @@ TEST(redline_states_from_the_file_take_effect) {
 TEST(committed_example_file_matches_built_in) {
     // config/helios1-limits.txt is what goes on the SD card. It must parse and
     // hold exactly the compiled-in values: regenerate it with
-    // `helios1-sim --write-limits config/helios1-limits.txt` after changing them.
+    // `helios1-logdecode --write-limits config/helios1-limits.txt` after changing them.
     std::ifstream f(HELIOS_SOURCE_DIR "/config/helios1-limits.txt", std::ios::binary);
     CHECK(f.good());
     std::stringstream ss;
@@ -527,7 +527,8 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\nversion = 3\nvesc.lox_can_id = 100\n", LimitsError::CrossCheck, 0},
         {"format = 1\nversion = 3\ntvc.us_per_deg1 = 0.5\n", LimitsError::CrossCheck, 0},
         {"format = 1\nversion = 3\ntvc.center1_us = 1990\n", LimitsError::CrossCheck, 0},  // 5 deg hold -> 2040 us
-        {"format = 1\nversion = 3\ntvc.fb2_v_plus10 = 0.35\n", LimitsError::CrossCheck, 0},
+        {"format = 1\nversion = 3\ntvc.fb2_v_plus10 = 0.55\n", LimitsError::CrossCheck, 0},
+        {"format = 1\nversion = 3\ntvc.fb1_v_plus10 = 4.9\n", LimitsError::CrossCheck, 0},
     };
     for (const Case& c : cases) {
         Limits l;
@@ -812,18 +813,21 @@ TEST(pressure_reference_converts_to_the_channel_unit) {
                     "range.PT-04.reference = absolute\n"
                     "range.PT-29-2.reference = absolute\n",
                     l).ok());
-    CHECK(l.chan[ch::PT28].reference == PressureRef::Gauge);  // the default
+    CHECK(l.chan[ch::PT28].reference == PressureRef::Absolute);  // built-in: PAA-21Y
+    CHECK(l.chan[ch::PT29_1].reference == PressureRef::Gauge);   // the default
     Sequencer seq(l);
     Snapshot sn;
     for (auto& st : sn.status) st = 0;
-    sn.value[ch::PT28] = 19.0f;     // gauge sensor, bar(a) channel
+    sn.value[ch::PT29_1] = 19.0f;   // gauge sensor, bar(a) channel
+    sn.value[ch::PT28] = 19.95f;    // absolute sensor (built-in), bar(a) channel
     sn.value[ch::PT29_2] = 19.95f;  // absolute sensor, bar(a) channel
     sn.value[ch::PT04] = 4.75f;     // absolute sensor, bar(g) channel
     sn.value[ch::PT07_1] = 3.8f;    // gauge sensor, bar(g) channel
     sn.value[ch::PT11] = 7.0f;
     sn.status[ch::PT11] = static_cast<uint8_t>(ChannelStatus::WireBroken);
     seq.condition(sn, 1);
-    CHECK(std::fabs(sn.value[ch::PT28] - 19.95f) < 1e-4f);
+    CHECK(std::fabs(sn.value[ch::PT29_1] - 19.95f) < 1e-4f);
+    CHECK(sn.value[ch::PT28] == 19.95f);
     CHECK(sn.value[ch::PT29_2] == 19.95f);
     CHECK(std::fabs(sn.value[ch::PT04] - 3.8f) < 1e-4f);
     CHECK(sn.value[ch::PT07_1] == 3.8f);
@@ -832,11 +836,11 @@ TEST(pressure_reference_converts_to_the_channel_unit) {
     static char buf[kMaxLimitsFileBytes];
     const std::string text(buf, writeLimits(l, 1, buf, sizeof buf));
     CHECK(text.find("range.PT-04.reference = absolute\n") != std::string::npos);
-    CHECK(text.find("range.PT-28.reference = gauge\n") != std::string::npos);
+    CHECK(text.find("range.PT-28.reference = absolute\n") != std::string::npos);
     CHECK(text.find("ambient.bar_a = 0.95\n") != std::string::npos);
 }
 
-// The sim reads what the configured transmitters would: a full run with
+// The test plant reads what the configured transmitters would: a full run with
 // every pressure sensor set "absolute" behaves like the gauge default.
 TEST(absolute_transmitters_run_like_gauge_ones) {
     std::string extra;

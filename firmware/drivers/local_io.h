@@ -1,23 +1,20 @@
-// HELIOS 1 firmware — channels the PCU reads itself (not over SPI):
+// HELIOS 1 firmware — channels the PCU reads itself (not over SPI), wiring
+// schematic Rev B.1:
 //
 //   "CAN 1" / "CAN 2"  TT-38-CAN/TT-39-CAN (controller temp), BUS-1/2 (bus
-//                      voltage) from the VESC STATUS frames (VescStatus)
-//   "HS0".."HS5"       pulse inputs (sensor list Rev B): HS0 ST-12-1,
-//                      HS1 ST-19-1, HS2 FT-21-1 (the three wired today),
-//                      HS3 ST-12-2, HS4 ST-19-2, HS5 FT-21-2
-//   "A0".."A5"         Teensy ADC: LP-06 point level sensors (25/50/75/100 %),
-//                      ZT-40-1/2 TVC position
-//
-// Rev B has 6 pulse inputs but the Teensy has pins for 3 today (HS0..HS2):
-// pulseWired says which are wired; the others report NotFitted until the
-// stage 2 board (v0.9) adds them.
-//   inputs             the 10 discrete inputs (in::), through 2 x 74HC165
+//                      voltage) from the STATUS frames of VESC 1 / VESC 2
+//                      (both on the CAN1 bus, ids vesc.*_can_id)
+//   "HS0".."HS5"       pulse inputs (A21 comparators): HS0 ST-12-1, HS1
+//                      ST-19-1, HS2 FT-21-1, HS3 ST-12-2, HS4 ST-19-2,
+//                      HS5 FT-21-2 (Teensy pins 2, 3, 4, 36, 37, 33)
+//   "A0".."A3"         Teensy ADC (pins 14..17): TT-37-1..4 battery pack
+//                      NTCs, 10k pull-up to +3V3_PCU on A5, ratiometric to
+//                      the Teensy ADC reference (the same 3.3 V)
+//   inputs             the 10 discrete inputs (in::), A21 TCA9555 0x21
 //
 // Arduino-free: the Teensy glue samples the pins and hands raw numbers in;
-// this file turns them into Snapshot values and statuses.
-//
-// Calibrations are PLACEHOLDERS (marked below). A channel whose sensor or
-// scaling is not chosen yet reports NotFitted, never a made-up value.
+// this file turns them into Snapshot values and statuses. A channel whose
+// scaling is not known reports NotFitted, never a made-up value.
 #pragma once
 
 #include <cstdint>
@@ -29,11 +26,12 @@
 namespace helios {
 namespace fw {
 
-// Linear volts -> engineering value (two points).
-struct AnalogCal {
-    bool fitted = false;
-    float v0 = 0, value0 = 0;
-    float v1 = 3.3f, value1 = 3.3f;
+// NTC on a Teensy ADC pin with a pull-up to the ADC reference.
+struct NtcCal {
+    bool fitted = true;
+    float r25 = 10000.0f;
+    float beta = 3950.0f;
+    float pullupOhms = 10000.0f;
 };
 
 // Pulse frequency -> engineering value: value = Hz * perHz.
@@ -44,27 +42,18 @@ struct PulseCal {
 };
 
 struct LocalIoConfig {
-    static constexpr uint8_t kAdcCount = 6;
+    static constexpr uint8_t kAdcCount = 4;
     static constexpr uint8_t kPulseCount = 6;
-    float adcRefV = 3.3f;
     uint16_t adcFullScale = 4095;  // 12 bit
-    AnalogCal adc[kAdcCount];
+    NtcCal ntc[kAdcCount];
     PulseCal hs[kPulseCount];
     uint8_t pulseWired = (1u << kPulseCount) - 1u;  // bit n: HSn has a pin
-    // LP-06 point level sensors on A0..A3: "wet" when the output is below
-    // this many volts (limits file: lp06.wet_below_v). 0 = sensor not chosen
-    // -> NotFitted.
-    float lp06WetBelowV = 0;
-    // Raw bit i of the 74HC165 chain = in:: input i. Set a bit here for an
-    // input whose optocoupler stage inverts.
+    // Raw bit i of the input expander = in:: input i. Set a bit here for an
+    // input whose isolator stage inverts (ISO1212: it does not).
     uint16_t inputInvert = 0;
 
     LocalIoConfig() {
-        // TVC feedback pots: PLACEHOLDER 0.3 V = -10°, 3.0 V = +10°.
-        adc[4] = AnalogCal{true, 0.3f, -10.0f, 3.0f, 10.0f};
-        adc[5] = adc[4];
-        // LP-06 A0..A3: threshold not chosen -> NotFitted.
-        // Pump speed: PLACEHOLDER 1 pulse per revolution: krpm = Hz * 60 / 1000.
+        // Pump speed: 1 pulse per revolution: krpm = Hz * 60 / 1000.
         hs[0] = hs[1] = hs[3] = hs[4] = PulseCal{true, 0.06f, 200};
         // FT-21-1/2 fuel flow meters (HS2, HS5): K factor not known -> NotFitted.
     }
@@ -77,9 +66,8 @@ struct PulseSample {
     uint32_t edges = 0;
 };
 
-// The pulse and Teensy ADC calibrations from the limits file
-// (pump.speed_pulses_per_rev, flow.ft21_N_pulses_per_litre, tvc.fb*_v_*,
-// lp06.wet_below_v).
+// The pulse and NTC calibrations from the limits file
+// (pump.speed_pulses_per_rev, flow.ft21_N_pulses_per_litre, ntc.*).
 LocalIoConfig localIoConfigFrom(const Limits& l);
 
 class LocalInputs {
@@ -88,7 +76,7 @@ public:
 
     // Fill the CAN, pulse, ADC channels and the inputs into the snapshot.
     // adcCounts: kAdcCount raw ADC readings, hs: kPulseCount samples,
-    // inputBits: raw 74HC165 bits, vesc: the two VESC statuses.
+    // inputBits: raw input expander bits, vesc: the two VESC statuses.
     void fill(Snapshot& s, uint32_t nowMs, uint16_t inputBits, const uint16_t* adcCounts,
               const PulseSample* hs, const VescStatus& vesc1, const VescStatus& vesc2) const;
 

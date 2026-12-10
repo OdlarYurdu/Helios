@@ -8,6 +8,7 @@
 
 #include "plant.h"
 #include "actuators.h"
+#include "can_hub.h"
 #include "fw_test.h"
 #include "helios/limits.h"
 #include "helios/redlines.h"
@@ -238,8 +239,8 @@ TEST(vesc_command_stream_and_timeout) {
 
 TEST(vesc_fault_poll_round_trip) {
     FakeCan bus;
-    VescDriver d(bus);  // id 10, ours 100
-    FakeVesc v{bus, 10, 1};
+    VescDriver d(bus);  // id 1, ours 100
+    FakeVesc v{bus, 1, 1};
     v.fault = 5;  // FET over temperature
     d.update(0);
     v.serviceTx();
@@ -315,17 +316,19 @@ TEST(servo_feedback_fault) {
 // -------------------------------------------------------------- actuators --
 
 // The PCU loop of tests/test_main.cpp, but the plant only sees what the
-// actuators put on the fake CAN buses, PWM pins and output port.
+// actuators put on the fake CAN bus (both VESCs on CAN1, through CanHub),
+// PWM pins and output port.
 struct Rig {
     sim::Plant plant{42};
     Sequencer seq;
     Snapshot snap;
-    FakeCan can1, can2;
+    FakeCan can1;
+    CanHub hub{can1};
     FakePwm pwm;
     FakePort port;
     ActuatorConfig cfg = makeCfg();
-    Actuators act{can1, can2, pwm, port, cfg};
-    FakeVesc v1{can1, 10, 7}, v2{can2, 11, 7};
+    Actuators act{hub.port(0), hub.port(1), pwm, port, cfg};
+    FakeVesc v1{can1, 1, 7}, v2{can1, 2, 7};
     uint32_t ms = 0;
     uint16_t healthEver = 0;
     uint16_t mismatchEver = 0;
@@ -427,6 +430,31 @@ TEST(actuators_full_burn_through_can_and_pwm) {
     CHECK(r.maxCmdKrpm <= 26.01f);
 }
 
+// Both VESCs on one bus: each driver sees only its own status and reply.
+TEST(can_hub_shares_one_bus) {
+    FakeCan bus;
+    CanHub hub(bus);
+    VescConfig c1, c2;
+    c1.controllerId = 1;
+    c2.controllerId = 2;
+    c2.ourId = 101;
+    VescDriver d1(hub.port(0), c1), d2(hub.port(1), c2);
+    FakeVesc v1{bus, 1, 1}, v2{bus, 2, 1};
+    v1.fault = 3;
+    d1.update(0);
+    d2.update(0);
+    v1.serviceTx();
+    v2.serviceTx();
+    v1.sendStatus(10.0f);
+    v2.sendStatus(20.0f);
+    d1.update(5);  // reads everything on the bus; d2's copies wait in its port
+    d2.update(5);
+    CHECK_NEAR(d1.status().krpm, 10.0f, 0.01f);
+    CHECK_NEAR(d2.status().krpm, 20.0f, 0.01f);
+    CHECK(d1.status().fault == 3 && d2.status().fault == 0);
+    CHECK(hub.dropped() == 0);
+}
+
 TEST(actuators_report_faults_without_aborting) {
     Rig r;
     r.v1.fault = 6;                      // motor over temperature
@@ -511,7 +539,7 @@ TEST(actuator_config_from_the_limits_file) {
     CHECK(sv.pulseFor(5.0f) == 1420);
     // Built-in values: what the drivers had before the file had these keys.
     const ActuatorConfig b = actuatorConfigFrom(builtInLimits());
-    CHECK(b.vesc[0].controllerId == 10 && b.vesc[1].controllerId == 11 && b.vesc[0].polePairs == 1);
+    CHECK(b.vesc[0].controllerId == 1 && b.vesc[1].controllerId == 2 && b.vesc[0].polePairs == 1);
     CHECK(b.vesc[0].maxKrpm == 28.0f && b.tvc[0].usPerDeg == 10.0f);
 }
 

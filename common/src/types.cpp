@@ -40,6 +40,7 @@ const char* abortReasonText(AbortReason r) {
         case AbortReason::ArmKeyOff: return "ARM key turned off";
         case AbortReason::ValvesSwitchOff: return "VALVES switch turned off";
         case AbortReason::IgniterSwitchOff: return "IGNITER switch turned off";
+        case AbortReason::OutputStageLost: return "valve output stage (A20) not answering: every output switched off";
     }
     return "?";
 }
@@ -54,8 +55,6 @@ const char* cmdName(Cmd c) {
         case Cmd::SetStage: return "SET STAGE";
         case Cmd::SetOutput: return "SET OUTPUT";
         case Cmd::Hold: return "HOLD";
-        case Cmd::SimSwitch: return "SIM SWITCH";
-        case Cmd::SimFault: return "SIM FAULT";
     }
     return "?";
 }
@@ -85,6 +84,10 @@ const char* actuatorBitText(uint16_t b) {
         case act::LoxMainMismatch: return "LOX main valve switches disagree with command";
         case act::FuelMainMismatch: return "fuel main valve switches disagree with command";
         case act::CanTxDropped: return "CAN frame to a VESC dropped";
+        case act::OutputsLost: return "output stage (A20) not answering: all outputs off";
+        case act::InputsLost: return "input stage (A21) not answering: inputs read as off";
+        case act::OutputOpenLoad: return "an output is on but draws no current (open coil)";
+        case act::OutputFault: return "an output switch reports a fault (short or overload)";
         default: break;
     }
     return "?";

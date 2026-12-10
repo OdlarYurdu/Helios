@@ -1,9 +1,7 @@
 // Right-hand panel: commands with two-step confirm, the go/no-go list,
-// hardware switches, manual valve checkout and (simulator only) switch and
-// fault controls.
+// hardware switches (read only) and manual valve checkout.
 #pragma once
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
 #include <QPushButton>
@@ -60,7 +58,6 @@ private:
     QWidget* buildChecks();
     QWidget* buildSwitches();
     QWidget* buildManual();
-    QWidget* buildSim();
 
     helios::Telemetry t_;
     bool have_ = false;
@@ -85,7 +82,4 @@ private:
     QVector<QLabel*> switchLabels_;
     QVector<QPushButton*> manual_;
     QWidget* manualBox_ = nullptr;
-    QWidget* simBox_ = nullptr;
-    QVector<QCheckBox*> simSwitches_;
-    QVector<QCheckBox*> simFaults_;
 };

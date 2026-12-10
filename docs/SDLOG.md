@@ -19,7 +19,8 @@ The Teensy writes it, `helios1-logdecode` reads it; both compile the same file.
 About 450 kB/s at 1 kHz (1 GB ≈ 37 min), 23 kB/s in SAFE.
 
 Log format **4** (v0.8, sensor list Rev B): 78 channels, group warnings and
-FT-14 in each sample, the Limits records as in protocol v6. The channel table
+FT-14 in each sample, the Limits records as in protocol v6 (unchanged in v7;
+v0.9 adds only new abort-reason and actuator-health values). The channel table
 changed, so the decoder reads **only format 4**: decode older logs with the
 `helios1-logdecode` of their own release (v0.7.x for format 3).
 

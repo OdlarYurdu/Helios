@@ -10,7 +10,7 @@
 //   seconds = litres / mainstage flow + start time (start.pc_check2_ms)
 // so `seconds` is a burn time as the stage sets it: counted from T0.
 // The numbers come from the limits file (tank.*, burn.* keys). They are
-// PLACEHOLDERS from the simulator's tank model until S3 and P3/P4 confirm.
+// PLACEHOLDERS (tank.*: 6.6 L, burn.*) until S3 and P3/P4 confirm.
 //
 // Plain C++17, no heap, no Qt.
 #pragma once

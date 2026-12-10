@@ -34,7 +34,9 @@ namespace helios {
 // 5: Limits pages carry a kind and the channel ranges / nominal bands, more keys;
 // 6: sensor list Rev B: 78 channels, sensor groups, redlines without a pair and with
 //    a START hold time, channel pressure reference, group warnings, FT-14 cross-check.
-constexpr uint8_t kProtocolVersion = 6;
+// 7: wiring Rev B.1: abort reason OutputStageLost, act:: bits 11-14 (A20/A21);
+//    SIM commands and the SIM flag removed (layout unchanged).
+constexpr uint8_t kProtocolVersion = 7;
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;

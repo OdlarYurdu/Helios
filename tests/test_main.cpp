@@ -8,7 +8,7 @@
 #include <functional>
 #include <vector>
 
-#include "../sim/plant.h"
+#include "plant/plant.h"
 #include "helios/crc32.h"
 #include "helios/io.h"
 #include "helios/protocol.h"
@@ -140,7 +140,7 @@ TEST(telemetry_round_trip) {
     t.tMs = -1234;
     t.outputs = 0xBEEF;
     t.inputs = 0x03FF;
-    t.flags = flag::SimMode | flag::LinkAlive;
+    t.flags = flag::SdOk | flag::LinkAlive;
     t.checks = check::kAllForFire;
     t.pumpCmdKrpm[0] = 26.0f;
     t.pumpCmdKrpm[1] = 25.5f;
@@ -502,6 +502,35 @@ TEST(igniter_failure_never_opens_mains) {
     CHECK(s.runUntil(State::Safing, 15000));
     CHECK(s.seq.abortReason() == AbortReason::IgniterNoConfirm);
     CHECK(!(s.outputsEver & (bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+}
+
+// A20 (I2C) lost: DO_EN is low, no output can switch. main.cpp reports it
+// every tick: a running test aborts, and ARM is refused until A20 is back.
+TEST(output_stage_lost_aborts_and_blocks_arm) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(500);
+    for (int i = 0; i < 50; ++i) {  // every tick while it is lost
+        s.seq.setOutputStageOk(false, s.ms);
+        s.step();
+    }
+    CHECK(s.seq.state() == State::Shutdown);  // hot abort: the controlled shutdown
+    CHECK(s.seq.abortReason() == AbortReason::OutputStageLost);
+    CHECK(s.seq.abortChannel() == kNoChannel);
+
+    Stand t;
+    t.run(10);
+    t.seq.setOutputStageOk(false, t.ms);
+    CHECK(t.seq.state() == State::Safe);  // nothing to abort in SAFE
+    CHECK(t.seq.abortReason() == AbortReason::None);
+    CHECK(t.cmd(Cmd::Arm) == AckResult::Interlock);
+    CHECK(t.seq.state() == State::Safe);
+    t.seq.setOutputStageOk(true, t.ms);  // A20 answers again
+    CHECK(t.cmd(Cmd::Arm) == AckResult::Ok);
+    CHECK(std::strcmp(abortReasonText(AbortReason::OutputStageLost), "") != 0);
 }
 
 TEST(low_chamber_pressure_trips_floor) {

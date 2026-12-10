@@ -70,11 +70,18 @@ void fillStatus() {
     }
     for (int i = 0; i < BenchStatus::kRtds; ++i) g_status.rtdReady[i] = f.rtdReady(i);
     for (int i = 0; i < BenchStatus::kTcs; ++i) g_status.tcReady[i] = f.tcReady(i);
+    for (int i = 0; i < BenchStatus::kLcs; ++i) g_status.lcReady[i] = f.lcReady(i);
+    g_status.dynSamples = f.dynSamples();
+    g_status.refVolts = f.refValid() ? f.refVolts() : 0.0f;
+    static_assert(BenchStatus::kAdcs == kAdcCount && BenchStatus::kRtds == kRtdCount &&
+                      BenchStatus::kTcs == kTcCount && BenchStatus::kLcs == kLcCount,
+                  "bench status sized to the frontend");
     g_status.sdMounted = sdMounted();
     g_status.sdLogOk = false;  // the bench firmware writes no log
     g_status.ethLinkUp = qn::Ethernet.linkState();
     for (int i = 0; i < 2; ++i) g_status.vesc[i] = actuators().vesc(i);
-    g_status.actuatorHealth = actuators().health();
+    uint8_t vescFault[2];
+    actuatorsHealth(g_status.actuatorHealth, vescFault);  // also A21 lost
     g_status.watchdogEdges = watchdogEdges();
     g_status.watchdogLate = watchdogLateTicks();
 }

@@ -1,0 +1,53 @@
+{
+  "meta": {
+    "filename": "HELIOS1_wiring.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "8d489326-5af8-5914-b3cc-04edfb9128b3",
+      "Root"
+    ],
+    [
+      "51929cc8-040a-56b4-b78e-8d5272edd02a",
+      "PWR_CH1"
+    ],
+    [
+      "02712bff-e424-5021-95f7-dceca6471344",
+      "PWR_CH2"
+    ],
+    [
+      "c5fcd689-cf03-5057-8c31-bdb6bf275c44",
+      "CTRL_PWR_SAFETY"
+    ],
+    [
+      "5e2e45b4-cc8e-5113-a43c-229fb1844caa",
+      "PCU"
+    ],
+    [
+      "cf19eb55-0b72-541c-8025-8bbf90504e89",
+      "SENS_PRESS"
+    ],
+    [
+      "ebb79251-be5f-563a-b3b0-6647578db948",
+      "SENS_MIXED"
+    ],
+    [
+      "8b8e8429-8145-58a6-8a0a-baa4cf856403",
+      "SENS_FAST"
+    ],
+    [
+      "56ffc49a-305d-5725-afec-4801157bf9b5",
+      "SENS_TEMP"
+    ],
+    [
+      "8fb97924-1eb3-5709-90f6-358d225af569",
+      "IO_OUT"
+    ],
+    [
+      "e320e93b-98c6-58c8-b0a5-1ddbc6430e74",
+      "IO_IN"
+    ]
+  ],
+  "text_variables": {}
+}

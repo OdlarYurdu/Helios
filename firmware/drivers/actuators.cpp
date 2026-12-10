@@ -22,6 +22,7 @@ ActuatorConfig actuatorConfigFrom(const Limits& l) {
     const SequencerConfig& s = l.cfg;
     for (int i = 0; i < 2; ++i) {
         a.vesc[i].controllerId = static_cast<uint8_t>(s.vescCanId[i]);
+        a.vesc[i].ourId = static_cast<uint8_t>(100 + i);
         a.vesc[i].polePairs = static_cast<uint8_t>(s.pumpPolePairs);
         a.vesc[i].maxKrpm = s.pumpMaxKrpm;
         a.vesc[i].releaseBelowKrpm = s.pumpsStoppedKrpm;
@@ -32,9 +33,9 @@ ActuatorConfig actuatorConfigFrom(const Limits& l) {
     return a;
 }
 
-Actuators::Actuators(CanBus& can1, CanBus& can2, PwmOut& pwm, OutputPort& port, const ActuatorConfig& cfg)
+Actuators::Actuators(CanBus& vesc1Bus, CanBus& vesc2Bus, PwmOut& pwm, OutputPort& port, const ActuatorConfig& cfg)
     : cfg_(cfg),
-      vesc_{VescDriver(can1, cfg.vesc[0]), VescDriver(can2, cfg.vesc[1])},
+      vesc_{VescDriver(vesc1Bus, cfg.vesc[0]), VescDriver(vesc2Bus, cfg.vesc[1])},
       tvc_{ServoDriver(pwm, cfg.tvcPwmChannel[0], cfg.tvc[0]), ServoDriver(pwm, cfg.tvcPwmChannel[1], cfg.tvc[1])},
       pwm_(pwm),
       port_(port) {}
@@ -104,7 +105,7 @@ void Actuators::update(uint32_t nowMs, const ActuatorCommand& cmd, const Snapsho
     if (mainMismatch(nowMs, out::V15_FUEL_MAIN, in::ZSO15_FUEL_MAIN_OPEN, in::ZSC15_FUEL_MAIN_CLOSED, snap.inputs))
         h |= act::FuelMainMismatch;
 
-    health_ = h;
+    health_ = static_cast<uint16_t>(h | port_.health());
 }
 
 }  // namespace fw

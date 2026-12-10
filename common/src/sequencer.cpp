@@ -160,7 +160,7 @@ AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s
         case Cmd::Arm:
             if (state_ != State::Safe) { r = AckResult::WrongState; break; }
             if (!limitsInfo_.ok()) { r = AckResult::NoLimits; break; }
-            if (!has(in, in::SAFE_CHAIN) || !has(in, in::ARM_KEY) || !heartbeatOk_) {
+            if (!has(in, in::SAFE_CHAIN) || !has(in, in::ARM_KEY) || !heartbeatOk_ || !outputStageOk_) {
                 r = AckResult::Interlock;
                 break;
             }
@@ -289,6 +289,11 @@ void Sequencer::enter(State s, uint32_t now) {
         default:
             break;
     }
+}
+
+void Sequencer::setOutputStageOk(bool ok, uint32_t nowMs) {
+    outputStageOk_ = ok;
+    if (!ok) abort(AbortReason::OutputStageLost, kNoChannel, nowMs);
 }
 
 void Sequencer::abort(AbortReason r, uint8_t channel, uint32_t now) {
@@ -696,7 +701,7 @@ void Sequencer::fillTelemetry(Telemetry& t) const {
     if (countdown_) f |= flag::CountdownActive;
     if (limitsInfo_.ok()) f |= flag::LimitsOk;
     if (anyBypassed_) f |= flag::LimitBypass;
-    t.flags = static_cast<uint16_t>((t.flags & (flag::SimMode | flag::SdOk)) | f);
+    t.flags = static_cast<uint16_t>((t.flags & flag::SdOk) | f);
     t.limitsSource = static_cast<uint8_t>(limitsInfo_.source);
     t.limitsError = static_cast<uint8_t>(limitsInfo_.error);
     t.limitsVersion = limitsInfo_.version;

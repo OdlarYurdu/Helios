@@ -119,8 +119,8 @@ const Key kKeys[] = {
      "pump.pole_pairs", Kind::U32, OFF(pumpPolePairs), 1, 50, "Pump motor pole pairs (VESC ERPM = rpm x pole pairs)."},
     {nullptr, "pump.speed_pulses_per_rev", Kind::F32, OFF(speedPulsesPerRev), 0.1f, 100,
      "ST-12 / ST-19 speed pickup pulses per revolution."},
-    {nullptr, "vesc.lox_can_id", Kind::U32, OFF(vescCanId), 0, 253, "VESC 1 (LOX pump, CAN1) id, as set in VESC Tool."},
-    {nullptr, "vesc.fuel_can_id", Kind::U32, OFF(vescCanId) + 4, 0, 253, "VESC 2 (fuel pump, CAN2) id, as set in VESC Tool."},
+    {nullptr, "vesc.lox_can_id", Kind::U32, OFF(vescCanId), 0, 253, "VESC 1 (LOX pump) id on CAN1, as set in VESC Tool."},
+    {nullptr, "vesc.fuel_can_id", Kind::U32, OFF(vescCanId) + 4, 0, 253, "VESC 2 (fuel pump) id on CAN1, as set in VESC Tool."},
     {nullptr, "flow.ft21_1_pulses_per_litre", Kind::F32, OFF(ft21PulsesPerLitre), 0, 100000,
      "FT-21-1 fuel flow meter (LWGY-15) K factor [pulses/L], calibrated with ethanol. 0 = not known: 'not fitted'."},
     {nullptr, "flow.ft21_2_pulses_per_litre", Kind::F32, OFF(ft21PulsesPerLitre) + kF, 0, 100000,
@@ -131,31 +131,54 @@ const Key kKeys[] = {
      "Servo 1 pulse change per degree [us/deg]; negative = servo mirrored."},
     {nullptr, "tvc.us_per_deg2", Kind::F32, OFF(tvcUsPerDeg) + kF, -100, 100,
      "Servo 2 pulse change per degree [us/deg]; negative = servo mirrored."},
-    {nullptr, "tvc.fb1_v_minus10", Kind::F32, OFF(tvcFbVoltsAtMinus10), 0, 3.3f, "ZT-40-1 feedback at -10 deg [V]."},
-    {nullptr, "tvc.fb1_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10), 0, 3.3f, "ZT-40-1 feedback at +10 deg [V]."},
-    {nullptr, "tvc.fb2_v_minus10", Kind::F32, OFF(tvcFbVoltsAtMinus10) + kF, 0, 3.3f, "ZT-40-2 feedback at -10 deg [V]."},
-    {nullptr, "tvc.fb2_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10) + kF, 0, 3.3f, "ZT-40-2 feedback at +10 deg [V]."},
+    {nullptr, "tvc.fb1_v_minus10", Kind::F32, OFF(tvcFbVoltsAtMinus10), 0, 5, "ZT-40-1 feedback wiper at -10 deg [V, 0-5 V]."},
+    {nullptr, "tvc.fb1_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10), 0, 5, "ZT-40-1 feedback wiper at +10 deg [V]."},
+    {nullptr, "tvc.fb2_v_minus10", Kind::F32, OFF(tvcFbVoltsAtMinus10) + kF, 0, 5, "ZT-40-2 feedback wiper at -10 deg [V]."},
+    {nullptr, "tvc.fb2_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10) + kF, 0, 5, "ZT-40-2 feedback wiper at +10 deg [V]."},
 
     // ADS131M08 inputs (+-1.2 V). Divider = volts at the ADC per volt at the sensor.
-    {"Signal conditioning (sensor list Rev B), PLACEHOLDER until the PCU schematic fixes the resistors",
+    {"Signal conditioning (wiring schematic Rev B.1): the parts on the AFE boards, measure on the bench",
      "adc.loop_shunt_ohms", Kind::F32, OFF(loopShuntOhms), 10, 100,
      "4-20 mA transmitters: shunt [ohm] (56: 20 mA -> 1.12 V)."},
     {nullptr, "adc.ratio_divider", Kind::F32, OFF(ratioDivider), 0.05f, 1,
      "0.5-4.5 V sensors: divider to the ADC (0.25: 4.75 V -> 1.19 V)."},
-    {nullptr, "hall.it36_zero_v", Kind::F32, OFF(hass400ZeroV), 0, 5, "IT-36 (LEM HASS 400-S) output at 0 A [V]."},
+    {nullptr, "hall.it36_zero_v", Kind::F32, OFF(hass400ZeroV), -0.1f, 0.1f, "IT-36 (LEM HASS 400-S) OUT - REF at 0 A [V] (read differentially: 0)."},
     {nullptr, "hall.it36_v_per_a", Kind::F32, OFF(hass400VPerA), 0.0001f, 1, "IT-36 sensitivity [V/A] (0.625 V at 400 A)."},
-    {nullptr, "hall.it36_divider", Kind::F32, OFF(hass400Divider), 0.05f, 1, "IT-36 divider to the ADC."},
+    {nullptr, "hall.it36_divider", Kind::F32, OFF(hass400Divider), 0.05f, 1, "IT-36 divider to the ADC (2:1 on both legs: 0.5)."},
     {nullptr, "hall.it35_zero_v", Kind::F32, OFF(acs724ZeroV), 0, 5, "IT-35 (ACS724 0-20 A) output at 0 A [V]."},
     {nullptr, "hall.it35_v_per_a", Kind::F32, OFF(acs724VPerA), 0.001f, 1, "IT-35 sensitivity [V/A]."},
     {nullptr, "hall.it35_divider", Kind::F32, OFF(acs724Divider), 0.05f, 1, "IT-35 divider to the ADC."},
-    {nullptr, "batt.divider", Kind::F32, OFF(batteryDivider), 0.005f, 0.1f, "ET-36 battery voltage divider (0.02: 50.4 V -> 1.008 V)."},
+    {nullptr, "batt.divider", Kind::F32, OFF(batteryDivider), 0.005f, 0.1f, "ET-36 battery voltage divider (49.0k / 1.00k + AMC1311B: 0.02, 50.4 V -> 1.008 V)."},
     {nullptr, "ntc.r25_ohms", Kind::F32, OFF(ntcR25Ohms), 100, 1000000, "TT-37/38/39 NTC resistance at 25 degC [ohm]."},
     {nullptr, "ntc.beta", Kind::F32, OFF(ntcBeta), 1000, 10000, "NTC B value [K] (B25/85)."},
-    {nullptr, "ntc.pullup_ohms", Kind::F32, OFF(ntcPullupOhms), 100, 1000000, "Pull-up from the excitation to the NTC [ohm]."},
-    {nullptr, "ntc.excite_v", Kind::F32, OFF(ntcExciteV), 0.5f, 5, "NTC excitation voltage [V]."},
-    {nullptr, "ntc.divider", Kind::F32, OFF(ntcDivider), 0.05f, 1, "NTC node divider to the ADC."},
-    {nullptr, "lp06.wet_below_v", Kind::F32, OFF(lp06WetBelowV), 0, 3.3f,
-     "LP-06 point level: wet below this on the Teensy ADC [V]. 0 = not fitted (circuit not drawn yet)."},
+    {nullptr, "ntc.pullup_ohms", Kind::F32, OFF(ntcPullupOhms), 100, 1000000, "Pull-up from the excitation to the NTC [ohm] (TT-37 on the Teensy: the same value)."},
+    {nullptr, "ntc.excite_v", Kind::F32, OFF(ntcExciteV), 0.5f, 5.5f, "TT-38/39 NTC excitation [V] (+5V_REF; the S3 read-back replaces it when healthy)."},
+    {nullptr, "ntc.divider", Kind::F32, OFF(ntcDivider), 0.05f, 1, "TT-38/39 NTC node divider to the ADC (4:1: 0.25)."},
+    {nullptr, "lp06.wet_above_v", Kind::F32, OFF(lp06WetAboveV), 0, 1.5f,
+     "LP-06 point level diode (1N4148, 100 uA): wet (cold) at or above this forward voltage [V]. 0 = not fitted. PLACEHOLDER: set in LN2."},
+    {nullptr, "ntc.load_ohms", Kind::F32, OFF(ntcLoadOhms), 0, 10000000,
+     "TT-38/39: the AFE divider in parallel with the NTC [ohm] (30k + 10k = 40000). 0 = none."},
+
+    {"Dynamic channels (AD7606) and load cells (ADS1220)", "dyn.pt28d_mv_per_bar", Kind::F32, OFF(pt28dMvPerBar), 0.1f, 10000,
+     "PT-28D sensitivity [mV/bar] (PCB 113B24: 5 mV/psi = 72.52)."},
+    {nullptr, "dyn.vt33_mv_per_g", Kind::F32, OFF(vt33MvPerG), 0.1f, 1000, "VT-33 sensitivity [mV/g] (PCB 352A60: 10)."},
+    {nullptr, "dyn.adxl_mv_per_g", Kind::F32, OFF(adxlMvPerG), 0.1f, 1000, "VT-12 / VT-19 ADXL1001 sensitivity [mV/g] (20)."},
+    {nullptr, "loadcell.lt06_empty_mvv", Kind::F32, OFF(lt06EmptyMvV), -10, 10,
+     "LT-06 reading with the LOX tank empty [mV/V]. Equal to full = not calibrated: 'not fitted'."},
+    {nullptr, "loadcell.lt06_full_mvv", Kind::F32, OFF(lt06FullMvV), -10, 10, "LT-06 reading with the LOX tank full (100 %) [mV/V]."},
+    {nullptr, "loadcell.lt09_empty_mvv", Kind::F32, OFF(lt09EmptyMvV), -10, 10,
+     "LT-09 reading with the fuel tank empty [mV/V]. Equal to full = not calibrated: 'not fitted'."},
+    {nullptr, "loadcell.lt09_full_mvv", Kind::F32, OFF(lt09FullMvV), -10, 10, "LT-09 reading with the fuel tank full (100 %) [mV/V]."},
+    {nullptr, "loadcell.wt34_zero_mvv", Kind::F32, OFF(wt34ZeroMvV), -10, 10, "WT-34 thrust reading with no thrust [mV/V]."},
+    {nullptr, "loadcell.wt34_kn_per_mvv", Kind::F32, OFF(wt34KnPerMvV), 0, 100,
+     "WT-34 thrust per mV/V [kN] (500 kg cell at 2 mV/V: 2.4517). 0 = not fitted."},
+
+    {"Output stage (A20) current read-back, PLACEHOLDER until measured", "io.is_amps_per_volt", Kind::F32,
+     OFF(ioIsAmpsPerVolt), 0.01f, 100, "Load current per volt on a switch's IS resistor [A/V]."},
+    {nullptr, "io.open_load_ma", Kind::F32, OFF(ioOpenLoadMa), 0, 1000,
+     "An output on (settled 200 ms) drawing less than this reports 'open load' [mA]. Report only."},
+    {nullptr, "io.is_fault_v", Kind::F32, OFF(ioIsFaultV), 0.5f, 2.5f,
+     "IS at or above this reports a switch fault [V] (ADS7828 full scale 2.5 V). Report only."},
 
     {"Redundant sensors (two or three of a kind, voted), PLACEHOLDER", "vote.tolerance_pct", Kind::F32, OFF(votePct), 0.5f, 50,
      "Two healthy sensors disagree when further apart than this % of their mean ..."},
@@ -388,16 +411,36 @@ const char* crossCheck(const Limits& l) {
         if (!(us >= 1000.0f && us <= 2000.0f)) return i ? "tvc.hold2_deg pulse inside 1000 .. 2000 us" : "tvc.hold1_deg pulse inside 1000 .. 2000 us";
         if (!(std::fabs(c.tvcFbVoltsAtPlus10[i] - c.tvcFbVoltsAtMinus10[i]) >= 0.1f))
             return i ? "tvc.fb2_v_plus10 and fb2_v_minus10 at least 0.1 V apart" : "tvc.fb1_v_plus10 and fb1_v_minus10 at least 0.1 V apart";
+        // The wiper goes through the 4:1 divider to a +-1.2 V ADC: above
+        // 4.75 V it saturates, and 0.2 V each side is the broken-wire margin.
+        for (float v : {c.tvcFbVoltsAtMinus10[i], c.tvcFbVoltsAtPlus10[i]})
+            if (!(v >= 0.25f && v <= 4.5f)) return i ? "tvc.fb2_v_* between 0.25 and 4.5 V" : "tvc.fb1_v_* between 0.25 and 4.5 V";
     }
+    // Both VESCs share CAN1: each needs its own id, and neither may use the
+    // PCU's reply ids (100 for VESC 1, 101 for VESC 2).
     for (uint32_t id : c.vescCanId)
-        if (id == 100) return "vesc.*_can_id is not 100 (the PCU's own CAN id)";
+        if (id == 100 || id == 101) return "vesc.*_can_id is not 100 or 101 (the PCU's own CAN ids)";
+    if (c.vescCanId[0] == c.vescCanId[1]) return "vesc.lox_can_id and vesc.fuel_can_id differ (one CAN bus)";
     // The ADS131M08 reads +-1.2 V: each sensor's top must fit after its divider.
     if (!(c.loopShuntOhms * 0.021f <= 1.2f)) return "adc.loop_shunt_ohms: 21 mA must stay under 1.2 V";
     if (!(4.75f * c.ratioDivider <= 1.2f)) return "adc.ratio_divider: 4.75 V must stay under 1.2 V";
     if (!((c.hass400ZeroV + 400.0f * c.hass400VPerA) * c.hass400Divider <= 1.2f)) return "hall.it36_*: 400 A must stay under 1.2 V";
     if (!((c.acs724ZeroV + 20.0f * c.acs724VPerA) * c.acs724Divider <= 1.2f)) return "hall.it35_*: 20 A must stay under 1.2 V";
     if (!(l.chan[ch::ET36_1A].max * c.batteryDivider <= 1.2f)) return "batt.divider: range.ET-36 top must stay under 1.2 V";
-    if (!(c.ntcExciteV * c.ntcDivider <= 1.2f)) return "ntc.excite_v x ntc.divider under 1.2 V";
+    // The coldest temperature of each NTC channel on an ADS131M08 must stay
+    // readable (under the 1.2 V full scale) and apart from an open wire.
+    for (uint8_t k = 0; k < kChannelCount; ++k) {
+        if (kChannels[k].signal != Signal::Ntc || kChannels[k].daq[0] != 'S') continue;
+        const float t = l.chan[k].min + 273.15f;
+        const float r = c.ntcR25Ohms * std::exp(c.ntcBeta * (1.0f / t - 1.0f / 298.15f));
+        const float reff = c.ntcLoadOhms > 0 ? r * c.ntcLoadOhms / (r + c.ntcLoadOhms) : r;
+        const float node = c.ntcExciteV * reff / (reff + c.ntcPullupOhms);
+        if (!(node * c.ntcDivider < 1.17f)) return "ntc.*: the NTC at the bottom of range.TT-38/39 must read under 1.17 V at the ADC";
+        // Open NTC: the node rises to the load (or to the excitation): it
+        // must stay apart from the coldest real reading.
+        if (c.ntcLoadOhms > 0 ? !(reff < 0.9f * c.ntcLoadOhms) : !(node < 0.95f * c.ntcExciteV))
+            return "ntc.*: the NTC at the bottom of range.TT-38/39 cannot be told from an open wire";
+    }
     return nullptr;
 }
 
@@ -486,6 +529,9 @@ ChannelSetup builtInChannel(uint8_t channel) {
         c.nomHigh = kNominalBands[i].high;
         c.nomStates = kNominalBands[i].states;
     }
+    // PT-28 is the absolute Keller PAA-21Y (wiring Rev B.1, SENS_PRESS
+    // note 6). Every other transmitter: gauge until its datasheet says not.
+    if (channel == ch::PT28) c.reference = PressureRef::Absolute;
     return c;
 }
 
@@ -968,8 +1014,8 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
     o.printf("# HELIOS 1 - settings file: every setting of the stand in one place.\n");
     o.printf("# Copy it to the PCU's SD card as %s. The PCU reads it once at\n", kLimitsFileName);
     o.printf("# power-on and keeps it until the next restart. Any error in this file (or no\n");
-    o.printf("# file) -> the PCU refuses ARM. The simulator and the console read the same\n");
-    o.printf("# file with --limits. Change a value, raise 'version', restart the PCU.\n");
+    o.printf("# file) -> the PCU refuses ARM. The console reads the same file with\n");
+    o.printf("# --limits. Change a value, raise 'version', restart the PCU.\n");
     o.printf("# A key you leave out keeps the built-in value. Format: docs/LIMITS.md.\n\n");
     o.printf("format = 1\n");
     o.printf("version = %u\n", static_cast<unsigned>(version));

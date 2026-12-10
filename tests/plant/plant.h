@@ -1,5 +1,6 @@
-// HELIOS 1 — a simple model of the test stand, for the desk simulator and
-// for the tests. It is NOT a design tool: first-order lags tuned so the
+// HELIOS 1 — a simple model of the test stand, for the automated tests only
+// (closed-loop sequencer, link and driver tests). It is not part of any
+// program that runs the stand, and it is NOT a design tool: first-order lags tuned so the
 // sequence runs like the real one (pressures, chill-down, start, burn).
 //
 // Numbers come from HEL1-ELEC-002 §1–§4 and sensor list Rev B: Pc 20 bar, 0.52 L/s per side,
@@ -11,7 +12,7 @@
 #include <random>
 
 #include "helios/sequencer.h"
-#include "helios/sim_faults.h"
+#include "plant_faults.h"
 
 namespace helios::sim {
 
@@ -99,7 +100,7 @@ private:
     float tvcCmd_[2] = {0, 0};
     float tvcDeg_[2] = {0, 0};
     float drift_ = 0;                          // bar, PT-20-2 (SimFault::PairDrift)
-    PressureRef ref_[kChannelCount];           // all Gauge until setReferences()
+    PressureRef ref_[kChannelCount];           // built-in until setReferences()
 };
 
 }  // namespace helios::sim

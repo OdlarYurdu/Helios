@@ -40,6 +40,22 @@ which keeps the chamber fuel-rich. An abort in any other state goes straight to 
 The hardware removes power from those outputs anyway (HEL1-ELEC-002 §6.6); the
 software abort makes sure the sequencer agrees with the hardware.
 
+### Output stage lost
+
+The 16 outputs are switched by the A20 board on I2C (wiring Rev B.1). When
+A20 stops answering (3 I2C errors in a row, or a read-back that does not
+match), the firmware drops DO_EN at once: every output is off **in
+hardware**, whatever the expander holds. The PCU then:
+
+| In states | Result |
+|---|---|
+| ARMED … MAINSTAGE | abort, reason **Output stage lost** (a hot abort in START / MAINSTAGE: the shutdown runs, but its valves cannot move — everything is already de-energised, vents open, mains closed) |
+| SAFE | ARM is refused (*blocked by a switch or check*) until A20 answers again |
+
+A retry every 100 ms brings A20 back (all off, then DO_EN high). A lost A21
+(inputs) reads every switch as off, so the switch table above applies. Open
+coils and switch faults on single outputs are reports only.
+
 ## Abort limits
 
 Shown live in the console's **Abort limits** tab. **PLACEHOLDER** = no confirmed number yet.
@@ -103,7 +119,7 @@ groups (`kGroups` in `channels.cpp`):
 
 Channels are in bar (gauge: tanks, pump outlets, injectors) or bar(a)
 (PT-11, PT-18, PT-28/29: NPSH and chamber). Each pressure transmitter is
-`gauge` or `absolute` (`range.TAG.reference`, built-in `gauge`); the PCU
+`gauge` or `absolute` (`range.TAG.reference`; built-in `absolute` for PT-28, the Keller PAA-21Y, `gauge` for the others); the PCU
 adds or takes off `ambient.bar_a` (1.013) so the sequencer always sees the
 channel's unit. A wrong setting shifts the value by 1 atm (see LIMITS.md).
 
@@ -112,8 +128,8 @@ channel's unit. A wrong setting shifts the value by 1 atm (see LIMITS.md).
 FT-14 has no meter in Rev B. The PCU calculates it every tick from the
 injector drop (PT-15 + ambient − Pc median, CdA `ft14.cda_mm2`) and in
 MAINSTAGE compares it with the fall of LT-06 over 1 s: more than 20 % apart is
-a *FlowMismatch* warning, never an abort. The simulator gives 0.52 L/s
-(calculated) against 0.51 L/s (from the level).
+a *FlowMismatch* warning, never an abort. The stand model in the tests gives
+0.52 L/s (calculated) against 0.51 L/s (from the level).
 
 ## Assumptions to confirm with the team
 
@@ -123,8 +139,8 @@ These are choices made in the code where the documents do not say:
 2. **Igniter confirmation** = spark-unit current IT-35 ≥ 1 A. The Deputy CE owes the real method (current or ion probe).
 3. **PURGE** has no valve: the ELEC-002 output list has no purge valve. The 5 s state is kept so the sequence is complete; OUT15 is the spare for it.
 4. **Chill-down** must hold for 3 s (like the 5 s tank-pressure hold) so the state does not chatter at the limit.
-5. **Pump set point** 26 krpm for both pumps (pump team, Dec 2026; was 46 krpm, and ELEC-002 §2.2 said ≤ 55 krpm). The impellers are redesigned for 26 krpm so the pressure targets stay (LOX out ~27 bar, fuel out ~32 bar, Pc 20 bar). The over- and underspeed limits (30 / 22 krpm) are placeholders until the pump team confirms them. The pump ramp (T+0.1 s to T+0.8 s) and the Pc checks (T+0.3 s, T+1.0 s) are unchanged: the ramp reaches 26 krpm in the same 0.7 s and the simulator passes both checks.
+5. **Pump set point** 26 krpm for both pumps (pump team, Dec 2026; was 46 krpm, and ELEC-002 §2.2 said ≤ 55 krpm). The impellers are redesigned for 26 krpm so the pressure targets stay (LOX out ~27 bar, fuel out ~32 bar, Pc 20 bar). The over- and underspeed limits (30 / 22 krpm) are placeholders until the pump team confirms them. The pump ramp (T+0.1 s to T+0.8 s) and the Pc checks (T+0.3 s, T+1.0 s) are unchanged: the ramp reaches 26 krpm in the same 0.7 s and the stand model in the tests passes both checks.
 6. **Start checks** (Pc > 2 bar at T+0.3 s, ≥ 16 bar at T+1.0 s) are from ELEC-001 and are compared with the chamber pressure channels as read (bar(a)).
 7. **TVC servos** hold a fixed angle (5° each, to confirm) from ARMED until SAFE. FIRE needs both feedback channels ZT-40-1/2 within ±0.5° of the hold angle (go/no-go "TVC servos at hold angle"); a servo that leaves the window during the count aborts like any other failed check. Servo power is assumed to come from 24V_ARM. There is no abort limit on servo position during the burn yet: that would be a new limit and needs team sign-off.
-8. **Propellant for a 10 s burn**: the tanks hold 6.6 L (ELEC-002, LT-06/LT-09 range). In the simulator chill-down and the count use about a third of the LOX, so a 10 s burn does not fit: the new low-level limit (LT-06/LT-09 below 5 %, PLACEHOLDER) stops it after about 7.5 s of mainstage, with a controlled shutdown. Before that limit the simulator burned on with an empty tank. For the limit, LT-06 and LT-09 are now abort channels (ELEC-002 lists them as monitor only), so a broken level sensor also blocks FIRE. S3 owes the real tank volume and the limit.
-9. **Pump head rise at 26 krpm**: the simulator scales the pump rise with (n / 26 krpm)² and the flow with n / 26 krpm (`pump.design_krpm`). If the real pumps miss their curve by 30 %, the simulator fault "Pumps: 30 % less rise" shows the result: Pc settles near 16 bar(a), under the 18.2 bar floor, and every burn aborts. The pump team owes the real curve at 26 krpm.
+8. **Propellant for a 10 s burn**: the tanks hold 6.6 L (ELEC-002, LT-06/LT-09 range). In the stand model chill-down and the count use about a third of the LOX, so a 10 s burn does not fit: the new low-level limit (LT-06/LT-09 below 5 %, PLACEHOLDER) stops it after about 7.5 s of mainstage, with a controlled shutdown. Before that limit the model burned on with an empty tank. For the limit, LT-06 and LT-09 are now abort channels (ELEC-002 lists them as monitor only), so a broken level sensor also blocks FIRE. S3 owes the real tank volume and the limit.
+9. **Pump head rise at 26 krpm**: the stand model in the tests scales the pump rise with (n / 26 krpm)² and the flow with n / 26 krpm (`pump.design_krpm`). If the real pumps miss their curve by 30 %, the test `pumps_with_30_percent_less_rise_cannot_reach_pc` shows the result: Pc settles near 16 bar(a), under the 18.2 bar floor, and every burn aborts. The pump team owes the real curve at 26 krpm.

@@ -70,7 +70,7 @@ constexpr uint16_t bit(uint8_t i) { return static_cast<uint16_t>(1u << i); }
 uint8_t supplyInput(SupplyGroup g);
 
 // Outputs as the hardware sees them: commanded AND supply relay on AND
-// E-stop chain healthy. The ground software and the simulator both use this.
+// E-stop chain healthy. The ground software and the PCU both use this.
 uint16_t poweredOutputs(uint16_t commanded, uint16_t inputs);
 
 }  // namespace helios

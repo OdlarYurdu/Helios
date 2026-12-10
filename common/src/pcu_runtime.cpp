@@ -6,7 +6,7 @@ PcuRuntime::PcuRuntime(Sequencer& seq, PacketSink& sink, LogWriter* log, const P
     : seq_(seq), sink_(sink), log_(log), cfg_(cfg) {}
 
 bool PcuRuntime::heartbeatOk(uint32_t nowMs) const {
-    // Same rule as the simulator: one heartbeat within the timeout.
+    // One heartbeat within the timeout.
     return heardHeartbeat_ && nowMs - lastHeartbeatMs_ <= seq_.config().heartbeatTimeoutMs;
 }
 
@@ -65,9 +65,7 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
     Ack a;
     a.commandSeq = h.seq;
     a.cmd = c.cmd;
-    if (observer_ == nullptr || !observer_->interceptCommand(c, a.result)) {
-        a.result = seq_.command(c, nowMs, snap_);
-    }
+    a.result = seq_.command(c, nowMs, snap_);
     if (observer_ != nullptr) observer_->onCommand(c, a.result, nowMs);
     send(nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
 
@@ -89,7 +87,6 @@ bool PcuRuntime::logThisTick(uint32_t nowMs) const {
 
 void PcuRuntime::fill(Telemetry& t) const {
     uint16_t f = 0;
-    if (cfg_.simMode) f |= flag::SimMode;
     if (sdOk_) f |= flag::SdOk;
     t.flags = f;
     seq_.fillTelemetry(t);

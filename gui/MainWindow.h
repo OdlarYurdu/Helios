@@ -102,7 +102,6 @@ private:
     QLabel* clockLabel_ = nullptr;
     QLabel* abort_ = nullptr;
     QLabel* linkLabel_ = nullptr;
-    QLabel* sim_ = nullptr;
     QLabel* rec_ = nullptr;
     QLabel* warn_ = nullptr;
     QLabel* limits_ = nullptr;  // limits file and SD card state

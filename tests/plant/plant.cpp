@@ -45,7 +45,7 @@ float flowAtRise(float riseBar, float scale) {
 
 Plant::Plant(uint32_t seed) : rng_(seed) {
     switches_ = bit(in::SAFE_CHAIN) | bit(in::ARM_KEY) | bit(in::VALVES_SW) | bit(in::IGNITER_SW);
-    for (auto& r : ref_) r = PressureRef::Gauge;
+    for (uint8_t c = 0; c < kChannelCount; ++c) ref_[c] = builtInChannel(c).reference;
 }
 
 float Plant::noise(float sd) { return sd * gauss_(rng_); }

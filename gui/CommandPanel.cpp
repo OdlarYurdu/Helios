@@ -10,7 +10,6 @@
 #include <QVBoxLayout>
 
 #include "helios/io.h"
-#include "helios/sim_faults.h"
 
 using namespace helios;
 
@@ -166,7 +165,6 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
     layout->addWidget(buildChecks());
     layout->addWidget(buildSwitches());
     layout->addWidget(buildManual());
-    layout->addWidget(buildSim());
     layout->addStretch(1);
 
     // Wide enough for the content plus the scroll bar: nothing is cut off.
@@ -240,38 +238,6 @@ QWidget* CommandPanel::buildManual() {
     return box;
 }
 
-QWidget* CommandPanel::buildSim() {
-    auto* box = new QGroupBox(QStringLiteral("Simulator"));
-    box->setStyleSheet(QStringLiteral(
-        "QGroupBox { border:1px dashed #8e24aa; border-radius:4px; margin-top:16px; padding-top:4px; }"
-        "QGroupBox::title { subcontrol-origin:margin; left:8px; padding:0 4px; color:#ce93d8; }"));
-    auto* l = new QVBoxLayout(box);
-    l->setSpacing(2);
-    auto* sw = new QLabel(QStringLiteral("<i>Switches (physical on the real stand):</i>"));
-    sw->setWordWrap(true);
-    l->addWidget(sw);
-    const int ins[] = {in::SAFE_CHAIN, in::ARM_KEY, in::VALVES_SW, in::IGNITER_SW};
-    for (int input : ins) {
-        auto* c = new QCheckBox(QString::fromUtf8(kInputs[input].name));
-        connect(c, &QCheckBox::toggled, this,
-                [this, input](bool on) { emit command(Cmd::SimSwitch, (static_cast<quint32>(input) << 1) | (on ? 1u : 0u)); });
-        l->addWidget(c);
-        simSwitches_.push_back(c);
-    }
-    auto* fl = new QLabel(QStringLiteral("<i>Inject a fault:</i>"));
-    l->addWidget(fl);
-    for (int f = 0; f < static_cast<int>(SimFault::COUNT); ++f) {
-        auto* c = new QCheckBox(QString::fromUtf8(simFaultName(static_cast<SimFault>(f))));
-        connect(c, &QCheckBox::toggled, this,
-                [this, f](bool on) { emit command(Cmd::SimFault, (static_cast<quint32>(f) << 1) | (on ? 1u : 0u)); });
-        l->addWidget(c);
-        simFaults_.push_back(c);
-    }
-    simBox_ = box;
-    box->setVisible(false);
-    return box;
-}
-
 void CommandPanel::setLinkUp(bool up) {
     linkUp_ = up;
     updateEnabled();
@@ -292,15 +258,6 @@ void CommandPanel::setTelemetry(const Telemetry& t) {
     for (QPushButton* b : manual_) {
         const int o = b->property("output").toInt();
         b->setChecked(t.state == State::Safe && (t.outputs & bit(static_cast<uint8_t>(o))));
-    }
-    const bool sim = t.flags & flag::SimMode;
-    simBox_->setVisible(sim);
-    if (sim) {
-        const int ins[] = {in::SAFE_CHAIN, in::ARM_KEY, in::VALVES_SW, in::IGNITER_SW};
-        for (int i = 0; i < 4; ++i) {
-            QSignalBlocker block(simSwitches_[i]);
-            simSwitches_[i]->setChecked(t.inputs & bit(static_cast<uint8_t>(ins[i])));
-        }
     }
     {
         QSignalBlocker block(stage_);

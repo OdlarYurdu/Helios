@@ -6,27 +6,30 @@
 Software for the HELIOS 1 engine test stand (LOX / 90 % ethanol, electric pumps at
 **26 krpm**).
 
-**Status (Dec 2026):** there is no hardware yet. The operator console, the link,
-the test sequence and the Teensy 4.1 firmware drivers are written and tested on a
-PC: the console runs against a simulator, and the firmware drivers are tested
-against fake chips. **The firmware has not run on a real Teensy yet.**
+**Status (Dec 2026):** this is the software that runs the real stand: the PCU
+firmware (Teensy 4.1) and the operator console. There is no simulator program:
+the stand model is only used inside the automated tests. Since v0.9 the
+firmware follows the **wiring schematic Rev B.1** ([`hardware/`](hardware/)) pin for pin.
+The hardware is not built yet: every driver is tested on a PC against fake
+chips, and the firmware builds for the Teensy in CI, but **it has not run on a
+real PCU yet** (first step: the bench firmware, [firmware/BENCH.md](firmware/BENCH.md)).
 
 The newest version is always on [Releases → latest](https://github.com/OdlarYurdu/Helios/releases/latest)
 (the *release* badge above updates by itself). What changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
-![Ground station during a 10 s simulated burn](docs/screenshot-mainstage.png)
+![Ground station during a 10 s burn (desk run with the v0.8 stand model)](docs/screenshot-mainstage.png)
 
 ## What is in this repository
 
 | Part | Folder | What it does |
 |---|---|---|
 | **Shared core** | `common/` | Channel list (78 channels, sensor list Rev B, with redundant groups), outputs and inputs, link protocol, abort limits, the limits file reader, the test sequencer, SD log format and `PcuRuntime` (link + logging around the sequencer). Plain C++17, no Qt, no heap: the Teensy and the PC compile the same files. |
-| **PCU firmware** | `firmware/` | Teensy 4.1 (PlatformIO). Drivers for 5 × ADS131M08 (S1..S5), 7 × MAX31865, 8 × MAX31856, 6 pulse inputs, VESC over CAN, TVC servos, the valve/input shift chain, the external watchdog kick, SD logging, the limits file and Ethernet UDP. A separate **bench firmware** checks each chip and output from a terminal for the first power-on. See [sensors](firmware/SENSORS.md), [actuators](firmware/ACTUATORS.md) and [bench](firmware/BENCH.md). |
-| **Simulator** | `sim/` | `helios1-sim` pretends to be the PCU: the real sequencer and `PcuRuntime` at 1 kHz against a simple model of the stand, over real UDP. |
+| **PCU firmware** | `firmware/` | Teensy 4.1 (PlatformIO), wiring Rev B.1. Drivers for 5 × ADS131M08 (S1..S5, one DMA burst per conversion), AD7606 (dynamic Pc, vibration), 3 × ADS1220 (tank weights, thrust), 7 × MAX31865, 8 × MAX31856, 6 pulse inputs, 4 pack NTCs, both VESCs on CAN1, TVC servos, the A20 output stage (16 × 24 V with current read-back) and A21 inputs on I2C, the external watchdog kick, SD logging, the limits file and Ethernet UDP. A separate **bench firmware** checks each chip and output from a terminal for the first power-on. See [sensors](firmware/SENSORS.md), [actuators](firmware/ACTUATORS.md) and [bench](firmware/BENCH.md). |
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
-| **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). |
-| **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file**, read at startup by the PCU (from its SD card), the simulator and the console: abort limits and the states they work in, timings, pump speeds, sensor ranges, nominal bands, hardware constants (VESC ids, pole pairs, servo centres, feedback calibration, K factors) and the PCU's IP address. No good file → no ARM. See [settings file](docs/LIMITS.md). |
-| **Tests** | `tests/`, `firmware/test/` | 167 tests in 8 programs: protocol, sensor voting (2 and 3 units, drift warning, gauge/absolute), 3 s and 10 s burns, every abort path, tank size and pump rise at 26 krpm, the burn-time estimate, the settings file (every key, ranges, nominal bands, limit states) and its TT-37 bypass, the limits and actuator health sent to the console and the SD log, link, the watchdog kick, the bench shell, and each firmware driver against fake chips. They run on every push (GitHub Actions). |
+| **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). `helios1-logdecode --write-limits FILE` writes a fresh settings file with the built-in values. |
+| **Wiring** | `hardware/` | KiCad schematic Rev B.1 ([PDF](hardware/HELIOS1_wiring_schematic_RevB1.pdf)): PCU, sensor front ends, power, outputs, inputs. The firmware pin map is taken from it. |
+| **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file**, read at startup by the PCU (from its SD card) and the console: abort limits and the states they work in, timings, pump speeds, sensor ranges, nominal bands, hardware constants (VESC ids, pole pairs, servo centres, feedback calibration, K factors, NTC, Hall, load cell and output-stage calibration) and the PCU's IP address. No good file → no ARM. See [settings file](docs/LIMITS.md). |
+| **Tests** | `tests/`, `firmware/test/` | 183 tests in 9 programs, run against a simple model of the stand (`tests/plant/`) and fake chips: protocol, sensor voting (2 and 3 units, drift warning, gauge/absolute), 3 s and 10 s burns, every abort path, tank size and pump rise at 26 krpm, the burn-time estimate, the settings file (every key, ranges, nominal bands, limit states) and its TT-37 bypass, the limits and actuator health sent to the console and the SD log, link, the watchdog kick, the bench shell, the A20/A21 I2C stages (lost expander → outputs off → abort), and each firmware driver against fake chips. They run on every push (GitHub Actions). |
 | **Windows build** | `packaging/windows/` | Ready-to-run zip (no Qt install needed), built by GitHub Actions. See [Windows](#windows-no-build-needed). |
 | **Docs** | `docs/` | [Protocol](docs/PROTOCOL.md), [SD log](docs/SDLOG.md), [sequence and abort logic](docs/SEQUENCE.md), [settings file](docs/LIMITS.md). |
 
@@ -35,7 +38,7 @@ The newest version is always on [Releases → latest](https://github.com/OdlarYu
 1. Open [Actions → windows](https://github.com/OdlarYurdu/Helios/actions/workflows/windows.yml), click the newest green run,
    and download **HELIOS1-windows** at the bottom (needs a GitHub login). Tagged versions (`v0.2.0` …) also
    attach `HELIOS1-windows.zip` to [Releases](https://github.com/OdlarYurdu/Helios/releases).
-2. Unzip it and double-click **`Start-HELIOS1-simulator.bat`**: the simulator and the console open together.
+2. Unzip it, set the laptop to 10.10.0.2/24 on the stand link and double-click **`helios1-ground.exe`**.
 3. SmartScreen may say "Windows protected your PC" (the programs are not signed): **More info → Run anyway**.
 
 `README-Windows.txt` in the zip has the rest.
@@ -64,7 +67,7 @@ ctest --test-dir build --output-on-failure
 Only the core, the firmware drivers and the tests (no Qt needed):
 
 ```bash
-cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DHELIOS_BUILD_SIM=OFF
+cmake -S . -B build -DHELIOS_BUILD_GUI=OFF
 ```
 
 ### Teensy 4.1 firmware
@@ -80,40 +83,25 @@ pio run -e bench -t upload          # bench test firmware instead (see firmware/
 Copy [`config/helios1-limits.txt`](config/helios1-limits.txt) to the SD card as
 `helios1-limits.txt`. Without it (or with any error in it) the PCU refuses ARM.
 
-The pin map in [`firmware/src/pins.h`](firmware/src/pins.h) is a **draft**: check it
-against the PCU schematic before the first power-on.
+The pin map in [`firmware/src/pins.h`](firmware/src/pins.h) is the one of the wiring
+schematic Rev B.1 ([`hardware/`](hardware/)). Run the bench firmware first.
 
-## Run it on one laptop
-
-Terminal 1 — the pretend PCU:
+## Run the console
 
 ```bash
-./build/helios1-sim                   # add --log run.H1L to also write the PCU SD log format
+./build/helios1-ground                       # PCU at net.pcu_ip, built-in 10.10.0.10
+./build/helios1-ground --pcu 10.10.0.20      # another address
 ```
 
-`--limits config/helios1-limits.txt` reads the limits file like the PCU does (any error → ARM refused);
-without it the simulator uses the built-in limits.
-
-The simulator uses the real 6.6 L tanks, so a 10 s burn stops early on the LOX level limit
-(see open items). `--tank-litres 9` tries bigger tanks.
-
-`./build/helios1-logdecode run.H1L` turns that log into the same CSV you will get from the SD card.
-
-Terminal 2 — the console:
-
-```bash
-./build/helios1-ground
-```
-
-A purple **SIMULATOR** badge shows that the data is not from the stand. Next to it the header shows
-which limits the PCU uses (`Limits: file v1 · CRC …`, or in red why ARM is refused) and whether the
-SD card is writing.
+The header shows which limits the PCU uses (`Limits: file v1 · CRC …`, or in red why ARM is
+refused), whether the SD card is writing, and any actuator problem.
 
 The PCU sends all the settings it uses to the console within a second of the link coming up
 (protocol v5), so the limit lines, the near-limit colours, the sensor ranges, the nominal bands and the
 **Abort limits** tab always show the PCU's own numbers. (`--limits my-limits.txt` still works: it is
-used until the PCU's values arrive. It also sets the PCU address from `net.pcu_ip`, so with the
-simulator add `--pcu 127.0.0.1`.)
+used until the PCU's values arrive, and it sets the PCU address from `net.pcu_ip`.)
+
+`./build/helios1-logdecode LOG0001.H1L` turns the PCU's SD log into CSV.
 
 ### A full test, step by step
 
@@ -126,19 +114,15 @@ simulator add `--pcu 127.0.0.1`.)
 4. Check the **Go / no-go** list. All lamps green → **FIRE** is enabled.
 5. **FIRE** starts the T-10 s count. Ignition at T-1.5 s, fuel main at T0, LOX main at
    T+0.1 s, pumps ramp to 26 krpm, burn, controlled shutdown (LOX first), purge.
-6. When the pumps stop, **SAFE** returns the stand to SAFE. The simulator then refills
-   its tanks, so the next run starts full.
+6. When the pumps stop, **SAFE** returns the stand to SAFE.
 
 **ABORT** works in every state with one click. **HOLD** stops the count before
 ignition.
 
-The **Simulator** box (only visible with the simulator) can flip the operator-box
-switches and inject faults: igniter failure, low chamber pressure, LOX tank
-overpressure, pump overspeed, PT-04 failing (wire broken), slow pre-charge, a stuck TVC servo,
-30 % less pump rise, a missing SD card, pack temperature sensors not fitted (like the real PCU today),
-a VESC fault, one unit of the PT-20 pair drifting high (disagree warning), and PT-04 set as
-absolute while it is a gauge sensor (reads 1 atm low).
-Use it to see every abort path before the real stand exists.
+The tests drive every abort path against the stand model (igniter failure, low chamber pressure,
+LOX tank overpressure, pump overspeed, a broken wire, slow pre-charge, a stuck TVC servo, weak pumps,
+no SD card, a VESC fault, a drifting pair, a gauge sensor set as absolute, a lost output stage), so
+`ctest` shows each one before the stand sees it.
 
 ![Abort: chamber pressure below the floor 20 ms into mainstage, controlled shutdown, purge](docs/screenshot-abort.png)
 
@@ -163,7 +147,7 @@ Every test is recorded to `~/helios1-recordings/helios1_<date>_<time>.csv`
 (one row per telemetry packet, 50 per second, with the abort reason and channel). Recording starts when the stand
 leaves SAFE and stops when it is SAFE again. The PCU's own SD log keeps every 1 ms sample.
 
-## Run it with the real PCU (later)
+## Stand network
 
 The link is UDP over fiber Ethernet (two 100BASE-FX media converters, HEL1-ELEC-002 §6.3).
 Fixed addresses, no DHCP:
@@ -201,38 +185,37 @@ way to stop the stand.
 |---|---|---|
 | 1 | Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, tank level, vibration, wall temperatures …). See the **Abort limits** tab, [`common/src/redlines.cpp`](common/src/redlines.cpp) and [docs/SEQUENCE.md](docs/SEQUENCE.md). | P1–P4, S3 |
 | 2 | Pump speeds: **26 krpm for both pumps** (was 46; set points `pump.lox_krpm`, `pump.fuel_krpm` in the limits file). Speed limits are **PLACEHOLDER**: overspeed 30 krpm (26 × 1.15), underspeed in MAINSTAGE 22 krpm (26 × 0.85), VESC set point clamp 28 krpm (`pump.max_krpm`). | Pump team |
-| 3 | **A 10 s burn does not fit in the 6.6 L tanks.** In the simulator the LOX level limit (5 %) stops it about 8.5 s after T0 (7.5 s of mainstage). The console now warns before **Set** and in READY, but the tank still needs to be bigger, the chill-down shorter, or the burn shorter. The console's estimate uses placeholder tank volumes and flows (`tank.*`, `burn.*` in the limits file). | S3, P3/P4 |
-| 4 | **Pump team to confirm the outlet pressures at 26 krpm** (LOX ~27 bar, fuel ~32 bar, so Pc reaches 20 bar). The simulator assumes impellers redesigned for 26 krpm (`pump.design_krpm`); if the pumps miss their curve by 30 %, Pc settles near 16 bar(a), **under the 18.2 bar floor: every burn aborts** (simulator fault "Pumps: 30 % less rise"). | Pump team |
-| 5 | **Pin map**: [`firmware/src/pins.h`](firmware/src/pins.h) does not match the pin map in ELEC-002 §6.3 (different SPI split, CAN, I/O boards, and pins 5/6 are DRDY lines instead of WDT_KICK/DO_EN). The watchdog kick is written and tested but sits on placeholder pin 54 until the schematic decides. Rev B adds S5, R.6, T.6/T.7, AD7606, ADS1220 and HS3..HS5 with no pins yet: the CS decoder and final map come in stage 2. | EL |
+| 3 | **A 10 s burn does not fit in the 6.6 L tanks.** In the stand model the LOX level limit (5 %) stops it about 8.5 s after T0 (7.5 s of mainstage). The console now warns before **Set** and in READY, but the tank still needs to be bigger, the chill-down shorter, or the burn shorter. The console's estimate uses placeholder tank volumes and flows (`tank.*`, `burn.*` in the limits file). | S3, P3/P4 |
+| 4 | **Pump team to confirm the outlet pressures at 26 krpm** (LOX ~27 bar, fuel ~32 bar, so Pc reaches 20 bar). The stand model assumes impellers redesigned for 26 krpm (`pump.design_krpm`); if the pumps miss their curve by 30 %, Pc settles near 16 bar(a), **under the 18.2 bar floor: every burn aborts** (test `pumps_with_30_percent_less_rise_cannot_reach_pc`). | Pump team |
+| 5 | **Pin map = wiring Rev B.1.** [`firmware/src/pins.h`](firmware/src/pins.h) follows the schematic (decoded SPI1 chip selects U5/U6, DO_EN pin 6, WDT_KICK pin 5, CAN1 for both VESCs, A20/A21 on I2C). Check the board against the schematic, then bring each bus up with the bench firmware. Two bench checks are written in the code: the AD7606 SPI mode (3, else 2) and the CONVST rate (20 kHz). | EL |
 | 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor), servo centres and direction, VESC ids and pole pairs, and the TVC hold angle are placeholders. They are all in the settings file now (`pump.*`, `vesc.*`, `flow.*`, `tvc.*`): set them from the parts and measurements, no firmware change needed. | EL, TVC |
-| 7 | **ADS131M08** is out of stock at DigiKey until June 2027: Rev B needs **6** (S1..S5 and a spare; the code uses 5). Order early or choose an alternative. | EL |
-| 8 | **Pack temperatures TT-37-1..4**: Rev B chose NTCs on the fifth ADS131M08 (S5), but the v0.8 PCU has no pin for S5 yet (stage 2), so the firmware reports them as "not fitted". With the default limits file **every ARM aborts after 0.5 s** ("no healthy sensor"). Until the sensor is chosen, `redline.TT-37-N.bypass = 1` in the limits file switches off that one limit; the console, the event log and the SD log show it as **BYPASS** ([docs/LIMITS.md](docs/LIMITS.md)). The pack then has **no over-temperature abort**: watch it another way, and choose the sensor and its scaling before a hot fire. | EL |
+| 7 | **ADS131M08** is out of stock at DigiKey until June 2027: Rev B.1 needs **5** (S1..S5) plus a spare. Order early or choose an alternative. | EL |
+| 8 | **Pack temperatures TT-37-1..4** are 10 k NTCs on Teensy A0..A3 (`ntc.*`: 10 k, β 3950 are **PLACEHOLDER** until the part is chosen). `redline.TT-37-N.bypass = 1` still switches off one limit while a sensor is missing; the console, the event log and the SD log show it as **BYPASS** ([docs/LIMITS.md](docs/LIMITS.md)). | EL |
 | 9 | **Nominal bands** in the settings file are placeholders (±10 % of the design point, pumps and Pc ±5 %), and the ranges of the 4-20 mA transmitters must match the parts that are fitted: the PCU scales with `range.TAG` (PT-28 is now 0 .. 40 bar(a)). | P1–P4, EL |
 | 10 | **Battery current IT-36: 300 A / 300 ms in START** (the pumps draw over 250 A while they spin up), 50 ms in every other state (`redline.IT-36-1.high.start_ms`). **PLACEHOLDER**: EL to confirm from the pack and contactor ratings. | EL |
-| 11 | **Gauge or absolute**: every pressure transmitter is set as `gauge` (built-in). Check each datasheet and set `range.TAG.reference`. Set wrong, the value is 1 atm off: a gauge sensor set as `absolute` reads **low** (a low limit trips early, a high limit late: MEOP is checked too late), the reverse reads **high**. `ambient.bar_a` = 1.013 until a barometric sensor is fitted. | P1–P4, EL |
-| 12 | **v0.8 is stage 1 of Rev B, not for a hot fire.** On the real PCU these read *not fitted* until stage 2 (v0.9): S5 (TT-37, TT-38-1, TT-39-1), R.6 (TT-17), T.6/T.7 (TT-31-2, TT-32), the AD7606 channels (PT-28D, VT-12/19/33), the ADS1220 channels (LT-06/09, WT-34) and pulse inputs HS3..HS5. So ARM needs the TT-37 bypass, and FIRE's *sensors OK* stays red while VT-33 / LT-06 are not fitted. The simulator and the bench firmware cover everything. | EL |
+| 11 | **Gauge or absolute**: PT-28 is `absolute` (Keller PAA-21Y, schematic), every other transmitter `gauge` (built-in). Check each datasheet and set `range.TAG.reference`; PT-11 / PT-18 should be ordered absolute for NPSH. Set wrong, the value is 1 atm off: a gauge sensor set as `absolute` reads **low** (a low limit trips early, a high limit late: MEOP is checked too late), the reverse reads **high**. `ambient.bar_a` = 1.013 until a barometric sensor is fitted. | P1–P4, EL |
+| 12 | **Calibrate on the stand before a hot fire.** LT-06 / LT-09 read *not fitted* until their empty and full mV/V are measured (`loadcell.lt06_empty_mvv` …), so FIRE's *sensors OK* stays red until then. WT-34 needs its zero (`loadcell.wt34_zero_mvv`), the Hall sensors their zero (`hall.*`), ZT-40 its two end voltages (`tvc.fb*`), and A20 its current-sense factor (`io.is_amps_per_volt` = kILIS / 1.2 k). | EL, TVC |
+| 13 | **A20 / A21 are our own design** (schematic IO_OUT / IO_IN: TCA9555, ADS7828, 16 × BTT6050-1ERA). If A20 stops answering on I2C, the firmware drops DO_EN (every output off in hardware) and the PCU **aborts** (`Output stage lost`) and refuses ARM; open coils and IS faults are reported only. | EL |
 
 The PCU reads every setting from the SD card file ([docs/LIMITS.md](docs/LIMITS.md)); the built-in
 values are in [`common/include/helios/config.h`](common/include/helios/config.h),
 [`common/src/redlines.cpp`](common/src/redlines.cpp), [`common/src/channels.cpp`](common/src/channels.cpp)
 (ranges) and [`common/src/limits.cpp`](common/src/limits.cpp) (nominal bands).
 
-## PCU buses (proposed, Dec 2026)
+## PCU buses (wiring Rev B.1)
 
 | Bus | What is on it | Why |
 |---|---|---|
-| SPI | 5 × ADS131M08 (S1..S5; S3 runs fast for Pc at 8 kSPS; a 6th is the spare) | The ADCs only have SPI; 8 ch × 24 bit at kHz rates needs Mbit/s; CRC on every frame |
-| SPI (stage 2) | AD7606 (dynamic Pc, vibration: D.), ADS1220 (load cells, level: L.) | chips chosen in Rev B; driver and chip selects in v0.9 |
-| SPI1 | 7 × MAX31865 RTD (R), 8 × MAX31856 thermocouple (T) | SPI-only chips; slow, kept off the fast ADC bus |
-| CAN1, CAN2 | VESC 1, VESC 2 | VESC is a smart device with native CAN; one bus each, isolated transceiver (ISOW1044) against ground loops |
-| Timer inputs | 6 pulse inputs: pump speed ×2 per pump, fuel flow FT-21 ×2 (HS0..HS5; HS3..HS5 in stage 2) | pulse signals |
-| Teensy ADC | LP-06 point levels, TVC servo feedback ZT-40 (A) | slow, on-board |
-| SDIO | SD card logging | built-in slot, faster than SPI; SPI2 shares its pins |
+| SPI1, decoded chip selects | 5 × ADS131M08 (S1..S5, 4 kSPS, all read in one DMA burst per DRDY), 3 × ADS1220 (L: tank weights, thrust), 7 × MAX31865 (R), 8 × MAX31856 (T); two 74HC154 decoders U5/U6 | The sensor chips only have SPI; the slow chips take the bus between bursts, so the ADC frames are never late; CRC on every ADC frame |
+| SPI0 | AD7606 (D: dynamic Pc PT-28D, vibration VT-12/19/33), CONVST at 20 kHz | Fast, simultaneous sampling of the AC channels |
+| CAN1 | VESC 1 and VESC 2 (ids 1 / 2) | VESC is a smart device with native CAN; isolated transceiver against ground loops; CAN2 is spare |
+| I2C (400 kHz) | A20 output stage (TCA9555 0x20, 2 × ADS7828 current read-back), A21 inputs (TCA9555 0x21, DIO_INT) | Outputs and switches only, never a sensor abort channel; a lost A20 drops DO_EN in hardware |
+| Timer inputs | 6 pulse inputs HS0..HS5: pump speed ×2 per pump, fuel flow FT-21 ×2 | pulse signals |
+| Teensy ADC | TT-37 pack NTCs (A0..A3) | slow, on-board |
+| SDIO | SD card logging | built-in slot |
 
-No I2C for any abort channel: it is slow, noise-sensitive near the motors and the igniter,
-and one stuck device hangs the whole bus. CAN is not used for sensors because each sensor
-would need its own MCU board, and classic CAN (1 Mbit/s) is too slow for the fast Pc and
-vibration channels. The console's channel table shows the chip and bus of every channel.
+No sensor abort channel uses I2C: it is slow, noise-sensitive near the motors and the igniter,
+and one stuck device hangs the whole bus. The console's channel table shows the chip and bus of every channel.
 
 ## Where the numbers come from
 
@@ -242,14 +225,14 @@ vibration channels. The console's channel table shows the chip and bus of every 
 - "Electronics: sensors and communication" (15 Nov 2026) — two-sensor averaging rule
 - Pump team (Dec 2026) — 26 krpm set point for both pumps, impellers redesigned for it
 - Team decision (Dec 2026) — PT-28 range 0 .. 40 bar(a), like PT-29
+- Wiring schematic Rev B.1 (Dec 2026, [`hardware/`](hardware/)) — pin map, DAQ map, front-end dividers, A20 / A21
 
 ## Next steps
 
-1. First power-on of the PCU on the bench with the bench firmware ([firmware/BENCH.md](firmware/BENCH.md)):
-   check the pin map first, then each bus one by one.
-2. Close the open items above.
-3. Rev B stage 2 (v0.9): AD7606 and ADS1220 drivers, the chip selects for S5,
-   R.6, T.6/T.7, the CS decoder, the final pin map and pulse inputs HS3..HS5.
+1. Build the PCU and A20 / A21 to the schematic, then the first power-on with the bench firmware
+   ([firmware/BENCH.md](firmware/BENCH.md)): each bus one by one.
+2. Calibrate on the stand (open item 12) and write the values into the settings file.
+3. Close the other open items above.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed and when.
 

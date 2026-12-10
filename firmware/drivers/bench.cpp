@@ -175,13 +175,21 @@ void BenchShell::line(const char* text, uint32_t nowMs, const Snapshot& snap, co
 
 void BenchShell::status(const BenchStatus& st) {
     for (int i = 0; i < BenchStatus::kAdcs; ++i) {
-        printf("ADC %d (ADS131M08)  %s  frames %lu  bad %lu\r\n", i + 1, st.adcReady[i] ? "OK     " : "NO ANSWER",
+        printf("AFE-S%d (ADS131M08)  %s  frames %lu  bad %lu\r\n", i + 1, st.adcReady[i] ? "OK     " : "NO ANSWER",
                static_cast<unsigned long>(st.adcSamples[i]), static_cast<unsigned long>(st.adcBadFrames[i]));
     }
-    printf("RTD (MAX31865) 1-6:");
+    printf("AD7606 (D.0-D.7): %lu conversions\r\n", static_cast<unsigned long>(st.dynSamples));
+    if (st.refVolts > 0.0f) {
+        printf("+5V_REF (S3 CH6): %.3f V\r\n", static_cast<double>(st.refVolts));
+    } else {
+        printf("+5V_REF (S3 CH6): NOT VALID - ratiometric channels unhealthy\r\n");
+    }
+    printf("RTD (MAX31865) R.0-R.6:");
     for (int i = 0; i < BenchStatus::kRtds; ++i) printf(" %s", st.rtdReady[i] ? "OK" : "--");
-    printf("\r\nTC  (MAX31856) 1-6:");
+    printf("\r\nTC  (MAX31856) T.0-T.7:");
     for (int i = 0; i < BenchStatus::kTcs; ++i) printf(" %s", st.tcReady[i] ? "OK" : "--");
+    printf("\r\nLC  (ADS1220)  L.0-L.2:");
+    for (int i = 0; i < BenchStatus::kLcs; ++i) printf(" %s", st.lcReady[i] ? "OK" : "--");
     printf("\r\nSD card: %s, log %s\r\n", st.sdMounted ? "found" : "NOT FOUND", st.sdLogOk ? "writing" : "off");
     if (st.limits.ok()) {
         printf("Limits file: %s version %u, CRC %08lX - OK\r\n", kLimitsFileName, st.limits.version,
@@ -197,6 +205,16 @@ void BenchShell::status(const BenchStatus& st) {
         const VescStatus& v = st.vesc[i];
         printf("VESC %d: %s%s\r\n", i + 1, v.online ? "online" : (v.everHeard ? "LOST" : "not heard"),
                v.fault ? " FAULT" : "");
+    }
+    if (st.actuatorHealth == 0) {
+        printf("Actuators: OK\r\n");
+    } else {
+        printf("Actuators:");
+        for (int b = 0; b < act::kBits; ++b) {
+            const uint16_t m = static_cast<uint16_t>(1u << b);
+            if (st.actuatorHealth & m) printf(" [%s]", actuatorBitText(m));
+        }
+        printf("\r\n");
     }
     printf("Watchdog kick: %lu edges, %lu late ticks\r\n", static_cast<unsigned long>(st.watchdogEdges),
            static_cast<unsigned long>(st.watchdogLate));

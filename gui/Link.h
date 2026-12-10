@@ -1,4 +1,4 @@
-// UDP link to the PCU (or the simulator): heartbeat out, telemetry in.
+// UDP link to the PCU: heartbeat out, telemetry in.
 #pragma once
 
 #include <QElapsedTimer>

@@ -1,76 +1,69 @@
-// HELIOS 1 PCU — Teensy 4.1 pin map. DRAFT: check against the PCU schematic
-// before power-on. One section per subsystem; edit only your own section.
+// HELIOS 1 PCU — Teensy 4.1 pin map: wiring schematic Rev B.1
+// (hardware/wiring, sheet PCU, A5 carrier). Pin numbers are Teensy 4.1 pin
+// numbers. Change a pin here only together with the schematic.
 #pragma once
 
 #include <cstdint>
 
 namespace helios::pins {
 
-// ---- [sensors] SPI (fast): ADS131M08 -----------------------------------------
-// SPI: MOSI 11, MISO 12, SCK 13. One CS and one DRDY per chip.
-// SYNC/RESET is one line to all chips. CLKIN (8.192 MHz) comes from one
-// external oscillator shared by all of them, so their samples line up.
-// Sensor list Rev B has five (S1..S5); there are pins for four. S5 (TT-37
-// pack temps, TT-38-1/39-1) and the extra RTD/TC chips below wait for the
-// chip select decoder of the stage 2 board (v0.9): until then they read
-// NotFitted.
-constexpr uint8_t kAdcCs[] = {10, 9, 8, 7};       // S1, S2, S3, S4
-constexpr uint8_t kAdcDrdy[] = {6, 5, 4, 3};      // active low
-constexpr uint8_t kAdcSyncReset = 2;              // active low
-constexpr uint8_t kAdcPinned = sizeof(kAdcCs);
+// ---- SPI1: every slow and medium device, through two 74HC154 decoders ------
+// MOSI1 26, SCK1 27, MISO1 39 (SPI1.setMISO(39) before SPI1.begin()).
+// Select: write the 4-bit address on CS_A0..A3, then pull CS_EN_S (U6) or
+// CS_EN_T (U5) low. Both enables have 10k pull-ups: nothing selected at
+// power-on. Only one device is selected at a time.
+constexpr uint8_t kCsAddr[4] = {28, 29, 32, 40};  // CS_A0..CS_A3
+constexpr uint8_t kCsEnS = 41;                    // U6: Y0..Y4 AFE-S1..S5, Y5..Y7 ADS1220 LC1..3
+constexpr uint8_t kCsEnT = 35;                    // U5: Y0..Y6 MAX31865 RTD0..6, Y7..Y14 MAX31856 TC0..7
+constexpr uint8_t kAfeY[5] = {0, 1, 2, 3, 4};
+constexpr uint8_t kLoadCellY[3] = {5, 6, 7};
+constexpr uint8_t kRtdY0 = 0;   // RTD n = Y(0 + n)
+constexpr uint8_t kTcY0 = 7;    // TC n = Y(7 + n)
 
-// ---- [sensors] SPI1 (slow): MAX31865 RTD, MAX31856 thermocouple ---------------
-// SPI1: MOSI1 26, MISO1 39, SCK1 27. Each chip reads ONE sensor. Rev B has
-// 7 RTD (R.0..R.6) and 8 TC (T.0..T.7) channels; six of each have a CS today
-// (R.6 TT-17, T.6 TT-31-2, T.7 TT-32 wait for stage 2).
-constexpr uint8_t kRtdCs[] = {28, 29, 30, 31, 32, 33};
-constexpr uint8_t kTcCs[] = {34, 35, 36, 37, 38, 40};
-constexpr uint8_t kRtdPinned = sizeof(kRtdCs);
-constexpr uint8_t kTcPinned = sizeof(kTcCs);
+// ADS131M08 (AFE-S1..S5): one CLKIN (Y1, 8.192 MHz) and one SYNC/RESET for
+// all five, so their samples line up. Two DRDY lines come back.
+constexpr uint8_t kAdcSync = 8;    // ADC_SYNC, SYNC/RESET, active low
+constexpr uint8_t kDrdyS = 34;     // AFE-S1 DRDY, active low
+constexpr uint8_t kDrdyS2 = 38;    // AFE-S2 DRDY, the backup
 
-// ---- [can] VESC CAN1/CAN2 ----------------------------------------------------
-// FlexCAN_T4 default pins. Each bus goes through its own ISOW1044 isolated
-// transceiver, 120 Ω at both ends, one VESC per bus.
-constexpr uint8_t kCan1Tx = 22, kCan1Rx = 23;  // VESC 1, LOX pump
-constexpr uint8_t kCan2Tx = 1, kCan2Rx = 0;    // VESC 2, fuel pump
+// ---- SPI0: AD7606 (A10) alone, read only ------------------------------------
+// MOSI 11 (not connected on A10), MISO 12, SCK 13.
+constexpr uint8_t kFastCs = 10;       // CS_F
+constexpr uint8_t kFastBusy = 9;      // DRDY_F = AD7606 BUSY, falls when data is ready
+constexpr uint8_t kFastConvst = 30;   // FAST_CONVST, PWM at the sample rate (10k pull-down)
+constexpr uint8_t kFastReset = 31;    // FAST_RST, active high (10k pull-down)
+
+// ---- I2C: A20 outputs, A21 inputs ------------------------------------------
+// SDA 18, SCL 19 (Wire), 400 kHz, 2k2 pull-ups to +3V3_PCU.
+// A20: TCA9555 0x20, ADS7828 0x48 / 0x49. A21: TCA9555 0x21.
+constexpr uint8_t kI2cSda = 18, kI2cScl = 19;
+constexpr uint8_t kDioInt = 24;       // A21 TCA9555 INT, active low (open drain)
+constexpr uint8_t kDoEn = 6;          // DO_EN: high = outputs may switch (AND U3 watchdog), 10k pull-down
+
+// ---- [wdt] external watchdog U3 (TPS3431 on 3.3 V) ----------------------------
+// Toggled once per 1 ms loop tick; no edge for > 10 ms and U3 drops
+// DO_EN_HW, so every output loses its drive in hardware.
+constexpr uint8_t kWatchdogKick = 5;
+
+// ---- CAN: both VESCs on CAN1, 500 kbit/s -------------------------------------
+constexpr uint8_t kCan1Tx = 22, kCan1Rx = 23;  // ESC 1 id 1 (LOX), ESC 2 id 2 (fuel)
+// CAN2 (pins 0/1) is reserved (S1 team): not used.
 
 // ---- [servo] TVC servos ------------------------------------------------------
-// PWM channel 0/1 = TVC servo 1/2 (50 Hz, 1000–2000 µs, Servo library: any
-// digital pin). Channels 2+ are for a valve driven by a servo
-// (ActuatorConfig::valve), none fitted yet.
-// Pins 48–54 are the bottom pads meant for PSRAM/flash: the PCU Teensy has no
-// PSRAM fitted, so they are plain I/O (reach them with a pad breakout).
-constexpr uint8_t kServoPwm[] = {49, 50};
+// 50 Hz, 1000-2000 µs. 10k pull-downs: no pulses (servo limp) until set.
+constexpr uint8_t kServoPwm[] = {7, 25};  // SERVO1_PWM, SERVO2_PWM
 constexpr uint8_t kServoCount = sizeof(kServoPwm);
 
-// ---- [io] local inputs: Teensy ADC, pulse inputs -----------------------------
-// A0–A5 as in the channel table: LP-06 point levels (25/50/75/100 %),
-// ZT-40-1/2 TVC position.
-constexpr uint8_t kAnalogIn[6] = {14, 15, 16, 17, 18, 19};  // A0..A5
-// HS0 ST-12-1 LOX pump speed, HS1 ST-19-1 fuel pump speed, HS2 FT-21-1 fuel
-// flow. HS3..HS5 (ST-12-2, ST-19-2, FT-21-2) have no pin until stage 2.
-constexpr uint8_t kPulseIn[] = {51, 52, 53};
+// ---- [io] pulse inputs (A21 TLV3201 comparators, 3.3 V) ---------------------
+// HS0 ST-12-1, HS1 ST-19-1, HS2 FT-21-1, HS3 ST-12-2, HS4 ST-19-2, HS5 FT-21-2.
+constexpr uint8_t kPulseIn[6] = {2, 3, 4, 36, 37, 33};
 constexpr uint8_t kPulsePinned = sizeof(kPulseIn);
 
-// ---- [io] valves, contactors, switches ---------------------------------------
-// Too few free pins for 16 outputs + 10 inputs, so both go through one
-// shift chain with a shared clock (PROPOSAL, check the PCU schematic):
-//   2 x TPIC6B595 power shift register (open drain) -> low-side MOSFET stages
-//   2 x 74HC165 <- optocouplers on the 24 V switch and limit-switch inputs
-// /G has a pull-up, so every output is off from power-on until begin().
-constexpr uint8_t kIoClk = 20;  // shared shift clock (SRCK / CLK)
-constexpr uint8_t kIoSer = 21;  // TPIC6B595 serial in
-constexpr uint8_t kIoQ7 = 41;   // 74HC165 serial out
-constexpr uint8_t kIoRck = 24;  // TPIC6B595 latch
-constexpr uint8_t kIoPl = 25;   // 74HC165 parallel load, active low
-constexpr uint8_t kIoG = 48;    // TPIC6B595 output enable, active low
-
-// ---- [wdt] external watchdog U3 (safety layer L4) ----------------------------
-// WDT_KICK: toggled once per 1 ms loop tick; no edge for > 10 ms and U3 drops
-// DO_EN_HW, so all 16 outputs lose power in hardware.
-// ELEC-002 §6.3 puts WDT_KICK on pin 5, but this draft map uses pin 5 for an
-// ADC DRDY line. Pin 54 (bottom pad, free here) is a PLACEHOLDER until the
-// PCU schematic settles the pin map.
-constexpr uint8_t kWatchdogKick = 54;
+// ---- [io] Teensy ADC ----------------------------------------------------------
+// A0..A3: TT-37-1..4 pack NTCs, 10k pull-ups to +3V3_PCU on A5.
+constexpr uint8_t kNtcIn[4] = {14, 15, 16, 17};
+// A6 / A7: supply monitors through dividers on A5 (diagnostics only).
+constexpr uint8_t kMon24V = 20;
+constexpr uint8_t kMon5V = 21;
 
 }  // namespace helios::pins

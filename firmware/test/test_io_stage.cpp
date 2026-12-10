@@ -1,0 +1,189 @@
+// Host tests for drivers/io_stage: the A20 output stage (TCA9555 + ADS7828
+// current read-back + DO_EN) and the A21 input stage, on a fake I2C bus.
+
+#include <cmath>
+#include <cstring>
+
+#include "fake_chips.h"
+#include "fw_test.h"
+#include "helios/types.h"
+#include "io_stage.h"
+
+using namespace helios;
+using namespace helios::fw;
+
+namespace {
+
+// TCA9555 and ADS7828 as seen on the wire.
+struct FakeI2c : I2cBus {
+    struct Tca {
+        uint8_t addr = 0;
+        bool present = true;
+        uint8_t reg[8] = {0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF};  // power-on: all inputs
+        uint16_t pins = 0;  // input pin levels
+        void reset() {
+            const uint8_t d[8] = {0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF};
+            std::memcpy(reg, d, 8);
+        }
+    };
+    Tca out{0x20}, in{0x21};
+    bool adcPresent = true;
+    float isVolts[16] = {};  // IS voltage per output
+    bool busDead = false;
+    int transactions = 0;
+
+    Tca* tca(uint8_t a) { return a == out.addr ? &out : a == in.addr ? &in : nullptr; }
+
+    bool write(uint8_t addr, const uint8_t* d, size_t n) override {
+        ++transactions;
+        Tca* t = tca(addr);
+        if (busDead || !t || !t->present || n < 1) return false;
+        for (size_t i = 1; i < n; ++i) t->reg[(d[0] + i - 1) & 7] = d[i];
+        return true;
+    }
+    bool writeRead(uint8_t addr, const uint8_t* tx, size_t ntx, uint8_t* rx, size_t n) override {
+        ++transactions;
+        if (busDead || ntx < 1) return false;
+        if (Tca* t = tca(addr)) {
+            if (!t->present) return false;
+            t->reg[0] = static_cast<uint8_t>(t->pins & 0xFF);
+            t->reg[1] = static_cast<uint8_t>(t->pins >> 8);
+            for (size_t i = 0; i < n; ++i) rx[i] = t->reg[(tx[0] + i) & 7];
+            return true;
+        }
+        if ((addr == 0x48 || addr == 0x49) && adcPresent && n == 2) {
+            const uint8_t sel = (tx[0] >> 4) & 7;
+            const int ch = ((sel >> 2) & 1) | ((sel & 3) << 1);
+            const int idx = (addr - 0x48) * 8 + ch;
+            int code = static_cast<int>(std::lround(isVolts[idx] / 2.5 * 4096.0));
+            if (code > 4095) code = 4095;
+            rx[0] = static_cast<uint8_t>(code >> 8);
+            rx[1] = static_cast<uint8_t>(code);
+            return true;
+        }
+        return false;
+    }
+    uint16_t outputs() const { return static_cast<uint16_t>(out.reg[2] | (out.reg[3] << 8)); }
+    uint16_t config() const { return static_cast<uint16_t>(out.reg[6] | (out.reg[7] << 8)); }
+};
+
+struct Stage {
+    FakeI2c bus;
+    fake::OutPin doEn;
+    OutputStage out{bus, doEn};
+    uint32_t ms = 0;
+    Stage() { doEn.level = false; }
+    void run(int n, uint16_t bits) {
+        for (int i = 0; i < n; ++i) {
+            ++ms;
+            out.write(bits);
+            out.service(ms);
+        }
+    }
+    // A load on output i drawing amps (IS = amps / 1.87 A/V).
+    void load(int i, float amps) { bus.isVolts[i] = amps / 1.87f; }
+};
+
+TEST(ads7828_channel_select) {
+    // Single-ended: CH0 000, CH1 100, CH2 001, ..., CH7 111; PD = 11.
+    CHECK(Ads7828::command(0) == 0x8C);
+    CHECK(Ads7828::command(1) == 0xCC);
+    CHECK(Ads7828::command(2) == 0x9C);
+    CHECK(Ads7828::command(7) == 0xFC);
+}
+
+TEST(output_stage_starts_off_then_enables) {
+    Stage s;
+    CHECK(!s.doEn.level);  // DO_EN low until set up
+    CHECK(s.out.begin(0));
+    CHECK(s.doEn.level);
+    CHECK(s.bus.config() == 0x0000 && s.bus.outputs() == 0);
+    CHECK(s.out.health() == 0);
+    s.run(1, 0x0103);
+    CHECK(s.bus.outputs() == 0x0103);  // written in the same loop
+}
+
+TEST(output_stage_missing_keeps_do_en_low_and_retries) {
+    Stage s;
+    s.bus.out.present = false;
+    CHECK(!s.out.begin(0));
+    CHECK(!s.doEn.level);
+    CHECK(s.out.health() & act::OutputsLost);
+    s.run(50, 0x0001);
+    CHECK(!s.doEn.level);
+    s.bus.out.present = true;
+    s.run(120, 0x0001);
+    CHECK(s.doEn.level && !(s.out.health() & act::OutputsLost));
+    CHECK(s.bus.outputs() == 0x0001);
+}
+
+TEST(output_stage_lost_mid_run_drops_do_en) {
+    Stage s;
+    s.out.begin(0);
+    s.run(10, 0x0003);
+    s.bus.busDead = true;
+    s.run(60, 0x0007);  // write fails, then the verify read fails
+    CHECK(!s.doEn.level);
+    CHECK(s.out.health() & act::OutputsLost);
+    s.bus.busDead = false;
+    s.run(150, 0x0007);
+    CHECK(s.doEn.level && s.bus.outputs() == 0x0007);
+}
+
+TEST(output_stage_expander_reset_is_reported) {
+    Stage s;
+    s.out.begin(0);
+    s.run(10, 0x0010);
+    s.bus.out.reset();  // brown-out: every pin back to input
+    s.run(60, 0x0010);
+    CHECK(s.out.health() & act::OutputsLost);  // the valves may have dropped
+    s.run(150, 0x0010);
+    CHECK(!(s.out.health() & act::OutputsLost));
+    CHECK(s.bus.config() == 0 && s.bus.outputs() == 0x0010);
+}
+
+TEST(output_stage_current_read_back) {
+    Stage s;
+    s.out.begin(0);
+    s.load(0, 0.6f);   // V10 coil, 15 W
+    s.load(1, 0.0f);   // V15 coil open
+    s.load(5, 10.0f);  // OUT5: IS at the fault level
+    s.run(400, 0x0023);
+    CHECK_NEAR(s.out.currentA(0), 0.6f, 0.01f);
+    CHECK(s.out.openLoad() == 0x0002);
+    CHECK(s.out.faults() == 0x0020);
+    CHECK(s.out.health() == (act::OutputOpenLoad | act::OutputFault));
+    // An output that is off is never "open".
+    s.run(100, 0x0001);
+    CHECK(!(s.out.health() & act::OutputOpenLoad));
+    // Not yet settled after switching on: no open-load report.
+    s.run(50, 0x0003);
+    CHECK(!(s.out.openLoad() & 0x0002));
+}
+
+TEST(input_stage_reads_on_interrupt_and_poll) {
+    FakeI2c bus;
+    fake::Pin irq;  // high: nothing changed
+    InputStage in(bus, &irq);
+    CHECK(in.begin(0));
+    CHECK(bus.in.reg[6] == 0xFF && bus.in.reg[7] == 0xFF);
+    bus.in.pins = 0x00C0;
+    CHECK(in.read(1) == 0);       // no INT, poll not due
+    irq.level = false;            // input changed
+    CHECK(in.read(2) == 0x00C0);
+    irq.level = true;
+    bus.in.pins = 0x00C1;
+    CHECK(in.read(5) == 0x00C0);
+    CHECK(in.read(12) == 0x00C1);  // poll
+    // Not answering: every input reads off, then it comes back.
+    bus.in.present = false;
+    for (uint32_t t = 30; t < 70; t += 10) in.read(t);
+    CHECK(in.lost() && in.read(70) == 0);
+    bus.in.present = true;
+    in.read(200);
+    CHECK(!in.lost() && in.read(201) == 0x00C1);
+}
+
+}  // namespace
+
+TEST_MAIN()

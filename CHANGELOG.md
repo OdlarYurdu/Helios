@@ -2,7 +2,63 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## v0.8.0 — 9 Dec — sensor list Rev B, stage 1
+## v0.9.0 — 10 Dec — the real PCU on wiring Rev B.1; no simulator
+
+Protocol **v7** (new abort reason and actuator bits; the layout is the same)
+and SD log format **4**: flash the PCU and install the console from the same
+release. Copy the new `config/helios1-limits.txt` to the SD card: a file
+written for v0.8 with `lp06.wet_below_v` (renamed) or the old IT-36 / TVC
+feedback values (new ranges) is refused, and ARM stays blocked until the new
+file is in.
+
+v0.8.0 was merged but never released: its changes (below) ship in v0.9.0.
+
+**This program runs the real stand.** The simulator program is gone; the
+stand model stays only inside the automated tests.
+
+- **Wiring schematic Rev B.1** in [`hardware/`](hardware/) (KiCad + PDF),
+  checked and corrected: ZT-40 feedback on AFE-S3/S5 CH7, a second DRDY line
+  (AFE-S2, pin 38), 3.3 V logic and the power-on states, the +5V_REF
+  read-back through **5:1** (through 4:1 it was 1.25 V, past the ADC's
+  ±1.2 V), A20 with **16 single-channel BTT6050-1ERA** (one IS pin per
+  output; the dual BTT6030-2ERA shared its IS).
+- **Pin map = the schematic** (`firmware/src/pins.h`): every Rev B channel
+  now has a pin, nothing reads *not fitted* for lack of wiring.
+  - SPI1 with two 74HC154 chip-select decoders: 5 × ADS131M08 at 4 kSPS, all
+    five read in **one DMA burst per DRDY** (either DRDY line; a 2 ms stall
+    falls back to polling), plus 3 × ADS1220, 7 × MAX31865, 8 × MAX31856,
+    which take the bus between bursts.
+  - SPI0: **AD7606** (PT-28D, VT-12/19/33) at 20 kSPS, rms over 50 ms.
+  - **ADS1220** load cells: LT-06 / LT-09 level from empty / full mV/V, WT-34
+    thrust in kN.
+  - Pack NTCs TT-37 on Teensy A0..A3; LP-06 and ZT-40 on the AFE boards.
+  - Ratiometric sensors, pots and NTCs use the measured +5V_REF.
+- **Outputs and inputs on I2C** (A20 / A21, our design): TCA9555 + 74HC541
+  + 16 high-side switches with **current read-back** (2 × ADS7828): *open
+  load* and *switch fault* reports before the countdown. If A20 stops
+  answering, the firmware drops DO_EN (every output off in hardware) and the
+  PCU **aborts** with the new reason **Output stage lost** and refuses ARM.
+  A lost A21 reads every switch as off. New `act::` bits 11–14.
+- **Both VESCs on CAN1** (ids 1 / 2, the PCU answers as 100 / 101; CAN2 is
+  spare). The limits file refuses ids that clash.
+- **PT-28 is absolute** by default (Keller PAA-21Y, schematic).
+- New settings: `lp06.wet_above_v` (was `wet_below_v`: the diode's voltage
+  rises when cold), `ntc.load_ohms`, `dyn.*`, `loadcell.*`, `io.*`; Hall
+  IT-36 read differentially (`hall.it36_zero_v` = 0, divider 0.5).
+- **Console**: no Simulator box and no SIM badge; connects to the PCU at
+  `net.pcu_ip` (10.10.0.10) by default. The Windows zip has the console and
+  the log decoder only.
+- `helios1-logdecode --write-limits FILE` writes a fresh settings file (was
+  `helios1-sim --write-limits`).
+- Bench firmware `status`: AFE-S1..S5, AD7606, +5V_REF, R.0–6, T.0–7,
+  L.0–2, actuator health.
+- 183 tests (was 167), among them the I2C stages, the CAN hub, the DMA burst
+  scheduler with slow chips on the same bus, and the output-stage abort.
+
+Before a hot fire: build the PCU and A20 / A21 to the schematic, bring it up
+with the bench firmware, and calibrate on the stand (README open items 12–13).
+
+## v0.8.0 — 9 Dec — sensor list Rev B, stage 1 (not released: in v0.9.0)
 
 Protocol **v6** and SD log format **4**: flash the PCU and install the console
 from the same release. Copy the new `config/helios1-limits.txt` to the SD card:
