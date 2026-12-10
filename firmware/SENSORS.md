@@ -106,7 +106,8 @@ five within 1 s. A missing RTD/TC/ADS1220 chip is retried every 1 s.
   open items in the README): Hall zeros, NTC Beta, load cell empty / full /
   zero, vibration sensitivities, FT-21 K factors. The span of each
   transmitter comes from `range.TAG`, so it must match the part that is fitted.
-- **6 ADS131M08** (S1..S5 and a spare): out of stock until June 2027.
+- **6 ADS131M08** (S1..S5 and a spare): order the TQFP ADS131M08IPBS early
+  (README open item 7; plan B ADS131M04).
 - **AD7606 SPI mode**: the code uses mode 3. If the bench shows values off by
   a factor of 2 or with the wrong sign, change `kFastSpi` to mode 2.
 - Full-rate raw data is not written to the SD card yet (the SD logger has

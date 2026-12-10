@@ -203,9 +203,9 @@ loadcell.wt34_zero_mvv = 0
 loadcell.wt34_kn_per_mvv = 2.4517
 
 # --- Output stage (A20) current read-back, PLACEHOLDER until measured ---
-# Load current per volt on a switch's IS resistor [A/V]. Allowed 0.01 .. 100.
-io.is_amps_per_volt = 1.87
-# An output on (settled 200 ms) drawing less than this reports 'open load' [mA]. Report only. Allowed 0 .. 1000.
+# Load current per volt on a switch's IS resistor [A/V]: k_ILIS / 1.2 kOhm, 1500 / 1200 = 1.25 for BTT6050-1ERA. Allowed 0.01 .. 100.
+io.is_amps_per_volt = 1.25
+# An output on (settled 200 ms) drawing less than this reports 'open load' [mA]. Report only. k_ILIS spreads +-50 % at 50 mA. Allowed 0 .. 1000.
 io.open_load_ma = 20
 # IS at or above this reports a switch fault [V] (ADS7828 full scale 2.5 V). Report only. Allowed 0.5 .. 2.5.
 io.is_fault_v = 2.4

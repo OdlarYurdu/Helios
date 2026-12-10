@@ -2,6 +2,50 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## v0.9.1 — 10 Dec — wiring Rev B.2: watchdog latch, A20 current-sense clamp
+
+Protocol **v8** (one more actuator bit and one more input; the layout is the
+same), SD log format **4**. Flash the PCU and install the console from the
+same release, and copy the new `config/helios1-limits.txt` to the SD card
+(only `io.is_amps_per_volt` changed: a v0.9.0 file still loads, but keeps the wrong 1.87).
+
+Wiring (schematic Rev B.2, after a review of Rev B.1):
+- **Watchdog U3**: TPS3431 with CWD = 100 pF C0G: **57–69 ms** timeout. The
+  10 ms of ELEC-002 §6.6 cannot be set on this part (100 pF is its minimum);
+  the electronics team must change the spec. **SET1 = DO_EN**: the watchdog
+  only runs while the firmware enables the outputs, so a slow boot (SD,
+  Ethernet) never trips it.
+- **U9 watchdog latch** (74LVC1G74 + 74LVC1G08): WDO clears it, DO_EN_HW =
+  DO_EN AND Q. WDO lets go after ~200 ms, the latch does not: the outputs
+  stay off until **S2 WDT RESET** (new push-button on the PCU box) or
+  power-off. A frozen loop can no longer switch the valves on and off.
+- Q = **WDT_OK → A21 IN10** (3.3 V logic, pull-down: a cut wire reads as
+  tripped).
+- **A20 IS protection**: a switch fault drives 6–40 mA into IS (7–48 V on
+  1.2 kΩ: far above the ADS7828 input). Now per channel a 5V6 zener, 10 kΩ
+  series, BAT54S clamp to 3.3 V / 0 V and 100 nF, plus a 680 Ω bleeder on
+  A20 +3V3 (the LDO cannot sink the clamp current).
+- ERC hygiene: `-15V_A`, `MON_5V`, `MON_24V`, `SPI0_MOSI` were labels on a
+  single pin; they are no-connect flags now.
+
+Firmware and core:
+- Input 10 **`WDT_OK`**. Low → `act::WdtLatched` (bit 15), DO_EN held low
+  (`OutputStage::hold`, which also stops U3), and the sequencer treats it
+  like a lost A20: a running test aborts (`Output stage lost or watchdog
+  latched`), ARM is refused. After S2 the outputs come back as the sequencer
+  wants them.
+- DO_EN goes high from `loop()` only (the first `OutputStage::service()`),
+  after the watchdog kicking has started.
+- **`io.is_amps_per_volt` 1.87 → 1.25**: BTT6050-1ERA k_ILIS is 1500 typ
+  (the 2240 used before was wrong). `io.is_fault_v` 2.4 V now means *a switch
+  fault or ≥ 3 A*.
+- Tests: watchdog model is the TPS3431 (57 ms shortest, latching), slow boot
+  with DO_EN low, 40 ms stall; `OutputStage::hold`; `outputStageUsable`.
+  188 tests.
+- README open item 7: the *ADS131M08 out of stock until June 2027* note was
+  never checked; DigiKey US listed the TQFP in stock on 10 Dec. Plan B
+  ADS131M04.
+
 ## v0.9.0 — 10 Dec — the real PCU on wiring Rev B.1; no simulator
 
 Protocol **v7** (new abort reason and actuator bits; the layout is the same)

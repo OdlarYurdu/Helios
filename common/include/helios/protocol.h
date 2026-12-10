@@ -36,7 +36,8 @@ namespace helios {
 //    a START hold time, channel pressure reference, group warnings, FT-14 cross-check.
 // 7: wiring Rev B.1: abort reason OutputStageLost, act:: bits 11-14 (A20/A21);
 //    SIM commands and the SIM flag removed (layout unchanged).
-constexpr uint8_t kProtocolVersion = 7;
+// 8: watchdog latch Rev B.2: act::WdtLatched (bit 15), input 10 WDT_OK (layout unchanged).
+constexpr uint8_t kProtocolVersion = 8;
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;

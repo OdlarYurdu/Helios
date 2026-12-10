@@ -48,7 +48,7 @@ enum class AbortReason : uint8_t {
     ArmKeyOff,
     ValvesSwitchOff,
     IgniterSwitchOff,
-    OutputStageLost,  // A20 (I2C) not answering: DO_EN dropped, every output off in hardware
+    OutputStageLost,  // A20 (I2C) not answering or watchdog latched: every output off in hardware
 };
 
 const char* abortReasonText(AbortReason r);
@@ -132,9 +132,9 @@ enum : uint16_t {
 
 // Bits of Telemetry::actHealth: actuator problems the PCU sees (firmware
 // drivers/actuators.cpp, drivers/io_expander.cpp). They are REPORTS, except
-// OutputsLost: with the output stage gone the PCU cannot work any valve, so
-// it drops DO_EN (every output off in hardware) and aborts
-// (AbortReason::OutputStageLost).
+// OutputsLost and WdtLatched: with the output stage gone (or cut off by the
+// tripped watchdog latch) the PCU cannot work any valve, so it drops DO_EN
+// (every output off in hardware) and aborts (AbortReason::OutputStageLost).
 namespace act {
 enum : uint16_t {
     Vesc1Offline = 1u << 0,     // no STATUS frame from VESC 1 for 100 ms
@@ -152,8 +152,14 @@ enum : uint16_t {
     InputsLost = 1u << 12,      // A21 input expander not answering: inputs read as off
     OutputOpenLoad = 1u << 13,  // an output is on but draws no current (coil open, wire off)
     OutputFault = 1u << 14,     // an output's switch reports a fault (short, overload, overtemp)
+    WdtLatched = 1u << 15,      // U3 timed out once: U9 holds DO_EN_HW low until S2 or power-off
 };
-constexpr int kBits = 15;
+constexpr int kBits = 16;
+
+// The outputs can act: A20 answers and the watchdog latch is armed.
+constexpr bool outputStageUsable(uint16_t actHealth) {
+    return (actHealth & (OutputsLost | WdtLatched)) == 0;
+}
 }  // namespace act
 
 // Short text for one act:: bit, e.g. "VESC 1 offline".

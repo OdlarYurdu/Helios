@@ -46,7 +46,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Ground station (Qt 6) | `gui/` | `helios1-ground`: flow diagram, plots, commands with 2-step confirm, go/no-go, event log, CSV recording |
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
-| Wiring | `hardware/` | KiCad 7 project Rev B.1 + `HELIOS1_wiring_schematic_RevB1.pdf` |
+| Wiring | `hardware/` | KiCad 7 project Rev B.1 + `HELIOS1_wiring_schematic_RevB2.pdf` |
 | Tests | `tests/`, `firmware/test/` | 183 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
@@ -55,7 +55,7 @@ model lives in `tests/plant/` and is linked only into test executables.
 
 Link: UDP over fiber Ethernet (two 100BASE-FX converters). PCU 10.10.0.10:5005,
 laptop 10.10.0.2:5006. Console heartbeat every 50 ms; PCU aborts after 250 ms
-without one. Protocol **v7**, SD log format **4**.
+without one. Protocol **v8**, SD log format **4**.
 
 Safety layers (HEL1-ELEC-001 §9): L1 abort limits at 1 kHz, L2 operator ABORT,
 L3 heartbeat — software. L4 watchdog U3, L5 hard-wired E-stop chain, L6 passive
@@ -95,9 +95,15 @@ command acts only when the matching hard switch is on.
 Safe state = everything off: mains closed (fail-closed), vents open,
 contactors open, igniter off. Fuses F1…F7 per branch.
 
-Watchdog **U3 (TPS3431, 3.3 V)**: the 1 kHz firmware loop toggles WDT_KICK
-(pin 5); > 10 ms without an edge → DO_EN_HW low → A20 switches all outputs
-off. DO_EN_HW = DO_EN (pin 6) AND U3.
+Watchdog **U3 (TPS3431, 3.3 V, CWD = 100 pF C0G)**: the 1 kHz firmware loop
+toggles WDT_KICK (pin 5); 57–69 ms without an edge (the TPS3431 cannot go
+shorter: ELEC-002's 10 ms is changed) → WDO clears the **U9 latch**
+(74LVC1G74) → DO_EN_HW low → A20 switches all outputs off and **stays off**
+until S2 WDT RESET or power-off (WDO itself lets go after ~200 ms).
+DO_EN_HW = DO_EN (pin 6) AND U9 Q (74LVC1G08). U3 SET1 = DO_EN: the watchdog
+only runs while DO_EN is high, so a slow boot never trips it. U9 Q = WDT_OK →
+A21 IN10: the firmware reports `act::WdtLatched`, holds DO_EN low, aborts and
+refuses ARM.
 
 ### 3.3 Boards
 
@@ -184,7 +190,11 @@ side when they disagree.
 
 U1 TCA9555 0x20 → U2/U3 74HC541 buffers (/OE from DO_EN_HW) → **16 ×
 BTT6050-1ERA** (PROFET+ 24 V, single channel, own IS pin, DEN tied high via
-10 k). 10 k pull-down on every IN. IS → 1.2 kΩ → 2 × ADS7828.
+10 k). 10 k pull-down on every IN. IS per channel: 1.2 kΩ 0.1 % to 0 V,
+BZX84C5V6 to 0 V (fault current 6–40 mA would give 7–48 V), 10 kΩ series,
+BAT54S to +3V3 / 0 V, 100 nF → 2 × ADS7828 (Vref 2.5 V). 680 Ω bleeder on
+A20 +3V3 (the LDO cannot sink the ≤ 3.7 mA the clamps push in).
+k_ILIS 1500 typ → `io.is_amps_per_volt` 1.25 A/V (±50 % spread near 50 mA).
 Output map: OUT0 V10 LOX main, OUT1 V15 fuel main, OUT2 V8, OUT3 V13,
 OUT4 V11, OUT5 V1, OUT6 V4 (vent, energised = closed), OUT7 V6 (vent),
 OUT8 E1 igniter, OUT9 K1, OUT10 K2, OUT11 KP1, OUT12 KP2, OUT13 HL1 beacon,
@@ -194,7 +204,8 @@ OUT14 HA1 siren, OUT15 spare.
 
 TCA9555 0x21 behind 24 V optos: IN0 ZSO-10, IN1 ZSC-10, IN2 ZSO-15,
 IN3 ZSC-15, IN4 K1 aux, IN5 K2 aux, IN6 SAFE chain, IN7 ARM key,
-IN8 VALVES switch, IN9 IGNITER switch.
+IN8 VALVES switch, IN9 IGNITER switch. IN10 WDT_OK: 3.3 V logic from U9 (no
+opto), 10 k pull-down, so a cut wire reads as a tripped watchdog.
 
 ### 3.9 Rev B.1 corrections (software review, 10 Dec 2026)
 
@@ -209,9 +220,22 @@ Rev B (electronics team) → Rev B.1 (our review):
 8. ET-36 49.0k/1.00k + AMC1311B; TT-37 NTC isolated; LT-06B → LP-06-25/50/75/100; 4-20 mA PTC + BAV99 protection.
 9. PT-28 must be the absolute Keller PAA-21Y; PT-11/PT-18 should be ordered absolute (NPSH) or a barometric sensor added.
 
+Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
+1. Watchdog: TPS3431 + CWD 100 pF C0G = **57–69 ms** (10 ms is impossible with
+   this part; ELEC-002 §6.6 to be changed). SET1 = DO_EN. **U9 latch**
+   (74LVC1G74 + 74LVC1G08) after WDO, **S2 WDT RESET**, WDT_OK → A21 IN10.
+2. A20 IS: 5V6 zener, 10 kΩ + BAT54S clamp, 680 Ω bleeder; k_ILIS 1500
+   (the earlier 2240 was not from the datasheet).
+3. ERC hygiene: -15V_A, MON_5V, MON_24V, SPI0_MOSI were labels on one pin
+   only → no-connect flags. Every other spare pin already had one.
+4. kicad-cli's *annotation errors* come from 9 sensor-tag references ending
+   in a letter (PT-28D, IT-36-1A/1B/2A/2B, ET-36-1A/1B/2A/2B): KiCad wants a
+   number last. Kept on purpose (refs = sensor list tags); a real ERC will
+   list them as not annotated.
+
 ---
 
-## 4. Software state (v0.9.0)
+## 4. Software state (v0.9.1)
 
 ### 4.1 Firmware architecture
 
@@ -265,6 +289,9 @@ Rev B (electronics team) → Rev B.1 (our review):
   PT-28 absolute; simulator program removed (console has no SIM box, default
   PCU address 10.10.0.10); `helios1-logdecode --write-limits`; protocol v7;
   183 tests. Details: `CHANGELOG.md`.
+- **v0.9.1:** wiring Rev B.2 (watchdog latch U9 + S2, A20 IS clamp, ERC
+  hygiene); input 10 WDT_OK, `act::WdtLatched` aborts; `io.is_amps_per_volt`
+  1.25; protocol v8; 188 tests.
 
 ### 4.4 Build and test
 
@@ -293,7 +320,8 @@ regenerate the example file.
 4. Pump outlet pressures at 26 krpm (LOX ~27, fuel ~32 bar) to be confirmed; 30 % less rise → every burn aborts on Pc.
 5. **Hardware not built and firmware never run on a real Teensy.** First power-on with the bench firmware (`firmware/BENCH.md`), bus by bus. Bench checks: AD7606 SPI mode, CONVST 20 kHz, +5V_REF = 5.00 V ± 5 %.
 6. Placeholder calibration in the settings file: pulse scaling, FT-21 K factors, servo centres/direction, VESC pole pairs, TVC hold angle (5°).
-7. ADS131M08 out of stock until June 2027 (need 5 + spare).
+7. ADS131M08: need 5 + spare. The *out of stock until June 2027* note was not
+   checked; DigiKey US had the TQFP in stock on 10 Dec. Plan B ADS131M04.
 8. TT-37 NTC part (10 k, β 3950 assumed).
 9. Nominal bands are placeholders; 4-20 mA ranges must match fitted parts.
 10. IT-36 300 A / 300 ms in START: EL to confirm.
@@ -318,7 +346,7 @@ regenerate the example file.
 | Sensor reading | `firmware/drivers/sensor_frontend.*`, `adc_scheduler.*`, `firmware/SENSORS.md` |
 | Outputs, inputs, VESC, servos | `firmware/drivers/io_stage.*`, `actuators.*`, `can_hub.*`, `firmware/ACTUATORS.md` |
 | Teensy glue | `firmware/src/sensors_teensy.cpp`, `actuators_teensy.cpp`, `main.cpp` |
-| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB1.pdf` |
+| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB2.pdf` |
 
 Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
 HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team

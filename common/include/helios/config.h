@@ -140,7 +140,7 @@ struct SequencerConfig {
 
     // A20 output stage: current read-back of each 24 V output (IS -> 1.2k
     // -> ADS7828). PLACEHOLDER until measured on a known load.
-    float ioIsAmpsPerVolt = 1.87f;         // load A per IS volt (switch k_ILIS / 1.2 kOhm)
+    float ioIsAmpsPerVolt = 1.25f;         // load A per IS volt (BTT6050-1ERA k_ILIS 1500 typ / 1.2 kOhm)
     float ioOpenLoadMa = 20.0f;            // on, settled, below this -> open load (report)
     float ioIsFaultV = 2.4f;               // IS at or above this -> switch fault (report)
 

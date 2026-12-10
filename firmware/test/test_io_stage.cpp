@@ -80,8 +80,8 @@ struct Stage {
             out.service(ms);
         }
     }
-    // A load on output i drawing amps (IS = amps / 1.87 A/V).
-    void load(int i, float amps) { bus.isVolts[i] = amps / 1.87f; }
+    // A load on output i drawing amps (IS = amps / 1.25 A/V: k_ILIS 1500, 1.2 kOhm).
+    void load(int i, float amps) { bus.isVolts[i] = amps / 1.25f; }
 };
 
 TEST(ads7828_channel_select) {
@@ -101,6 +101,33 @@ TEST(output_stage_starts_off_then_enables) {
     CHECK(s.out.health() == 0);
     s.run(1, 0x0103);
     CHECK(s.bus.outputs() == 0x0103);  // written in the same loop
+}
+
+TEST(output_stage_hold_for_watchdog_latch) {
+    Stage s;
+    s.out.begin(0);
+    s.run(10, 0x0003);
+    CHECK(s.doEn.level);
+    s.out.hold(true);  // U9 tripped (WDT_OK low)
+    CHECK(!s.doEn.level && s.out.held());
+    s.run(200, 0x0003);  // retries and verifies never raise it
+    CHECK(!s.doEn.level);
+    CHECK(s.out.health() == 0);  // A20 itself is fine: main.cpp reports WdtLatched
+    s.out.hold(false);  // S2 WDT RESET
+    CHECK(s.doEn.level);
+    CHECK(s.bus.outputs() == 0x0003);
+}
+
+TEST(output_stage_hold_while_lost_stays_low_after_release) {
+    Stage s;
+    s.bus.out.present = false;
+    s.out.begin(0);
+    s.out.hold(true);
+    s.bus.out.present = true;
+    s.run(150, 0x0001);  // set up again while held: DO_EN stays low
+    CHECK(!s.doEn.level && !(s.out.health() & act::OutputsLost));
+    s.out.hold(false);
+    CHECK(s.doEn.level);
 }
 
 TEST(output_stage_missing_keeps_do_en_low_and_retries) {

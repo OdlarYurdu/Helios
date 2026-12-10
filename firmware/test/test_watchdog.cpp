@@ -9,15 +9,19 @@ using namespace helios::fw;
 
 namespace {
 
-// The kick line plus a model of U3: outputs stay enabled while the line
-// changes at least every 10 ms (ELEC-002 §6.6). Once tripped, only a reset
-// brings them back.
+// The kick line plus a model of U3 (TPS3431, CWD = 100 pF) and the U9 latch:
+// outputs stay enabled while the line changes within the timeout, 57 ms at the
+// shortest (68.7 ms at the longest). Once tripped, the latch holds them off,
+// whatever the line does next, until S2 or power-off. SET1 = DO_EN: while
+// DO_EN is low U3 does not run.
 struct FakeU3 : DigitalOut {
     bool level = true;  // unknown before begin(): start high to see begin() pull it low
     uint32_t edges = 0;
     uint32_t lastEdgeMs = 0;
     bool tripped = false;
+    bool set1 = true;  // DO_EN
     uint32_t nowMs = 0;
+    static constexpr uint32_t kTimeoutMinMs = 57;
 
     void write(bool high) override {
         if (high != level) {
@@ -28,7 +32,8 @@ struct FakeU3 : DigitalOut {
     }
     void advanceTo(uint32_t t) {
         nowMs = t;
-        if (t - lastEdgeMs > 10) tripped = true;
+        if (!set1) lastEdgeMs = t;  // watchdog off: the timeout starts again at SET1 high
+        if (t - lastEdgeMs > kTimeoutMinMs) tripped = true;
     }
 };
 
@@ -91,9 +96,36 @@ TEST(hung_loop_trips_u3) {
     WatchdogKicker wd(u3);
     wd.begin(0);
     runLoop(u3, wd, 1, 500);
-    // loop() hangs: no more ticks. U3 must trip within ~10 ms.
-    for (uint32_t t = 500; t < 512; ++t) u3.advanceTo(t);
+    // loop() hangs: no more ticks. U3 trips 57-69 ms later.
+    for (uint32_t t = 500; t < 556; ++t) u3.advanceTo(t);
+    CHECK(!u3.tripped);
+    for (uint32_t t = 556; t < 570; ++t) u3.advanceTo(t);
     CHECK(u3.tripped);
+    // The loop comes back: the latch keeps the outputs off.
+    runLoop(u3, wd, 570, 1000);
+    CHECK(u3.tripped);
+}
+
+TEST(slow_boot_with_do_en_low_does_not_trip) {
+    FakeU3 u3;
+    u3.set1 = false;  // DO_EN low through setup()
+    for (uint32_t t = 0; t < 3000; ++t) u3.advanceTo(t);  // 3 s of SD and Ethernet set-up
+    WatchdogKicker wd(u3);
+    wd.begin(3000);
+    u3.set1 = true;  // loop(): A20 set up, DO_EN high
+    runLoop(u3, wd, 3001, 5000);
+    CHECK(!u3.tripped);
+}
+
+TEST(forty_ms_stall_does_not_trip) {
+    FakeU3 u3;
+    WatchdogKicker wd(u3);
+    wd.begin(0);
+    runLoop(u3, wd, 1, 100);
+    for (uint32_t t = 100; t < 140; ++t) u3.advanceTo(t);  // a 40 ms hold-up
+    runLoop(u3, wd, 140, 300);
+    CHECK(!u3.tripped);
+    CHECK(wd.worstGapMs() == 41);
 }
 
 TEST(stop_ends_kicking_for_good) {

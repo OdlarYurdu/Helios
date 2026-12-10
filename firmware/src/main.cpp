@@ -94,8 +94,8 @@ void loop() {
         uint8_t vescFault[2] = {0, 0};
         helios::fw::actuatorsHealth(health, vescFault);  // [can] [servo] [io] from the last apply
         helios::fw::linkSetActuatorHealth(health, vescFault[0], vescFault[1]);  // [link] telemetry + SD log
-        // [io] A20 lost (DO_EN low): abort a running test, refuse ARM.
-        g_seq.setOutputStageOk(!(health & helios::act::OutputsLost), now);
+        // [io] A20 lost or watchdog latched (outputs off): abort a running test, refuse ARM.
+        g_seq.setOutputStageOk(helios::act::outputStageUsable(health), now);
     }
     helios::fw::linkTick(now, micros(), g_snap);  // [link] [sd] sequencer step, telemetry, logging
     helios::fw::actuatorsApply(now, g_seq, g_snap);  // [can] [servo] [io] apply outputs
