@@ -15,6 +15,16 @@ The PCU sends all the settings it uses to the console within a second of the lin
 **Abort limits** tab always show the PCU's own numbers. (`--limits my-limits.txt` still works: it is
 used until the PCU's values arrive, and it sets the PCU address from `net.pcu_ip`.)
 
+## How fast the screen changes
+
+The PCU sends 50 packets a second. The console takes every one for what
+matters: abort detection, limit colours, warnings, the event log, the plots
+(drawn 25 times a second) and the CSV recording. The **numbers** (schematic,
+**All channels** table, go/no-go lamps) are redrawn 5 times a second with the
+latest value, so a noisy reading does not flicker and the 78-row table does
+not slow the console down. A change of state, an abort, a check, a switch,
+an output or an actuator problem is shown at once, not 200 ms later.
+
 ## A full test, step by step
 
 1. **Test stage**: pick the burn time (1, 3, 5 or 10 s) and press **Set**. Only in SAFE.
