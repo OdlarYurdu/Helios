@@ -8,10 +8,10 @@
 | Date | 11 December 2026 |
 | Prepared by | Electronics team (Hacı Aşurov + teammate) |
 | Replaces | Rev C.3 and Rev C.2 (11 Dec 2026), Rev C.1 and Rev C (10 Dec 2026). Like Rev C, it replaces §5.2 and §6.2–6.6 of Rev A (11 Nov 2026) and adds step 7 to §7.5. All other sections of Rev A stay, with the notes in §0.4. |
-| Based on | Sensor list Rev B (1 Dec 2026); wiring schematic Rev B.4 (KiCad, 11 sheets); PCU software v0.9.6 |
+| Based on | Sensor list Rev A (11 Dec 2026); wiring schematic Rev B.4 (KiCad, 11 sheets); PCU software v0.9.6 |
 | Where to find it | GitHub **OdlarYurdu/Helios**, folder `docs/electronics/`: Markdown source, Word and PDF, in English and Azerbaijani. Schematic: `hardware/`. Software: `common/`, `firmware/`, `gui/`. |
 
-> **Why "Rev C.4".** Rev C was reviewed against the schematic and the software on 10 Dec; three things were fixed in Rev C.1. Rev C.2 corrected the live-zero rule and added the IEPE bias read-back. A review of software v0.9.4 then found two hardware errors that the tests could not see: the AD7606 convert signal was on a Teensy pin without PWM, and the A20 output buffers were enabled the wrong way round; Rev C.3 records the fixes of schematic Rev B.4. An outside review of software v0.9.5 followed. Rev C.4 records what software v0.9.6 changed after it (contactors watched for the whole run, faster vibration RMS, filtered pulse inputs) and the new open items (§0.2). The schematic is still Rev B.4. The name Rev C was chosen because the sensor list is at Rev B and the schematic at Rev B…B.4: there is no ELEC-002 Rev B, so nobody mixes them up.
+> **Why "Rev C.4".** Rev C was reviewed against the schematic and the software on 10 Dec; three things were fixed in Rev C.1. Rev C.2 corrected the live-zero rule and added the IEPE bias read-back. A review of software v0.9.4 then found two hardware errors that the tests could not see: the AD7606 convert signal was on a Teensy pin without PWM, and the A20 output buffers were enabled the wrong way round; Rev C.3 records the fixes of schematic Rev B.4. An outside review of software v0.9.5 followed. Rev C.4 records what software v0.9.6 changed after it (contactors watched for the whole run, faster vibration RMS, filtered pulse inputs) and the new open items (§0.2). The schematic is still Rev B.4. Each document has its own letter: the sensor list is Rev A, the wiring schematic Rev B…B.4 and this document Rev C…C.4, so nobody mixes them up. (The team sensor list of 1 Dec was titled Rev B; on 11 Dec it was brought in line with the schematic and renamed Rev A: `docs/sensors/`.)
 
 ## 0. Summary
 
@@ -21,7 +21,7 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 
 | § | Topic | Rev A (11 Nov) | Rev C … C.4 (10–11 Dec) |
 |---|---|---|---|
-| 5.2 | Channel list | 46 signals from the 39-ID list | 78 channels from Sensor list Rev B: doubled critical sensors, PT-28 + 2 × PT-29 voted 2-of-3, LP-06 point levels, ZT-40 servo feedback |
+| 5.2 | Channel list | 46 signals from the 39-ID list | 78 channels from Sensor list Rev A: doubled critical sensors, PT-28 + 2 × PT-29 voted 2-of-3, LP-06 point levels, ZT-40 servo feedback |
 | 6.2 | Converters | 5 × ADS131M08 (one at 32 kSPS) + 6 × MAX31865 | 5 × ADS131M08 at 4 kSPS + AD7606 at 20 kSPS + 3 × ADS1220 + 7 × MAX31865 + 8 × MAX31856 |
 | 6.3 | Pin map | Proposal, 6 spare pins | Final. No free pin left except CAN2 (reserved). Same as `pins.h` and sheet PCU |
 | 6.4 | Outputs | 16 outputs, parts not chosen | Same 16 outputs. TCA9555 + 2 × 74HC541 + 16 × BTT6050-1ERA; current read-back on 2 × ADS7828 with a clamp on every IS pin |
@@ -42,7 +42,7 @@ An outside review checked software v0.9.5, the schematic and this document. Each
 | 6.5 | Pulse inputs at ~433 Hz | Speed = **median of the last 5 periods** | One noise edge between two real ones gives two short periods; it could have shown as an overspeed |
 | 6.4, 6.4.1 | OUT15 spare on 24V_AUX; open load = on but < 20 mA | OUT15 is **not cut by the E-stop: never a valve on it**. Open load is reported only for outputs that can draw current (DO_EN not held, supply switch on) | A purge valve was planned on OUT15. A valve with its VALVES switch off was reported "open" |
 | 6.6.1 | TPS3431, SET1 = DO_EN | Same; the part has **no SET0 pin** (8 pins: VDD, CWD, EN, GND, SET1, WDI, WDO, ENOUT) | The review asked for SET0 to be tied low. That pin belongs to the TPS3430 (window watchdog) |
-| 1, 11, App. A | Software v0.9.5 | Software v0.9.6; open items 4 (filter) and 16–18 | |
+| 1, 11, App. A | Software v0.9.5; sensor list "Rev B" (1 Dec) | Software v0.9.6; **sensor list Rev A** (11 Dec, `docs/sensors/`); open items 4 (filter) and 16–18 | The team list of 1 Dec was brought in line with the schematic and renamed Rev A: one letter per document (sensors A, schematic B, this document C) |
 
 **Rev C.2 → Rev C.3 (11 Dec 2026)**
 
@@ -97,7 +97,7 @@ These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B
 ### 0.4 What this document does not change
 
 - §1–§4 (pump power, motor, controller, battery) are not revised here. They still use 55 krpm and the Lehner motor; the pump now runs at 26 krpm, and the motor and controller are the pump team's choice. These sections will be revised when the pump team sends the motor, the controller and the pump curve.
-- §5.3–5.5 stay, except where Sensor list Rev B names a different part. Part numbers and prices are in Sensor list Rev B.
+- §5.3–5.5 stay, except where Sensor list Rev A names a different part. Part numbers and prices are in Sensor list Rev A.
 - §6.7: the abort limits now live in the settings file `config/helios1-limits.txt`; many are still placeholders. The 62 krpm overspeed of Rev A is now 30 krpm over / 22 krpm under (pump team to confirm).
 - §6.6: switches ES1, SW1–SW3 and relays KS1, KA1, KV1, KI1 are unchanged. §7: cables W1–W16 stay; core 7 of W13 is proposed for a remote watchdog reset (§6.6.3).
 
@@ -105,7 +105,7 @@ These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B
 
 | Source | What we took from it |
 |---|---|
-| Sensor list Rev B (1 Dec 2026) | Sensor IDs, ranges, parts, which sensors are doubled. It is the latest sensor list and wins over Rev A §5.2. |
+| Sensor list Rev A (11 Dec 2026) | Sensor IDs, ranges, parts, which sensors are doubled. It is the latest sensor list and wins over Rev A §5.2. |
 | Wiring schematic Rev B.4 (11 Dec 2026) | Boards, chips, nets, pin map. 11 sheets. KiCad ERC (`--severity-all`): 0 violations on Rev B.4 (KiCad 10.0.8, 11 Dec; report in `hardware/wiring/erc/`). All symbol pins are passive, so ERC checks connectivity only; the pin map is checked by netlist compare (B.4 against B.3: only FAST_CONVST and CS_A0 moved) and by `pins.h`. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
 | PCU software v0.9.6 | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
 | Datasheets | TI TPS3431 (watchdog time), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 and MAX31856, TI AMC1311B. |
@@ -465,5 +465,6 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 | Limits and settings (abort limits, dividers, `batt.broken_below_v`, `dyn.iepe_*`) | `config/helios1-limits.txt`, explained in `docs/LIMITS.md` |
 | Bench firmware and its commands (`wdt trip`, `status` with the IEPE bias) | `firmware/BENCH.md` |
 | Overview for a new team member | `docs/HANDOFF.md` |
+| Sensor list Rev A (workbook, Markdown, the originals) | `docs/sensors/` |
 | Outside review: request, and what v0.9.6 changed | `docs/REVIEW_REQUEST_AZ.md`, `CHANGELOG.md` (v0.9.6) |
 | Rebuild these documents | `tools/docgen/build_docs.sh` |

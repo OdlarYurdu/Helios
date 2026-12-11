@@ -3,7 +3,7 @@
 // helios1-pcu-sim (docs/PCU_SIM.md). It is not part of any program that runs the stand, and it is NOT a design tool: first-order lags tuned so the
 // sequence runs like the real one (pressures, chill-down, start, burn).
 //
-// Numbers come from HEL1-ELEC-002 §1–§4 and sensor list Rev B: Pc 20 bar, 0.52 L/s per side,
+// Numbers come from HEL1-ELEC-002 §1–§4 and sensor list Rev A: Pc 20 bar, 0.52 L/s per side,
 // 26 krpm pumps (pump team, Dec 2026), 12S packs, pump rise 23.5 / 28.5 bar
 // at the design speed.
 #pragma once

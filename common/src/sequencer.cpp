@@ -676,7 +676,7 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
 }
 
 bool Sequencer::tanksInBand(const Snapshot& s) const {
-    const Reading lox = readChannel(s.value, s.status, ch::PT04);  // one sensor (Rev B)
+    const Reading lox = readChannel(s.value, s.status, ch::PT04);  // one sensor (sensor list Rev A)
     const Reading fuel = readGroup(s.value, s.status, grp::PT07, true, voteTolerance());
     auto ok = [&](const Reading& r) {
         return r.valid && r.value >= cfg_.tankBandLowBar && r.value <= cfg_.tankBandHighBar;

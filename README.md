@@ -107,7 +107,7 @@ output within 57–69 ms. Never treat the console as the only way to stop the st
 | **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file** — abort limits and their states, timings, pump speeds, sensor ranges, nominal bands, calibrations, the PCU's address. The PCU reads it from its SD card at power-on; no good file → no ARM. [docs/LIMITS.md](docs/LIMITS.md). |
 | **Wiring** | `hardware/` | KiCad schematic Rev B.4, 11 sheets ([PDF](hardware/HELIOS1_wiring_schematic_RevB4.pdf)); ERC 0 violations. |
 | **Tests** | `tests/`, `firmware/test/` | 201 tests in 9 programs, on every push (GitHub Actions): 3 s and 10 s burns and every abort path against the stand model, the settings file, protocol and SD log, and each firmware driver against fake chips. |
-| **Docs** | `docs/` | [Handoff](docs/HANDOFF.md) (start here), [electronics HEL1-ELEC-002 Rev C.4](docs/electronics/) (EN + AZ), [protocol](docs/PROTOCOL.md), [sequence and abort logic](docs/SEQUENCE.md), [open items](docs/OPEN_ITEMS.md), [outside review request](docs/REVIEW_REQUEST_AZ.md) (AZ). |
+| **Docs** | `docs/` | [Handoff](docs/HANDOFF.md) (start here), [electronics HEL1-ELEC-002 Rev C.4](docs/electronics/) (EN + AZ), [protocol](docs/PROTOCOL.md), [sequence and abort logic](docs/SEQUENCE.md), [sensor list Rev A](docs/sensors/) (parts, prices, budget), [open items](docs/OPEN_ITEMS.md), [outside review request](docs/REVIEW_REQUEST_AZ.md) (AZ). |
 
 ## Build
 
@@ -162,7 +162,7 @@ a test and read the console: [docs/CONSOLE.md](docs/CONSOLE.md).
 
 ## Where the numbers come from
 
-- Sensor list Rev B (1 Dec 2026) — channels, redundant groups, sensor types, DAQ map
+- Sensor list Rev A (11 Dec 2026, [`docs/sensors/`](docs/sensors/)) — channels, redundant groups, sensor types, parts and prices
 - HEL1-ELEC-002 Rev C.4 (11 Dec 2026, [`docs/electronics/`](docs/electronics/)) — channel list, pin map, outputs, inputs, watchdog; replaces Rev A §5.2 and §6.2–6.6
 - HEL1-ELEC-002 Rev A (11 Nov 2026) — ranges, outputs, inputs, safety chain, abort table (the sections Rev C.4 does not replace)
 - HEL1-ELEC-001 Rev A (5 Nov 2026) — sequencer states, firmware structure, safety layers

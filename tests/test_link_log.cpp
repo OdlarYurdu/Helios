@@ -784,7 +784,7 @@ TEST(simulated_vesc_and_servo_faults_are_reported) {
     CHECK(fault[0] == 5);
 }
 
-// Rev B changed the channel table: a log of another format (or another
+// The sensor list (Rev A) changed the channel table: a log of another format (or another
 // channel count) is refused, not read with the channels shifted.
 TEST(log_reader_refuses_other_formats) {
     for (uint16_t format : {uint16_t{3}, uint16_t{kLogFormatVersion + 1}}) {

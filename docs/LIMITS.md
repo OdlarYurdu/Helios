@@ -52,7 +52,7 @@ net.pcu_ip = 10.10.0.10
   line ends (CR LF) are fine. Decimal point, not comma.
 - Every key has an allowed range; it is written in the comment above the key
   in the example file.
-- **Redundant sensors** (sensor list Rev B) are voted as a group: two units
+- **Redundant sensors** (sensor list Rev A) are voted as a group: two units
   (PT-07-1 / PT-07-2, ST-12-1 / ST-12-2, IT-36-1A / IT-36-1B, …) or three
   (chamber pressure PT-28, PT-29-1, PT-29-2). A limit key uses the **group
   tag** (`redline.PT-07.high`, `redline.IT-36-1.high`, `redline.PT-28.low`);
@@ -178,7 +178,7 @@ A20 not answering on I2C is not a setting: it always drops DO_EN and aborts
 
 ## FT-14: calculated LOX flow
 
-FT-14 has no flow meter (Rev B): the PCU calculates it from the injector drop,
+FT-14 has no flow meter (sensor list Rev A): the PCU calculates it from the injector drop,
 `Q = CdA · sqrt(2 · (PT-15 + ambient − Pc) / ρ)`, with `ft14.cda_mm2`
 (16 mm², tuned so the stand model gives 0.52 L/s at the design point) and
 `density.lox_kg_m3` (1140). Pc is the PT-28 group median. Without a healthy
@@ -234,7 +234,7 @@ warning goes away.
 |---|---|
 | unknown key | `pump.lox_rpm = 26` (typo), `redline.PT-01.high = 5` (no limit on PT-01) |
 | not a number | `pump.lox_krpm = 26,5` (use a point), `count.countdown_ms = 10000.5` (whole ms), `range.PT-13 = 0 - 60` (use `..`), `net.pcu_ip = 10.10.0`, `range.PT-28.reference = relative` |
-| unknown key (Rev B) | `redline.PT-29-1.low = 18` (a group member: use the group tag `PT-28`), `range.TT-24.reference = gauge` (not a pressure) |
+| unknown key (since sensor list Rev A) | `redline.PT-29-1.low = 18` (a group member: use the group tag `PT-28`), `range.TT-24.reference = gauge` (not a pressure) |
 | value out of range | `pump.lox_krpm = 70` (allowed 5 .. 60), `redline.PT-28.low = 50` (sensor reads 0 .. 40), `range.PT-13 = 60 .. 0`, `ambient.bar_a = 1.5` |
 | key given twice | the same key on two lines |
 | line is not 'key = value' | `pump.lox_krpm 26` |

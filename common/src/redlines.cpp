@@ -45,7 +45,7 @@ const Redline kRedlines[] = {
     {ch::VT33,    -N,     150.f,  kMain,          20, true,  "P2 (instability)"},
     {ch::ET36_1A, 39.6f,  N,      kHotRun,        50, false, "EL (battery 1 low)"},
     {ch::ET36_2A, 39.6f,  N,      kHotRun,        50, false, "EL (battery 2 low)"},
-    // Battery current: Rev B expects > 250 A while the pumps spin up and
+    // Battery current: sensor list Rev A expects > 250 A while the pumps spin up and
     // ~195 A at the end of the discharge, so the old 150 A / 50 ms aborted
     // every start. 300 A, and 300 ms in START: PLACEHOLDER until EL sets it.
     {ch::IT36_1A, -N,     300.f,  kPowered,       50, true,  "EL (battery 1 current)",   300},

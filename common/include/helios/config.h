@@ -164,7 +164,7 @@ struct SequencerConfig {
     // this much low: the PCU adds it. A barometric sensor can replace it later.
     float ambientBarA = 1.013f;
 
-    // FT-14 LOX flow is calculated (no flow meter on the LOX side, Rev B):
+    // FT-14 LOX flow is calculated (no flow meter on the LOX side, sensor list Rev A):
     // Q = CdA x sqrt(2 x (PT-15 + ambient - Pc) / rho), Pc = the PT-28 vote.
     // CdA PLACEHOLDER until the cold-flow water test: from 0.52 L/s at a 6 bar
     // injector drop. Cross-checked against the LT-06 level fall (slow).

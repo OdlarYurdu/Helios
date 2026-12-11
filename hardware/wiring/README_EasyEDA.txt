@@ -25,7 +25,7 @@ Rev B.1 (10 Dec 2026, proqram komandasının yoxlaması) — dəyişikliklər:
   4:1 ilə 1.25 V olurdu, ADS131M08-in ±1.2 V diapazonundan kənar.
 - PT-28: mütləq (absolute) sensor, Keller PAA-21Y; proqramda default absolute.
 - ET-36: 49.0k/1.00k bölücü (x0.02) + AMC1311B. TT-37 NTC izolyasiyalı.
-- LT-06B -> LP-06-25/50/75/100 (Sensor list Rev B adları).
+- LT-06B -> LP-06-25/50/75/100 (Sensor list Rev A adları).
 - 4-20 mA girişlərinə 30 mA PTC və BAV99 qoruması (qeyd).
 Rev B.2 (10 Dec 2026, Rev B.1-in ikinci yoxlaması) — dəyişikliklər:
 - U3 TPS3431, CWD = 100 pF C0G: timeout 57-69 ms. Bu çiplə 10 ms mümkün

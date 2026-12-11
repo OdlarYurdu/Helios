@@ -15,7 +15,7 @@ QString event(const helios::Event& e);            // one line for the log
 QColor stateColor(helios::State s);
 QString channelLabel(int channel);                // "PT-04 LOX tank pressure (A)"
 
-// Redundant sensor groups (sensor list Rev B). The value the PCU votes with:
+// Redundant sensor groups (sensor list Rev A). The value the PCU votes with:
 // median of three, mean of two that agree, the safe side of two that do not.
 // Safe side: high when the group has an upper abort limit (MEOP, overspeed),
 // low otherwise (Pc floor).

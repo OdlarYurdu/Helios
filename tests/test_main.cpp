@@ -615,7 +615,7 @@ TEST(lox_tank_overpressure_aborts_cold) {
     CHECK(!(s.seq.outputs() & bit(out::V4_LOX_VENT)));  // vent de-energised = open
 }
 
-// PT-04 is one sensor in Rev B: no backup, so when it fails with the tanks
+// PT-04 is one sensor in sensor list Rev A: no backup, so when it fails with the tanks
 // pressurised the run stops ("no healthy sensor").
 TEST(pt04_failure_aborts_no_healthy_sensor) {
     Stand s;
@@ -674,7 +674,7 @@ TEST(drifting_pair_member_warns_once) {
     CHECK(t.flags & flag::PairWarning);
 }
 
-// IT-36 battery current, Rev B: > 250 A while the pumps spin up, so the
+// IT-36 battery current, sensor list Rev A: > 250 A while the pumps spin up, so the
 // 300 A limit holds for 300 ms in START (redline.IT-36-1.high.start_ms) and
 // 50 ms after it.
 TEST(it36_current_limit_has_a_start_allowance) {

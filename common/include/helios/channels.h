@@ -1,9 +1,9 @@
 // HELIOS 1 — measurement channels.
 //
-// Source: HELIOS 1 sensor list Rev B (HELIOS1_SensorList_RevB.xlsx, 1 Dec
+// Source: HELIOS 1 sensor list Rev A (docs/sensors/HELIOS1_SensorList_RevA.xlsx, 11 Dec
 // 2026), which replaces HEL1-ELEC-002 Rev A §5.2. Group B measurements are
 // two cheap units each (-1 / -2, averaged, see kGroups); TT-37 is one channel
-// per pack. Not in Rev B but still needed: the two VESC bus voltages for the
+// per pack. Not in the sensor list but still needed: the two VESC bus voltages for the
 // pre-charge (ELEC-002 §4.3), the VESC's own controller temperatures (an extra
 // reading next to the TT-38 / TT-39 NTCs) and the position feedback of the two
 // TVC servos (ZT-40-1/2).
@@ -83,7 +83,7 @@ constexpr uint8_t kNoChannel = 0xFF;
 
 extern const ChannelInfo kChannels[kChannelCount];
 
-// Redundant sensors that measure the same thing (sensor list Rev B group B:
+// Redundant sensors that measure the same thing (sensor list Rev A group B:
 // two cheap units, averaged; the chamber pressure: PT-28 and two PT-29). The
 // PCU votes over the members (readGroup, redlines.h); an abort limit on a
 // group is written for its tag (`redline.PT-20.high`).

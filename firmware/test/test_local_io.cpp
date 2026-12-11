@@ -163,7 +163,7 @@ TEST(local_pulse_noise_on_a_stopped_pump) {
     CHECK(q.run == 1 && q.medianPeriodUs() == 0);
 }
 
-// Rev B pulse map: HS0 ST-12-1, HS1 ST-19-1, HS2 FT-21-1 have pins today;
+// Pulse map (wiring Rev B.4): HS0 ST-12-1, HS1 ST-19-1, HS2 FT-21-1 have pins today;
 // HS3..HS5 (the second units) report NotFitted until stage 2 wires them.
 TEST(local_unwired_pulse_inputs_are_not_fitted) {
     CHECK(std::strcmp(kChannels[ch::ST12_1].daq, "HS0") == 0);
