@@ -2,6 +2,33 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased — 11 Dec — fourth outside look: docs, CI, backup laptop
+
+Firmware behaviour, console, protocol v8, SD log format 4 and the settings
+file are as in v0.9.8.
+
+- **HANDOFF said "There is no simulator program any more (removed in
+  v0.9.0)"**, out of date since v0.9.7: the console's SIM mode went in
+  v0.9.0, the PC tool `helios1-pcu-sim` came in v0.9.7. Now says both.
+- `tools/docgen/test_map.py --check` also checks the version: HANDOFF (two
+  places), the review request and the newest CHANGELOG release heading
+  against `project(... VERSION)` in `CMakeLists.txt`.
+- **Backup laptop** ([docs/CONSOLE.md](docs/CONSOLE.md)): one console at a
+  time, the Windows laptop as a cold spare (10.10.0.3), Windows firewall
+  (Private profile, else LINK DOWN while the PCU still hears heartbeats),
+  switching over, and a drill with `helios1-pcu-sim --bind`.
+- **CI `static-analysis`**: clang-tidy on `common/src`, `firmware/drivers`
+  and the decoder, every finding an error (`.clang-tidy` lists the checks
+  left out and why). Its findings needed no behaviour change: two casts in
+  `ads131m08.cpp` moved (same values), and two `NOLINT`s with the reason
+  (`max31856.cpp`, exact division; `types.h`, 16-bit flags).
+- **CI `firmware`**: Teensy memory table in the job summary
+  (`tools/ci/teensy_memory.py`); fails when less than 32 KB of RAM1 is left
+  for the stack. Today: PCU 59.3 KB, bench 93.7 KB.
+- **[firmware/BENCH_LOG.md](firmware/BENCH_LOG.md)**: the record for each
+  bench session (firmware, boards, instruments, each BENCH.md step with its
+  expected value and what was measured).
+
 ## v0.9.8 — 11 Dec — abort-reason tests, sanitizer CI, sensor list Rev A
 
 Firmware behaviour, console, protocol **v8**, SD log format **4** and the

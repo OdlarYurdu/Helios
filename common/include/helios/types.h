@@ -118,7 +118,7 @@ constexpr uint16_t kAllForFire = SafeChain | ArmKey | ValvesSw | IgniterSw | Pre
 
 // Bits of Telemetry::flags.
 namespace flag {
-enum : uint16_t {
+enum : uint16_t {  // NOLINT(performance-enum-size): Telemetry::flags is 16 bits
     // bit 0: was SIM (v0.8 simulator). Reserved, always 0.
     LinkAlive = 1u << 1,      // PCU hears the ground station heartbeat
     ConfigLocked = 1u << 2,   // stage and limits frozen (not SAFE)

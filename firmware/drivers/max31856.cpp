@@ -16,7 +16,7 @@ float Max31856::decodeCj(uint8_t h, uint8_t l) {
     // 14-bit two's complement in bits 15..2, LSB = 2^-6 °C.
     // Unused bits 1..0 cleared first (see decodeTc), then exact: v / 4 has no remainder.
     const int16_t v = static_cast<int16_t>(static_cast<uint16_t>(((h << 8) | l) & 0xFFFC));
-    return static_cast<float>(v / 4) / 64.0f;
+    return static_cast<float>(v / 4) / 64.0f;  // NOLINT(bugprone-integer-division): exact, bits 1..0 are 0
 }
 
 uint8_t Max31856::cr1() const {

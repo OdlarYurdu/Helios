@@ -57,3 +57,58 @@ no SD card, a VESC fault, a drifting pair, a gauge sensor set as absolute, a los
 Every test is recorded to `~/helios1-recordings/helios1_<date>_<time>.csv`
 (one row per telemetry packet, 50 per second, with the abort reason and channel). Recording starts when the stand
 leaves SAFE and stops when it is SAFE again. The PCU's own SD log keeps every 1 ms sample.
+
+## Backup laptop (Windows)
+
+**One console at a time.** The second laptop is a cold spare: its console is
+closed, and it is started only when the first laptop has failed and is shut
+down or unplugged. Why: the PCU sends its telemetry to whichever laptop sent
+the last heartbeat or command, and any laptop's heartbeat satisfies the
+250 ms link check. With two consoles open each would see only part of the
+data, and a frozen main laptop would not make the PCU abort while the other
+one keeps sending.
+
+**Set up once, before the stand:**
+
+1. **Same release** as the Linux laptop: the Windows zip of that release
+   (`helios1-ground.exe`; the simulator and the log decoder are in it too).
+2. **Address** `10.10.0.3/24`, no gateway, on the Ethernet port that goes to
+   the media converter (the Linux laptop is `10.10.0.2`). The PCU answers
+   whichever address talks to it, so nothing changes on the PCU.
+3. **Windows firewall**: on the first start Windows asks about
+   `helios1-ground.exe`: allow it on **Private** networks, and set the stand
+   Ethernet to the Private profile (Settings → Network → Ethernet → Network
+   profile type). Check under *Allow an app through Windows Firewall*. If
+   UDP 5006 is blocked the console still sends heartbeats, so the PCU is
+   satisfied, but no data comes in: the header shows **LINK DOWN** and the
+   PCU's limits never arrive. Find this out in the drill below, not on the
+   stand.
+4. Recordings go to `%USERPROFILE%\helios1-recordings`.
+
+**Switching over:**
+
+1. If the main laptop fails while the stand is not SAFE, the PCU aborts by
+   itself 250 ms after the last heartbeat (in a burn a hot abort: LOX main
+   first, fuel main 0.2 s later). Nothing on the backup can or needs to
+   stop it; the backup is for what comes after.
+2. Shut the main laptop down or pull its cable **before** starting the
+   backup. With one media converter port, move the cable.
+3. Start `helios1-ground.exe` (the PCU at 10.10.0.10 is the default). Within
+   a second it shows the PCU's state, the abort reason and the PCU's limits.
+   Finish SAFING and press **SAFE** as usual.
+4. The CSV of each laptop holds its part of the test; the PCU's SD card log
+   holds all of it.
+
+**Drill with the simulator** (both laptops on the stand network, no PCU):
+
+```bash
+# Linux laptop (10.10.0.2): the simulator listens on the stand network
+./build/helios1-pcu-sim --bind 10.10.0.2
+./build/helios1-ground --pcu 10.10.0.2
+```
+
+Run a 10 s test. In MAINSTAGE close the Linux console: the simulator must
+abort with *heartbeat lost*. Then on Windows run
+`helios1-ground.exe --pcu 10.10.0.2`: it must show SHUTDOWN / SAFING with
+that reason and the limits, and **SAFE** must work from it. If it shows LINK
+DOWN, fix the firewall (step 3).

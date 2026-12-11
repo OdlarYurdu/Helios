@@ -9,12 +9,15 @@ Every push runs all the tests on GitHub Actions
 | `linux` | Core, console, simulator and tests (Release); results kept as `test-results-linux` (JUnit XML) |
 | `core-only` | Core and tests without Qt, as the Teensy builds it |
 | `sanitizers` | Every test again with AddressSanitizer + UndefinedBehaviorSanitizer (out of bounds, use after free, leaks, overflow); any finding fails the job. Results: `test-results-sanitizers` |
-| `firmware` | The Teensy 4.1 firmware and the bench firmware (PlatformIO). Built, not run |
+| `firmware` | The Teensy 4.1 firmware and the bench firmware (PlatformIO). Built, not run. Memory table in the job summary (`tools/ci/teensy_memory.py`); fails when less than 32 KB of RAM1 is left for the stack |
+| `static-analysis` | clang-tidy on `common/src`, `firmware/drivers` and the log decoder, every finding an error. Checks, and the reason for each one left out: [`.clang-tidy`](../.clang-tidy) |
 | `windows` | Console, decoder and simulator on Windows, the same tests, and the release zip |
 
 The `linux` job also runs `python3 tools/docgen/test_map.py --check`: it fails
 when an abort reason has no test of its own, when README / HANDOFF give a
-different test count from the sources, or when this page is out of date.
+different test count from the sources, when HANDOFF, the review request or
+the newest CHANGELOG release give another version than `CMakeLists.txt`, or
+when this page is out of date.
 
 ## Run them yourself
 
@@ -53,7 +56,8 @@ the stand ([OPEN_ITEMS.md](OPEN_ITEMS.md)):
 * **Real chips and wiring**: the fakes follow the datasheets, so a mistake
   in reading a datasheet is in both. Pin map, SPI modes, CONVST rate, I2C
   addresses: open item 5, checked with the bench firmware
-  ([firmware/BENCH.md](../firmware/BENCH.md)).
+  ([firmware/BENCH.md](../firmware/BENCH.md)) and recorded in a copy of
+  [firmware/BENCH_LOG.md](../firmware/BENCH_LOG.md).
 * **Timing on the Teensy**: the 1 kHz loop, DMA and interrupts are modelled,
   not measured. The firmware is built in CI but never run there.
 * **Analog front end**: noise, ground loops, EMI from the VESCs, filter

@@ -32,7 +32,7 @@ bool Ads131m08::exchange(uint16_t cmd, bool hasArg, uint16_t arg, uint8_t rx[kFr
         tx[4] = static_cast<uint8_t>(arg);
         crcWord = 2;
     }
-    const uint16_t inCrc = crc16Ccitt(tx, static_cast<size_t>(crcWord * kWordBytes));
+    const uint16_t inCrc = crc16Ccitt(tx, static_cast<size_t>(crcWord) * kWordBytes);
     tx[crcWord * kWordBytes] = static_cast<uint8_t>(inCrc >> 8);
     tx[crcWord * kWordBytes + 1] = static_cast<uint8_t>(inCrc);
 
@@ -40,7 +40,7 @@ bool Ads131m08::exchange(uint16_t cmd, bool hasArg, uint16_t arg, uint8_t rx[kFr
     ++frames_;
 
     const int last = kFrameWords - 1;
-    const uint16_t outCrc = crc16Ccitt(rx, static_cast<size_t>(last * kWordBytes));
+    const uint16_t outCrc = crc16Ccitt(rx, static_cast<size_t>(last) * kWordBytes);
     if (word16(rx, last) != outCrc) {
         ++crcErrors_;
         return false;
@@ -114,7 +114,7 @@ bool Ads131m08::readFrame(int32_t raw[kChannels]) {
 bool Ads131m08::parseFrame(const uint8_t rx[kFrameBytes], int32_t raw[kChannels]) {
     ++frames_;
     const int last = kFrameWords - 1;
-    if (word16(rx, last) != crc16Ccitt(rx, static_cast<size_t>(last * kWordBytes))) {
+    if (word16(rx, last) != crc16Ccitt(rx, static_cast<size_t>(last) * kWordBytes)) {
         ++crcErrors_;
         return false;
     }
