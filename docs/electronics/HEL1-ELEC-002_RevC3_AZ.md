@@ -1,17 +1,17 @@
 # HELIOS 1 — Elektronika
 
-**Kanal siyahısı, pin xəritəsi, çıxışlar, girişlər və watchdog — naqil sxemi Rev B.3 üçün**
+**Kanal siyahısı, pin xəritəsi, çıxışlar, girişlər və watchdog — naqil sxemi Rev B.4 üçün**
 
 | | |
 |---|---|
-| Sənəd | **HEL1-ELEC-002 Rev C.2** (Azərbaycanca). İngiliscə versiya: HEL1-ELEC-002_RevC2_EN |
+| Sənəd | **HEL1-ELEC-002 Rev C.3** (Azərbaycanca). İngiliscə versiya: HEL1-ELEC-002_RevC3_EN |
 | Tarix | 11 dekabr 2026 |
 | Hazırlayan | Elektronika komandası (Hacı Aşurov + komanda yoldaşı) |
-| Əvəz edir | Rev C.1 və Rev C (hər ikisi 10 dek 2026). Rev C kimi, Rev A-nın (11 noy 2026) §5.2 və §6.2–6.6 bölmələrini əvəz edir və §7.5-ə 7-ci addımı əlavə edir. Rev A-nın qalan bölmələri §0.4-dəki qeydlərlə qüvvədə qalır. |
-| Əsas götürülüb | Sensor siyahısı Rev B (1 dek 2026); naqil sxemi Rev B.3 (KiCad, 11 vərəq); PCU proqramı v0.9.4 |
+| Əvəz edir | Rev C.2 (11 dek 2026), Rev C.1 və Rev C (10 dek 2026). Rev C kimi, Rev A-nın (11 noy 2026) §5.2 və §6.2–6.6 bölmələrini əvəz edir və §7.5-ə 7-ci addımı əlavə edir. Rev A-nın qalan bölmələri §0.4-dəki qeydlərlə qüvvədə qalır. |
+| Əsas götürülüb | Sensor siyahısı Rev B (1 dek 2026); naqil sxemi Rev B.4 (KiCad, 11 vərəq); PCU proqramı v0.9.5 |
 | Harada saxlanılır | GitHub **OdlarYurdu/Helios**, `docs/electronics/` qovluğu: Markdown mənbəyi, Word və PDF, İngilis və Azərbaycan dillərində. Sxem: `hardware/`. Proqram: `common/`, `firmware/`, `gui/`. |
 
-> **Niyə "Rev C.2".** Rev C 10 dekabrda sxem və proqramla tutuşdurularaq yoxlanıldı; üç yer Rev C.1-də düzəldildi. C.1-in ikinci yoxlaması göstərdi ki, onun yeni qaydası — "sınağı dayandıra bilən hər kanalın live zero-su var" — iki növ sensor üçün doğru deyil: IEPE sensorlar (VT-33, PT-28D) və IT-36 Hall sensorları. Rev C.2 bu qaydanı düzəldir, sxem Rev B.3-dəki IEPE bias oxunuşunu əlavə edir və hələ açıq qalanları yazır (§0.2). Qalan hər şey dəyişməyib. Rev C adı belə seçilmişdi: sensor siyahısı Rev B-də, sxem isə Rev B…B.3-dədir. ELEC-002 Rev B yoxdur ki, heç kim onları qarışdırmasın.
+> **Niyə "Rev C.3".** Rev C 10 dekabrda sxem və proqramla tutuşdurularaq yoxlanıldı; üç yer Rev C.1-də düzəldildi. Rev C.2 live zero qaydasını düzəltdi və IEPE bias oxunuşunu əlavə etdi. Sonra v0.9.4 proqramının yoxlanması testlərin görə bilmədiyi iki aparat xətası tapdı: AD7606-nın çevirmə siqnalı Teensy-nin PWM-i olmayan pinində idi, A20-nin çıxış buferləri isə tərsinə aktivləşirdi. Rev C.3 sxem Rev B.4-dəki düzəlişləri yazır (§0.2). Qalan hər şey dəyişməyib. Rev C adı belə seçilmişdi: sensor siyahısı Rev B-də, sxem isə Rev B…B.4-dədir. ELEC-002 Rev B yoxdur ki, heç kim onları qarışdırmasın.
 
 ## 0. Xülasə
 
@@ -19,7 +19,7 @@ Bu sənəd HELIOS 1 sınaq stendinin elektronikasının nəyi ölçdüyünü, ha
 
 ### 0.1 Rev A-dan bəri nə dəyişib
 
-| § | Mövzu | Rev A (11 noy) | Rev C … C.2 (10–11 dek) |
+| § | Mövzu | Rev A (11 noy) | Rev C … C.3 (10–11 dek) |
 |---|---|---|---|
 | 5.2 | Kanal siyahısı | 39 ID-li siyahıdan 46 siqnal | Sensor siyahısı Rev B-dən 78 kanal: kritik sensorlar ikiqat, PT-28 + 2 × PT-29 "3-dən 2" səsvermə ilə, LP-06 nöqtəvi səviyyələr, ZT-40 servo əks-əlaqəsi |
 | 6.2 | Çeviricilər | 5 × ADS131M08 (biri 32 kSPS) + 6 × MAX31865 | 5 × ADS131M08 4 kSPS + AD7606 20 kSPS + 3 × ADS1220 + 7 × MAX31865 + 8 × MAX31856 |
@@ -30,6 +30,16 @@ Bu sənəd HELIOS 1 sınaq stendinin elektronikasının nəyi ölçdüyünü, ha
 | 7.5 | Yoxlama | — | Yeni 7-ci addım: watchdog-un işə düşmə sınağı |
 
 ### 0.2 Rev C-dən sonra nə dəyişib
+
+**Rev C.2 → Rev C.3 (11 dek 2026)**
+
+| § | Rev C.2-də | Rev C.3-də | Səbəb |
+|---|---|---|---|
+| 6.3 | Pin 30 = FAST_CONVST, pin 28 = CS_A0 | **Pin 28 = FAST_CONVST** (FlexPWM3_1_B), **pin 30 = CS_A0** | Teensy 4.1-də 30–32-ci pinlərdə PWM yoxdur. `analogWrite(30, …)` heç nə etmirdi, AD7606 heç vaxt çevirmə etməzdi: VT-33, PT-28D, VT-12/19 və IEPE bias hamısı "Stale" göstərərdi |
+| 6.3 | Pin 0 / 1 = CAN2 TX / RX | Pin 0 = CAN2 **RX** (CRX2), pin 1 = CAN2 **TX** (CTX2) | Teensy 4.1 pinout-u; sxem onsuz da düz idi |
+| 6.4.1 | U2, U3 74HC541 "DO_EN_HW ilə aktivləşir" | **/OE = NOT DO_EN_HW**, U4 74LVC1G04 ilə, /OE-də 10 k pull-up | 74HC541-in /OE-si aktiv-LOW-dur. Birbaşa qoşulsaydı, çıxışlar normal işdə sönülü, watchdog trip-dən sonra isə canlı olardı |
+| 5.2, 6.2.1 | PT-28D 0 … 69 bar rms, VT-33 0 … 350 g rms | Diapazonlar eynidir; adlarda indi yazılıb ki, AD7606-nın full-scale-i **pik**-dir: 69 bar pk, 500 g pk | ADC pikdə doyur. Hansı rms-ə qədər sığdığı crest factor-dan asılıdır (yeni açıq məsələ 14) |
+| 1, 11, Əlavə A | Sxem Rev B.3, proqram v0.9.4 | Sxem Rev B.4, proqram v0.9.5; açıq məsələlər 13, 14 | v0.9.5-də pin düzəlişi və CONVST-un PWM pinində olduğunu build zamanı yoxlayan şərt var |
 
 **Rev C.1 → Rev C.2 (11 dek 2026)**
 
@@ -52,7 +62,7 @@ Bu sənəd HELIOS 1 sınaq stendinin elektronikasının nəyi ölçdüyünü, ha
 
 ### 0.3 Burada qeydə alınan qərarlar
 
-Bunlar 10 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3) və Rev C ilə C.1-in yoxlanmasından çıxıb. Artıq sxemdə və proqramdadır.
+Bunlar 10–11 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3 → B.4), Rev C ilə C.1-in və v0.9.4 proqramının yoxlanmasından çıxıb. Artıq sxemdə və proqramdadır.
 
 1. Watchdog vaxtı 10 ms yox, 57–69 ms. TPS3431 daha qısa ola bilmir: onun ən kiçik CWD-si 100 pF-dir. Bunu qəbul edirik (səbəblər §6.6.2-də).
 2. Watchdog latch-i U9 (74LVC1G74 + 74LVC1G08) və PCU qutusunda S2 WDT RESET düyməsi. İşə düşmədən sonra çıxışlar S2 basılana və ya qida kəsilənə qədər sönülü qalır.
@@ -65,6 +75,8 @@ Bunlar 10 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3) və Rev C
 9. Açılış vəziyyətləri rezistorlarla təyin olunur: CS_EN_S / CS_EN_T-də pull-up; DO_EN, FAST_CONVST, FAST_RST və hər iki servo PWM pinində pull-down.
 10. **Live zero (C.1-də gəldi, C.2-də düzəldildi):** sınağı dayandıra bilən analoq kanal heç vaxt sağlam 0 göstərməməlidir ki, 0 həmişə nasazlıq desin (§6.2.1). Bu, 4–20 mA və 0.5–4.5 V sensorlar, ET-36, ZT-40 və NTC-lər üçün doğrudur. İki istisna var: (a) IEPE sensorlar VT-33 və PT-28D AC-coupled-dir; onlar əvəzinə DC bias ilə yoxlanılır (bənd 11). (b) IT-36 (HASS 400-S, OUT − REF diferensial oxunur) həm 0 A-da, həm də qidası itəndə 0 A göstərir. Bu **hələ aşkarlanmır** (§11 məsələ 12).
 11. **C.2-də yeni:** IEPE bias oxunuşu (sxem Rev B.3). R70 / R71 (470 kΩ / 100 kΩ 1 % + 100 nF) A18 terminalındakı PT-28D / VT-33 DC bias-ını AD7606-nın 7 / 8-ci girişlərinə (D.6 / D.7) verir. Bias < 3 V = qısa qapanma, > 20 V = qırıq tel. Hər iki hədd sensor datasheet-ləri gələnə qədər placeholder-dir; bölücü nisbəti stenddə ölçülür.
+12. **C.3-də yeni:** FAST_CONVST pin 28-də (FlexPWM3_1_B), CS_A0 pin 30-da. Saat (clock) siqnalı verən pin yalnız pinout şəklinə görə yox, Teensy core-un PWM cədvəlinə görə yoxlanmalıdır: firmware indi CONVST PWM pinində deyilsə build olunmur. Pin 29 (CS_A1) pin 28 ilə eyni FlexPWM3 submodule-dadır və adi GPIO kimi qalır.
+13. **C.3-də yeni:** A20 bufer icazəsi = NOT DO_EN_HW (U4 74LVC1G04), /OE-də 10 k pull-up. Bu yolda istənilən nasazlıq (DO_EN aşağı, watchdog trip, U4 yoxdur) buferləri və bütün çıxışları söndürür.
 
 ### 0.4 Bu sənədin dəyişmədiyi şeylər
 
@@ -78,8 +90,8 @@ Bunlar 10 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3) və Rev C
 | Mənbə | Ondan nə götürdük |
 |---|---|
 | Sensor siyahısı Rev B (1 dek 2026) | Sensor ID-ləri, diapazonlar, hissələr, hansı sensorların ikiqat olduğu. Ən son sensor siyahısıdır və Rev A §5.2-dən üstündür. |
-| Naqil sxemi Rev B.3 (10 dek 2026) | Lövhələr, mikrosxemlər, şəbəkələr (net), pin xəritəsi. 11 vərəq. KiCad 9 ERC: Rev B.2-də 0 pozuntu; Rev B.3 netlist ilə yoxlanılıb, ERC KiCad 9-da yenidən işlədilməlidir. KiCad 7/8/9-da açılır, EasyEDA Pro-ya import olunur. |
-| PCU proqramı v0.9.4 | `firmware/src/pins.h` (pinlər), `common/src/channels.cpp` (kanal siyahısı və DAQ xəritəsi; §5.2-dəki cədvəl ondan `tools/docgen/channel_table.py` ilə yaradılır), `common/include/helios/io.h` (çıxışlar, girişlər), `config/helios1-limits.txt` (parametrlər və hədlər). |
+| Naqil sxemi Rev B.4 (11 dek 2026) | Lövhələr, mikrosxemlər, şəbəkələr (net), pin xəritəsi. 11 vərəq. KiCad 9 ERC: Rev B.2-də 0 pozuntu; Rev B.3 və B.4 netlist ilə yoxlanılıb (B.4 B.3 ilə müqayisədə: yalnız FAST_CONVST və CS_A0 yerini dəyişib), ERC KiCad 9-da yenidən işlədilməlidir. KiCad 7/8/9-da açılır, EasyEDA Pro-ya import olunur. |
+| PCU proqramı v0.9.5 | `firmware/src/pins.h` (pinlər), `common/src/channels.cpp` (kanal siyahısı və DAQ xəritəsi; §5.2-dəki cədvəl ondan `tools/docgen/channel_table.py` ilə yaradılır), `common/include/helios/io.h` (çıxışlar, girişlər), `config/helios1-limits.txt` (parametrlər və hədlər). |
 | Datasheet-lər | TI TPS3431 (watchdog vaxtı), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 və MAX31856, TI AMC1311B. |
 
 ## 5.2 Kanal siyahısı (78 kanal)
@@ -138,14 +150,14 @@ Bunlar 10 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3) və Rev C
 | TT-26-2 | Soyutma köynəyi çıxışında temperatur (2) | 0 … 300 °C | K tipli termocüt | T.3 | Abort |
 | PT-27 | Yanacaq injektor kollektorunda təzyiq | 0 … 40 bar | 0.5–4.5 V | S2.7 | İzləmə |
 | PT-28 | Kamera təzyiqi (statik) | 0 … 40 bar(a) | 4–20 mA | S1.5 | İdarə + abort |
-| PT-28D | Kamera təzyiqi, dinamik (rms) | 0 … 69 bar rms | IEPE | D.0 | İzləmə |
+| PT-28D | Kamera təzyiqi, dinamik (rms, FS 69 bar pk) | 0 … 69 bar rms | IEPE | D.0 | İzləmə |
 | PT-29-1 | Kamera təzyiqi, ehtiyat (1) | 0 … 40 bar(a) | 0.5–4.5 V | S2.4 | İdarə + abort |
 | PT-29-2 | Kamera təzyiqi, ehtiyat (2) | 0 … 40 bar(a) | 0.5–4.5 V | S3.2 | İdarə + abort |
 | TT-30 | Kamera divarının temperaturu | 0 … 600 °C | K tipli termocüt | T.4 | İzləmə |
 | TT-31-1 | Boğaz divarının temperaturu (1) | 0 … 900 °C | K tipli termocüt | T.5 | Abort |
 | TT-31-2 | Boğaz divarının temperaturu (2) | 0 … 900 °C | K tipli termocüt | T.6 | Abort |
 | TT-32 | Ucluq (nozzle) divarının temperaturu | 0 … 900 °C | K tipli termocüt | T.7 | İzləmə |
-| VT-33 | İnjektor başlığının vibrasiyası | 0 … 350 g rms | IEPE | D.1 | Abort |
+| VT-33 | İnjektor başlığının vibrasiyası (rms, FS 500 g pk) | 0 … 350 g rms | IEPE | D.1 | Abort |
 | WT-34 | Dartı qüvvəsi | 0 … 4.9 kN | Yük hücrəsi | L.2 | İzləmə |
 | IT-35-1 | Alışdırıcı cərəyanı (1) | 0 … 20 A | Hall ACS724 | S3.3 | İdarə |
 | IT-35-2 | Alışdırıcı cərəyanı (2) | 0 … 20 A | Hall ACS724 | S5.2 | İdarə |
@@ -233,7 +245,7 @@ Bunlar 10 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3) və Rev C
 | TT-38 / TT-39 NTC | +5V_REF-ə 10 k pull-up, 4:1 bölücü | Açıq dövrə aşkarlanır |
 | ZT-40 potensiometr | 0.5 V = −10°, 4.5 V = +10° | < 0.1 V və ya > 4.9 V = nasazlıq |
 | LP-06 nöqtəvi səviyyə | 100 µA-də 1N4148 diodu | ≥ 0.80 V-da yaş |
-| AD7606 | ±5 V diapazon. IEPE (PT-28D, VT-33) A18 vasitəsilə (4 mA, 24 V, AC-coupled çıxış), ADXL1001 (VT-12, VT-19), 20 kSPS | 50 ms üzrə rms; ADXL DC səviyyəsi 0.5–4.5 V-dan kənardırsa = nasazlıq; istənilən giriş tam şkalada = qısa qapanma |
+| AD7606 | ±5 V diapazon. IEPE (PT-28D, VT-33) A18 vasitəsilə (4 mA, 24 V, AC-coupled çıxış), ADXL1001 (VT-12, VT-19), 20 kSPS | 50 ms üzrə rms; ADXL DC səviyyəsi 0.5–4.5 V-dan kənardırsa = nasazlıq; istənilən giriş tam şkalada = qısa qapanma. Full-scale **pik**-dir: PT-28D 69 bar pk, VT-33 500 g pk (§11 məsələ 14) |
 | IEPE bias oxunuşu (D.6, D.7) | R70 / R71: A18 terminalından 470 kΩ / 100 kΩ 1 % + 100 nF. AD7606-nın 1 MΩ girişi ilə nisbət ≈ 0.162 olur (24 V → 3.9 V); parametr `dyn.iepe_bias_divider`, **stenddə ölç**. 4 mA mənbəyə yük < 20 µA | Bias < 3 V = qısa qapanma, > 20 V = qırıq tel (açıq giriş 24 V compliance-də, ≈ 22–23 V-da durur). Sensor datasheet-ləri gələnə qədər **PLACEHOLDER** (`dyn.iepe_short_below_v`, `dyn.iepe_open_above_v`); tipik bias 8–12 V |
 | ADS1220 | Körpü, gücləndirmə 128, ratiometrik | Səviyyə boş / dolu mV/V-dən; dartı sıfırdan |
 | TT-37 NTC | A5-də 3.3 V-a 10 k pull-up | Açıq dövrə və qısa qapanma aşkarlanır |
@@ -248,7 +260,7 @@ Bu xəritə son variantdır. `firmware/src/pins.h` və sxemin PCU vərəqi ilə 
 
 | Teensy pini | Siqnal | Hara gedir | Rev A-da |
 |---|---|---|---|
-| 0 / 1 | CAN2 TX / RX | S1 üçün ehtiyatda (TVC aktuatorları). İstifadə olunmur | eyni |
+| 0 / 1 | CAN2 RX / TX (CRX2 / CTX2) | S1 üçün ehtiyatda (TVC aktuatorları). İstifadə olunmur | eyni |
 | 2, 3, 4 | HS0, HS1, HS2 | İmpuls: ST-12-1, ST-19-1, FT-21-1 | eyni |
 | 5 | WDT_KICK | U3 watchdog girişi | eyni |
 | 6 | DO_EN | U9 Q ilə AND qapısı → DO_EN_HW; U3 SET1. 10 k pull-down | **eyni pin, indi həm də SET1** |
@@ -264,9 +276,11 @@ Bu xəritə son variantdır. `firmware/src/pins.h` və sxemin PCU vərəqi ilə 
 | 24 | DIO_INT | A21 TCA9555 kəsilməsi (interrupt), aktiv aşağı | eyni |
 | 25 | SERVO2_PWM | TVC servo 2, 50 Hz. 10 k pull-down | **boş** |
 | 26 / 27 / 39 | SPI1 MOSI / SCK / MISO | Bütün yavaş və orta mikrosxemlər, U5, U6 vasitəsilə | eyni |
-| 28, 29, 32 | CS_A0, CS_A1, CS_A2 | U5, U6 dekoderlərinin ünvanı | **RTD_A0…A2** |
-| 30 | FAST_CONVST | AD7606 çevirmə, PWM 20 kHz. 10 k pull-down | **boş** |
+| 28 | FAST_CONVST | AD7606 çevirmə, hardware PWM 20 kHz (FlexPWM3_1_B). 10 k pull-down | **RTD_A0** |
+| 29 | CS_A1 | U5, U6 dekoderlərinin ünvanı. Adi GPIO (pin 28 ilə eyni FlexPWM3_1-dədir) | **RTD_A1** |
+| 30 | CS_A0 | U5, U6 dekoderlərinin ünvanı. Bu pində PWM yoxdur | **boş** |
 | 31 | FAST_RST | AD7606 sıfırlama, aktiv yüksək. 10 k pull-down | **boş** |
+| 32 | CS_A2 | U5, U6 dekoderlərinin ünvanı | **RTD_A2** |
 | 33 | HS5 | İmpuls: FT-21-2 | **DRDY AFE-T** |
 | 34 | DRDY_S | AFE-S1 məlumat hazırdır | DRDY AFE-S (ümumi) |
 | 35 | CS_EN_T | U5-in enable-i (RTD, TC). 10 k pull-up | **CS AFE-T** |
@@ -309,7 +323,8 @@ Bu xəritə son variantdır. `firmware/src/pins.h` və sxemin PCU vərəqi ilə 
 
 ### 6.4.1 Aparat hissəsi
 
-- Zəncir: U1 TCA9555 (I2C 0x20) → U2, U3 74HC541 buferləri (DO_EN_HW ilə aktivləşir) → 16 × BTT6050-1ERA (Infineon PROFET+ 24 V, hər mikrosxemdə bir kanal, öz IS pini). Hər IN-də 10 k pull-down; DEN 10 k ilə yüksəyə bağlanıb.
+- Zəncir: U1 TCA9555 (I2C 0x20) → U2, U3 74HC541 buferləri → 16 × BTT6050-1ERA (Infineon PROFET+ 24 V, hər mikrosxemdə bir kanal, öz IS pini). Hər IN-də 10 k pull-down; DEN 10 k ilə yüksəyə bağlanıb.
+- Bufer icazəsi (sxem Rev B.4): 74HC541-in /OE-si aktiv-LOW-dur, ona görə onu U4 74LVC1G04 vasitəsilə **NOT DO_EN_HW** idarə edir, /OE-də 10 k pull-up var. DO_EN_HW yüksək → /OE aşağı → buferlər TCA9555-in səviyyələrini ötürür. DO_EN_HW aşağı (DO_EN aşağı, watchdog trip, U9 latch, PCU sönülü) → /OE yüksək → buferlər Hi-Z → 10 k pull-down-lar hər BTT6050 IN-i aşağıda saxlayır → bütün çıxışlar sönür. U4 yoxdursa və ya çıxışı açıqdırsa → pull-up /OE-ni yüksəkdə saxlayır → hamısı sönülü.
 - Cərəyanın geri oxunması: IS → 0 V-a 1.2 kΩ 0.1 % → 2 × ADS7828 (Vref 2.5 V). kILIS = 1500 tipik, yəni volt başına 1.25 A (`io.is_amps_per_volt` parametri). Səpələnmə böyükdür (50 mA ətrafında təxminən ±50 %), ona görə geri oxunma dəqiq cərəyanı yox, "yük var / qırıqdır / nasazlıq" vəziyyətini göstərir.
 - Sıxıcı niyə lazımdır: açarın nasazlığında IS pini 6–40 mA verir. 1.2 kΩ-da bu 7–48 V edir və ADS7828-i yandırar.
 - Hər kanalda sıxıcı: 0 V-a BZT52C5V6 zener (SOD-123, 370–500 mW; alternativ MMSZ5232B), sonra ardıcıl 10 kΩ, 3.3 V / 0 V-a BAT54S və ADC girişində 100 nF. Nasazlıqda zener davamlı olaraq təxminən 35 mA × 5.6 V ≈ 0.20 W daşıyır; SOT-23 korpuslu hissə (250 mW) öz həddinə çox yaxın idi.
@@ -395,7 +410,7 @@ Rev A-nın 6-cı addımından sonra əlavə et. Burada **bench firmware** istifa
 6. S2 WDT RESET-i bas: `wdt` `OK` göstərir. Yük yeni `out V10 on` əmrinə qədər sönülü qalır.
 7. **Keçmədi:** terminal `FAIL` yazır (500 ms ərzində işə düşmədi), və ya DO_EN_HW 57–69 ms-dən kənarda düşür, və ya yük özü yenidən yanır. Düzəldilənə qədər PCU firmware-ni yükləmə.
 
-## 11. Rev C.2-dən sonra açıq məsələlər
+## 11. Rev C.3-dən sonra açıq məsələlər
 
 | # | Məsələ | Kim |
 |---|---|---|
@@ -411,7 +426,9 @@ Rev A-nın 6-cı addımından sonra əlavə et. Burada **bench firmware** istifa
 | 10 | 9-cu məsələ gələn kimi §1–§4-ü (mühərrik, kontroller, batareya) 26 krpm üçün yenilə. | EL |
 | 11 | **Yeni:** bench-də hər qida verilmədən sonra WDT_OK-un yüksək oxunduğunu təsdiqlə (açılışda TPS3431 WDO-su ilə /PRE-dəki 100 ms RC müqayisəsi). Batareyanın 12S olduğunu (36–50.4 V) təsdiqlə; deyilsə, `batt.broken_below_v`-ni dəyiş. | EL |
 | 12 | **Yeni:** IT-36-nın live zero-su yoxdur: qidası itəndə 0 A göstərir. Yoxlama üsulu seç: HASS REF çıxışını (2.5 V) tək uclu (single-ended) oxu, HASS qidasını izlə, və ya nasos işləyəndə VESC-in giriş cərəyanı ilə müqayisə et. O vaxta qədər IT-36 qida nasazlığı görünmür. | EL |
-| 13 | **Yeni:** IEPE bias. PT-28D və VT-33 datasheet-lərini al (bias gərginliyi, A18 compliance) və `dyn.iepe_short_below_v` / `dyn.iepe_open_above_v`-ni təyin et. `dyn.iepe_bias_divider`-i ölç: A18 terminalına məlum gərginlik ver, D.6 / D.7-ni bench `status` əmri ilə oxu. Sxem Rev B.3 üçün KiCad 9 ERC-ni yenidən işlət. | EL |
+| 13 | **Yeni:** IEPE bias. PT-28D və VT-33 datasheet-lərini al (bias gərginliyi, A18 compliance) və `dyn.iepe_short_below_v` / `dyn.iepe_open_above_v`-ni təyin et. `dyn.iepe_bias_divider`-i ölç: A18 terminalına məlum gərginlik ver, D.6 / D.7-ni bench `status` əmri ilə oxu. Sxem Rev B.4 üçün KiCad 9 ERC-ni yenidən işlət. | EL |
+| 14 | **Yeni:** VT-33 crest factor. AD7606 500 g pk-də doyur (10 mV/g, ±5 V). Sinus buna 350 g rms-də çatır, amma geniş zolaqlı vibrasiyanın crest factor-u 3–5 olur, ona görə VT-33 100–165 g rms-də, 150 g rms redline-ın yaxınlığında doya bilər. Doymuş pəncərə "Short" göstərir və bu da abort edir: təhlükəsizdir, amma bəlkə vaxtından tez. İnjektor komandasından gözlənilən spektri soruş; lazım olsa, daha az həssas sensor götür və ya A18-də zəiflət. PT-28D (69 bar pk) yalnız ekranda göstərilir. | EL + injektor komandası |
+| 15 | **Yeni:** FAST_CONVST-u bench-də yoxla: osilloqrafla pin 28-də 20 kHz, bench `status`-da AD7606 çevirmə sayı saniyədə təxminən 20 000 artmalıdır. | EL |
 
 ## Əlavə A. Repoda nə haradadır
 
@@ -419,8 +436,8 @@ Rev A-nın 6-cı addımından sonra əlavə et. Burada **bench firmware** istifa
 |---|---|
 | Bu sənəd (EN / AZ; Markdown, Word, PDF) | `docs/electronics/` |
 | Komandadan gəldiyi kimi Rev C | `docs/electronics/original/HEL1-ELEC-002_RevC_EN.pdf` |
-| Naqil sxemi Rev B.3 (KiCad) və onun PDF-i | `hardware/wiring/`, `hardware/HELIOS1_wiring_schematic_RevB3.pdf` |
-| Pin xəritəsi | `firmware/src/pins.h` |
+| Naqil sxemi Rev B.4 (KiCad) və onun PDF-i | `hardware/wiring/`, `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
+| Pin xəritəsi (build zamanı PWM yoxlaması ilə) | `firmware/src/pins.h` |
 | Kanal siyahısı və DAQ xəritəsi | `common/src/channels.cpp` |
 | Çıxışlar və girişlər | `common/include/helios/io.h`, `common/src/io.cpp` |
 | Hədlər və parametrlər (abort hədləri, bölücülər, `batt.broken_below_v`, `dyn.iepe_*`) | `config/helios1-limits.txt`, izahı `docs/LIMITS.md`-də |

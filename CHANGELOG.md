@@ -29,6 +29,10 @@ committed `config/helios1-limits.txt` changed in its comments only).
   "Rev B.2" in driver headers. The enum casts flagged by clang-analyzer are
   well defined (uint8_t-based enums; unknown values are answered or shown);
   commented.
+- **HEL1-ELEC-002 Rev C.3** (EN + AZ, md / docx / pdf): §6.3 pins 28 / 30
+  and CAN2 RX / TX (pin 0 = CRX2, pin 1 = CTX2; the document had them the
+  wrong way round), §6.4.1 the A20 buffer enable, decisions 12 and 13, open
+  items 14 (VT-33 crest factor) and 15 (bench check of CONVST on pin 28).
 - 193 tests.
 
 ## v0.9.4 — 11 Dec — IEPE bias read-back (wiring Rev B.3)
