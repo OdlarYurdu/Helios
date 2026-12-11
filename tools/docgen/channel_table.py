@@ -6,7 +6,7 @@
     python3 tools/docgen/channel_table.py --fill docs/electronics/*.md
 
 The code is the source: change a channel in channels.cpp, then run this and
-paste the table into docs/electronics/HEL1-ELEC-002_RevC1_*.md
+paste the table into docs/electronics/HEL1-ELEC-002_RevC*_*.md
 (tools/docgen/build_docs.sh does it between the CHANNEL-TABLE markers).
 """
 import pathlib

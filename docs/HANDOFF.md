@@ -377,6 +377,6 @@ regenerate the example file.
 | Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB3.pdf` |
 
 Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
-HEL1-ELEC-002 Rev C.1 (10 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
+HEL1-ELEC-002 Rev C.2 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
 and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
 (26 krpm, Dec 2026), wiring schematic Rev B.3 (10 Dec 2026).

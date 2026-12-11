@@ -26,6 +26,12 @@ still loads and gets the built-in values).
   `SENSORS.md` said ±10 V. SENSORS, LIMITS, BENCH, HANDOFF updated.
 - 192 tests (new: IEPE bias short / open / window / file values; bench
   status; limits cross-check; CAN bus text).
+- **HEL1-ELEC-002 Rev C.2** (EN + AZ, md / docx / pdf) replaces C.1: the
+  live-zero rule (decision 10) is corrected — VT-33 / PT-28D are covered by
+  the bias read-back, IT-36 reads 0 A with its supply lost and is not
+  detected yet (open item 12); DAQ map D.6 / D.7; AD7606 8/8; open item 13
+  (bias thresholds, divider, KiCad 9 ERC on B.3). `build_docs.sh` and
+  `md2docx.js` take the revision from the file name.
 
 ## v0.9.3 — 10 Dec — HEL1-ELEC-002 Rev C.1, bench watchdog test, ET-36 live zero
 

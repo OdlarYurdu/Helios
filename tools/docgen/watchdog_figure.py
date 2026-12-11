@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Figure 1 of HEL1-ELEC-002 Rev C.1: the watchdog path (sheet PCU).
+"""Figure 1 of HEL1-ELEC-002 Rev C (C.1, C.2): the watchdog path (sheet PCU).
 
 Writes docs/electronics/fig_watchdog_EN.svg and fig_watchdog_AZ.svg.
 Red = the path that turns the outputs off without software.

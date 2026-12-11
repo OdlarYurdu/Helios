@@ -2,14 +2,19 @@
 
 | File | What it is |
 |---|---|
-| [HEL1-ELEC-002_RevC1_EN.pdf](HEL1-ELEC-002_RevC1_EN.pdf) / [.docx](HEL1-ELEC-002_RevC1_EN.docx) | **HEL1-ELEC-002 Rev C.1**, English: channel list, DAQ map, pin map, outputs, inputs, safety chain and watchdog, checkout step 7, open items |
-| [HEL1-ELEC-002_RevC1_AZ.pdf](HEL1-ELEC-002_RevC1_AZ.pdf) / [.docx](HEL1-ELEC-002_RevC1_AZ.docx) | The same in Azerbaijani (Azərbaycanca) |
-| [HEL1-ELEC-002_RevC1_EN.md](HEL1-ELEC-002_RevC1_EN.md), [HEL1-ELEC-002_RevC1_AZ.md](HEL1-ELEC-002_RevC1_AZ.md) | The source of both: edit these, then rebuild. They read well on GitHub too |
+| [HEL1-ELEC-002_RevC2_EN.pdf](HEL1-ELEC-002_RevC2_EN.pdf) / [.docx](HEL1-ELEC-002_RevC2_EN.docx) | **HEL1-ELEC-002 Rev C.2**, English: channel list, DAQ map, pin map, outputs, inputs, safety chain and watchdog, checkout step 7, open items |
+| [HEL1-ELEC-002_RevC2_AZ.pdf](HEL1-ELEC-002_RevC2_AZ.pdf) / [.docx](HEL1-ELEC-002_RevC2_AZ.docx) | The same in Azerbaijani (Azərbaycanca) |
+| [HEL1-ELEC-002_RevC2_EN.md](HEL1-ELEC-002_RevC2_EN.md), [HEL1-ELEC-002_RevC2_AZ.md](HEL1-ELEC-002_RevC2_AZ.md) | The source of both: edit these, then rebuild. They read well on GitHub too |
 | [fig_watchdog_EN.svg](fig_watchdog_EN.svg), [fig_watchdog_AZ.svg](fig_watchdog_AZ.svg) (+ .png) | Figure 1, the watchdog path |
 | [original/HEL1-ELEC-002_RevC_EN.pdf](original/HEL1-ELEC-002_RevC_EN.pdf) | Rev C as the team sent it (10 Dec 2026), kept for the record |
 
-Rev C.1 replaces §5.2 and §6.2–6.6 of HEL1-ELEC-002 Rev A (11 Nov 2026) and
-adds step 7 to §7.5. What changed from Rev C is in §0.2 of the document.
+Rev C.2 (11 Dec 2026) replaces Rev C and C.1, and §5.2 and §6.2–6.6 of
+HEL1-ELEC-002 Rev A (11 Nov 2026); it adds step 7 to §7.5. What changed
+from Rev C, C.1 and C.2 is in §0.2 of the document. It matches wiring
+schematic Rev B.3 and PCU software v0.9.4.
+
+The Azerbaijani version of Rev C as the team sent it is not in `original/`
+yet (only the English PDF was received).
 
 ## Rebuild
 
