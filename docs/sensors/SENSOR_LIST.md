@@ -94,8 +94,8 @@ Group A = quality, 1 unit; B = cheap, 2 units, voted; C = cheap, 1 unit. *Channe
 - **9b Fuel tank level - sight tube.** No electronics; visual check only.
 - **10 LOX pump inlet temperature.** Degrease; put inside a thermowell.
 - **11 LOX pump inlet pressure.** Ask: LOX service, oxygen cleaned, NO silicone oil, G1/4, 4-20 mA, cleaning certificate. Rev A: NPSH is in bar(a): order the ABSOLUTE (sealed) version, or fit a barometer (open item 11).
-- **12a LOX pump speed.** 65k rpm = 1,083 Hz at 1 pulse/rev. Magnet only on shaft end, centred. Rev A: 26 krpm = 433 Hz at 1 pulse/rev (was 65k rpm = 1,083 Hz). SS495A -> A21 comparator (TLV3201) -> Teensy timer pin (HS0/HS3); speed = median of 5 periods, noise edges dropped.
-- **12b LOX pump vibration.** Sample at >= 32 kSPS. Ask pump team for blade count. Rev A: Sampled by the AD7606 at 20 kSPS (wiring Rev B.4), rms over 50 ms every 10 ms. Blade pass at 26 krpm: blades x 433 Hz (6 blades = 2.6 kHz).
+- **12a LOX pump speed.** Magnet only on shaft end, centred. Rev A: 26 krpm = 433 Hz at 1 pulse/rev (was 65k rpm = 1,083 Hz). SS495A -> A21 comparator (TLV3201) -> Teensy timer pin (HS0/HS3); speed = median of 5 periods, noise edges dropped.
+- **12b LOX pump vibration.** Ask pump team for blade count. Rev A: Sampled by the AD7606 at 20 kSPS (wiring Rev B.4), rms over 50 ms every 10 ms. Blade pass at 26 krpm: blades x 433 Hz (6 blades = 2.6 kHz).
 - **13 LOX pump outlet pressure.** Control + abort.
 - **14 LOX flow FM1.** Find Cd in a cold-flow water test. Rev A: FT-14 = CdA x sqrt(2 dP / rho), dP = PT-15 + ambient - Pc vote; ft14.cda_mm2 = 16 mm2 until the cold-flow test. Checked against the LT-06 fall.
 - **14-opt LOX flow FM1 - optional meter.** Only if money allows. Ask for pulse output and O2 cleaning. Rev A: Wiring Rev B.4 has no 7th pulse input (pin 38 is DRDY_S2): ask EL for a pin before buying.

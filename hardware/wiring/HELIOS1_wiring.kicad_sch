@@ -8,7 +8,7 @@
   (company "HELIOS 1 - Electronics team")
   (comment 1 "HELIOS 1 - system wiring schematic (block level)")
   (comment 2 "Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)")
-  (comment 3 "Pin map final: HEL1-ELEC-002 Rev C.3 sec. 6.3 = firmware/src/pins.h")
+  (comment 3 "Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h")
 )
 (lib_symbols
 )
@@ -59,7 +59,7 @@
 (text "- TT-37 pack NTC 10k B3950; TT-38/39 ESC NTCs added (CAN temp kept)." (at 228.6 180.72 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid dcf7b72d-65fd-5eb4-ac52-369d560ed9cc))
 (text "- Pulse inputs 3 -> 6; pump speed 26 krpm (433 Hz). Lehner motor removed." (at 228.6 183.02 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 10a32ed9-7579-50c8-9824-bbb29697c08d))
 (text "- SPI1 chip selects through two 74HC154 decoders (23 devices)." (at 228.6 185.32 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 87d04a61-22b8-5906-b871-e7734b6f44e9))
-(text "- Teensy pins: see sheet PCU (final pin map, HEL1-ELEC-002 Rev C.3 sec. 6.3)." (at 228.6 187.62 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 3ea29e05-0837-56f8-8867-bdd9fb76d2d2))
+(text "- Teensy pins: see sheet PCU (final pin map, HEL1-ELEC-002 Rev C.4 sec. 6.3)." (at 228.6 187.62 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 3ea29e05-0837-56f8-8867-bdd9fb76d2d2))
 (text "- Fuse FU1/FU2 200 A -> 300 A (to confirm with real motor current)." (at 228.6 189.92 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 45f3f021-ae86-521a-b0f4-28c4b4783922))
 (sheet (at 25.4 45.72) (size 66.04 20.32) (fields_autoplaced)
   (stroke (width 0.1524) (type solid)) (fill (color 0 0 0 0.0000))

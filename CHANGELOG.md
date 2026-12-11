@@ -11,7 +11,7 @@ settings file are as in v0.9.7.
   1 Dec (titled Rev B there) brought in line with wiring schematic Rev B.4,
   HEL1-ELEC-002 Rev C.4 and the software, and renamed **Rev A** so that each
   document has its own letter: sensors A, schematic B, electronics document
-  C. Workbook `HELIOS1_SensorList_RevA.xlsx` (44 changes, each in the sheet
+  C. Workbook `HELIOS1_SensorList_RevA.xlsx` (47 changes, each in the sheet
   *Changes Rev A*: pump 26 krpm, PT-28 absolute PAA-21Y, AD7606 ±5 V /
   20 kSPS, ET-36 AMC1311B, LP-06 diodes, ZT-40 and the VESC channels, the
   Rev B.4 parts not priced yet, the channel tags of every ID) and
@@ -25,6 +25,14 @@ settings file are as in v0.9.7.
   changelog (code comments, docs, HEL1-ELEC-002 Rev C.4 EN + AZ rebuilt, the
   11 schematic sheets). Older entries below keep the old name: it is the
   same list.
+- Consistency check (11 Dec): the schematic title blocks and two notes still
+  gave the pin map as "HEL1-ELEC-002 Rev C.3 sec. 6.3": now Rev C.4. In the
+  workbook two notes of 1 Dec (65k rpm = 1,083 Hz; sample at >= 32 kSPS)
+  stood next to their Rev A replacement: removed, and the legend says the
+  two units are voted, not averaged. HANDOFF §6 and the review request list
+  `docs/sensors/`. Also checked: every Markdown link (19 files), test count
+  201 everywhere, the list ranges against `channels.cpp` (the differences
+  are units or wider display ranges), netlist unchanged.
 - Schematic Rev B.4: text only. The title-block note said "pairs with
   HEL1-ELEC-002 Rev A and Sensor list Rev B"; now Rev C.4 and Rev A. The
   netlist is the same before and after (compared); PDF exported again.

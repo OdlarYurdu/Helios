@@ -8,7 +8,7 @@
   (company "HELIOS 1 - Electronics team")
   (comment 1 "HELIOS 1 - system wiring schematic (block level)")
   (comment 2 "Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)")
-  (comment 3 "Pin map final: HEL1-ELEC-002 Rev C.3 sec. 6.3 = firmware/src/pins.h")
+  (comment 3 "Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h")
 )
 (lib_symbols
 (symbol "helios:PCU_TEENSY41" (pin_numbers hide) (pin_names (offset 0.508)) (in_bom yes) (on_board yes)
@@ -256,7 +256,7 @@
 (text "HELIOS 1 - Pad control unit (Teensy 4.1), SPI chip-select decoders, CAN and fiber link" (at 20.32 20.32 0) (effects (font (size 2.5 2.5) bold) (justify left bottom)) (uuid 8dbac2f1-5be9-5a98-8383-aa12920c80d5))
 (text "A5 = PCU carrier with Teensy 4.1 (600 MHz, CAN, Ethernet, SDIO, 8 MB PSRAM). Pin numbers are Teensy 4.1 pin numbers." (at 20.32 25.4 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid ca364296-6a11-51f7-b994-f90cdfb1d6c2))
 (text "SPI0 serves the AD7606 alone. SPI1 is shared by AFE-S1..S5, the 3 ADS1220, 7 MAX31865 and 8 MAX31856: 23 devices, selected through decoders U5, U6." (at 20.32 27.7 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid a5ab2bb4-aa63-5622-ad66-8219755a233b))
-(text "Pin map final (HEL1-ELEC-002 Rev C.3 sec. 6.3 = firmware/src/pins.h). FAST_CONVST must be a FlexPWM pin: 28 (FlexPWM3_1_B). Pins 30-32 have no PWM." (at 20.32 30 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 16cf2c68-c3fe-53fb-9e3a-3511365fcd82))
+(text "Pin map final (HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h). FAST_CONVST must be a FlexPWM pin: 28 (FlexPWM3_1_B). Pins 30-32 have no PWM." (at 20.32 30 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 16cf2c68-c3fe-53fb-9e3a-3511365fcd82))
 (no_connect (at 48.26 48.26) (uuid 353218ee-5778-50f5-96ac-3d18c6270829))
 (no_connect (at 48.26 50.8) (uuid c2b3bbc0-7406-5c91-8469-1ab06fa18445))
 (wire (pts (xy 48.26 53.34) (xy 40.64 53.34)) (stroke (width 0) (type default)) (uuid 89dd011f-3523-5fe0-8c46-5c15e4647649))

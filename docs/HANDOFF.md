@@ -424,6 +424,7 @@ linked from the README; keep both in step.)
 |---|---|
 | Pin numbers | `firmware/src/pins.h`, sheet PCU |
 | Channel list, DAQ map, ranges | `common/src/channels.cpp`, `common/include/helios/channels.h` |
+| Sensor parts, suppliers, prices, budget | `docs/sensors/` (sensor list Rev A: workbook, `SENSOR_LIST.md`, originals) |
 | Abort limits | `common/src/redlines.cpp`, `docs/SEQUENCE.md` |
 | Settings keys and checks | `common/src/limits.cpp`, `docs/LIMITS.md`, `config/helios1-limits.txt` |
 | Built-in hardware constants | `common/include/helios/config.h` |
