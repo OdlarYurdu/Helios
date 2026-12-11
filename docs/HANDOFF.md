@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.7 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4.
+first, then the files it points to. State as of **v0.9.8 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -275,7 +275,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.7)
+## 4. Software state (v0.9.8)
 
 ### 4.1 Firmware architecture
 
@@ -371,6 +371,14 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   give no speed before 4 edges; console shows VESC 1 / 2 for the CAN
   channels; README for outside readers (docs/OPEN_ITEMS.md,
   docs/CONSOLE.md); HEL1-ELEC-002 Rev C.4; 201 tests.
+- **v0.9.8:** third outside look: six abort reasons that no test made
+  happen now have tests (`Operator`, `ArmKeyOff`, `ValvesSwitchOff`,
+  `IgniterSwitchOff`, `FireCheckFailed`, `ChilldownTimeout`); CI job with
+  ASan + UBSan, JUnit results kept; `docs/TESTS.md` and
+  `tools/docgen/test_map.py --check` (an abort reason without a test fails
+  CI); OPEN_ITEMS status per item; sensor list Rev A in `docs/sensors/`;
+  schematic pin-map notes say Rev C.4; 208 tests. No change to firmware
+  behaviour, protocol, log format or settings keys.
 
 ### 4.4 Build and test
 
