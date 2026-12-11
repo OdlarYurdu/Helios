@@ -9,6 +9,8 @@ Checks, both modes:
     (AbortReason::X) by at least one test;
   * the test count in README, HANDOFF and the review request matches the
     sources;
+  * the software version in HANDOFF, the review request and the newest
+    CHANGELOG release heading matches project(... VERSION) in CMakeLists.txt;
   * (--check) the generated part of docs/TESTS.md is up to date.
 
 Python standard library only.
@@ -60,6 +62,16 @@ COUNT_PATTERNS = [
     ("docs/REVIEW_REQUEST_AZ.md", r"(\d+) test proqramı \((\d+) test\)", 2, 1),
 ]
 
+# Live statements of the software version. The newest "## vX.Y.Z" heading of
+# the CHANGELOG is the release the sources are at (work after it sits under
+# "## Unreleased" above it).
+VERSION_PATTERNS = [
+    ("docs/HANDOFF.md", r"State as of \*\*v(\d+\.\d+\.\d+)"),
+    ("docs/HANDOFF.md", r"## 4\. Software state \(v(\d+\.\d+\.\d+)\)"),
+    ("docs/REVIEW_REQUEST_AZ.md", r"\| Proqram \| v(\d+\.\d+\.\d+) \|"),
+    ("CHANGELOG.md", r"^## v(\d+\.\d+\.\d+)"),
+]
+
 TEST_RE = re.compile(r"^TEST\((\w+)\)\s*\{(.*?)(?=^TEST\(|\Z)", re.S | re.M)
 
 
@@ -79,6 +91,19 @@ def abort_reasons():
     body = re.search(r"enum class AbortReason : uint8_t \{(.*?)\};", text, re.S).group(1)
     names = re.findall(r"^\s*(\w+)\s*(?:=\s*\d+\s*)?,", body, re.M)
     return [n for n in names if n != "None"]
+
+
+def check_versions():
+    cmake = (ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    version = re.search(r"project\(\w+ VERSION (\d+\.\d+\.\d+)", cmake).group(1)
+    errors = []
+    for rel, pat in VERSION_PATTERNS:
+        m = re.search(pat, (ROOT / rel).read_text(encoding="utf-8"), re.M)
+        if not m:
+            errors.append(f"{rel}: version not found ({pat})")
+        elif m.group(1) != version:
+            errors.append(f"{rel}: says v{m.group(1)}, CMakeLists.txt says {version}")
+    return version, errors
 
 
 def generate(programs, reasons):
@@ -115,6 +140,8 @@ def main():
     reasons = abort_reasons()
     part, total, missing = generate(programs, reasons)
     errors = [f"AbortReason::{r} is not asserted by any test" for r in missing]
+    version, version_errors = check_versions()
+    errors += version_errors
 
     for rel, pat, gt, gp in COUNT_PATTERNS:
         found = list(re.finditer(pat, (ROOT / rel).read_text(encoding="utf-8")))
@@ -140,7 +167,7 @@ def main():
 
     for e in errors:
         print("ERROR:", e)
-    print(f"{total} tests in {len(programs)} programs; {len(reasons)} abort reasons, "
+    print(f"v{version}: {total} tests in {len(programs)} programs; {len(reasons)} abort reasons, "
           f"{len(reasons) - len(missing)} asserted by a test")
     sys.exit(1 if errors else 0)
 

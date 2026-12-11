@@ -1,0 +1,28 @@
+# clang-tidy for the code that runs the stand: common/src (shared core),
+# firmware/drivers and the log decoder. CI runs it with every warning as an
+# error (job static-analysis in .github/workflows/build.yml); the console
+# (gui/) and the simulator are not checked.
+#
+# Left out, with the reason:
+#   bugprone-easily-swappable-parameters  style: many (float, float) APIs
+#   bugprone-narrowing-conversions        covered by -Wconversion in firmware
+#   bugprone-implicit-widening-of-multiplication-result  small constant sizes
+#   bugprone-branch-clone                 style: parallel switch cases kept apart on purpose
+#   clang-analyzer-optin.performance.Padding  constant tables, fields kept in
+#       reading order; RAM is not short (RAM2 337 KB free, CI prints it)
+#   clang-analyzer-optin.core.EnumCastOutOfRange  enums from the link and the
+#       SD log are uint8_t-based: any byte is a valid value and unknown ones
+#       are handled (AckResult::Unknown, "Event N")
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-branch-clone,
+  clang-analyzer-*,
+  -clang-analyzer-optin.performance.Padding,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+  performance-*
+WarningsAsErrors: '*'
+HeaderFilterRegex: '(common/include|firmware/drivers)/'

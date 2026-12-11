@@ -53,7 +53,8 @@ values are in [`common/include/helios/config.h`](../common/include/helios/config
 ## Next steps
 
 1. Build the PCU and A20 / A21 to the schematic, then the first power-on with the bench firmware
-   ([firmware/BENCH.md](../firmware/BENCH.md)): each bus one by one.
+   ([firmware/BENCH.md](../firmware/BENCH.md)): each bus one by one, each session recorded
+   in a copy of [firmware/BENCH_LOG.md](../firmware/BENCH_LOG.md).
 2. Calibrate on the stand (open item 12) and write the values into the settings file.
 3. Close the other open items above.
 

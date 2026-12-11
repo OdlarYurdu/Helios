@@ -50,8 +50,11 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Tests | `tests/`, `firmware/test/` | 208 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
-**There is no simulator program any more** (removed in v0.9.0). The stand
-model lives in `tests/plant/` and is linked only into test executables.
+**No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
+console (SIM box) was removed in v0.9.0. The stand model lives in
+`tests/plant/` and is linked into the test programs and, since v0.9.7, into
+one PC tool: `helios1-pcu-sim` ([PCU_SIM.md](PCU_SIM.md)), which plays the
+PCU on 127.0.0.1 for the unchanged console. It is never built for the Teensy.
 
 Link: UDP over fiber Ethernet (two 100BASE-FX converters). PCU 10.10.0.10:5005,
 laptop 10.10.0.2:5006. Console heartbeat every 50 ms; PCU aborts after 250 ms
@@ -390,7 +393,10 @@ cd firmware && pio run -e teensy41 && pio run -e bench     # Teensy builds (CI d
 ```
 
 CI (`.github/workflows/`): `build.yml` (Linux + Qt, no-Qt build, ASan +
-UBSan build, both PlatformIO envs, `tools/docgen/test_map.py --check`),
+UBSan build, clang-tidy (`.clang-tidy`), both PlatformIO envs with the
+Teensy memory table (`tools/ci/teensy_memory.py`, fails under 32 KB of
+stack room), `tools/docgen/test_map.py --check`: abort reasons, test count,
+version),
 `windows.yml` (MSVC, tests, zip; attaches the zip on a `v*` tag). What each
 test program covers, every abort reason with its tests, and what the tests
 cannot show: [TESTS.md](TESTS.md). A new abort reason needs a test that

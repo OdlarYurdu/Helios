@@ -73,6 +73,10 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
    `out V10 on`. A `FAIL` line means U3, U9 or the WDT OK wire is wrong: do
    not flash the PCU firmware until it is fixed.
 
+Record each session in a copy of [BENCH_LOG.md](BENCH_LOG.md) (the same
+steps with their expected values, a column for what was measured, the
+firmware, boards and instruments used), kept in `firmware/bench-logs/`.
+
 The pin map in `src/pins.h` is the one of the wiring schematic Rev B.4
 ([`hardware/`](../hardware/)): check the board against the schematic before
 step 1. If A20 is not answering, DO_EN stays low and `out` switches nothing.

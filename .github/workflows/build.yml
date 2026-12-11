@@ -19,7 +19,7 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --output-junit test-results.xml
-      - name: Every abort reason has a test, test counts and docs/TESTS.md up to date
+      - name: Every abort reason has a test; test count, version and docs/TESTS.md up to date
         run: python3 tools/docgen/test_map.py --check
       - name: Keep the test results
         if: always()
@@ -82,6 +82,27 @@ jobs:
       - name: Install PlatformIO
         run: pip install platformio
       - name: Build PCU firmware
-        run: cd firmware && pio run -e teensy41
+        shell: bash
+        run: cd firmware && pio run -e teensy41 | tee ../teensy41.txt
       - name: Build bench firmware
-        run: cd firmware && pio run -e bench
+        shell: bash
+        run: cd firmware && pio run -e bench | tee ../bench.txt
+      - name: Teensy memory (fails below 32 KB left for the stack)
+        run: python3 tools/ci/teensy_memory.py teensy41.txt bench.txt
+
+  static-analysis:
+    # clang-tidy on the code that runs the stand: common/src, firmware/drivers
+    # and the log decoder. Checks and the reasons for those left out: .clang-tidy.
+    # Any finding fails the job.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang-tidy
+        run: sudo apt-get update && sudo apt-get install -y clang-tidy
+      - name: Configure (compile_commands.json)
+        run: cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+      - name: clang-tidy
+        run: |
+          clang-tidy --version
+          ls common/src/*.cpp firmware/drivers/*.cpp tools/helios1-logdecode.cpp |
+            xargs -P4 -n1 clang-tidy -p build --quiet
