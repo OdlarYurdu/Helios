@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.5 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.3.
+first, then the files it points to. State as of **v0.9.6 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.3.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -275,7 +275,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.5)
+## 4. Software state (v0.9.6)
 
 ### 4.1 Firmware architecture
 
@@ -355,6 +355,12 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   CONVST pin is a PWM pin and a test checks every pin is used once; A20 /OE
   through an inverter; PT-28D / VT-33 names give the peak full scale;
   stale comments (CAN2, 4:1, ET-36, Rev B.2); 193 tests.
+- **v0.9.6:** outside review (other AI, `docs/REVIEW_REQUEST_AZ.md`): K1/K2
+  aux watched until SAFING (`ContactorFailed`, contactor no longer driven);
+  dynamic RMS slides in 10 ms steps; pulse speed = median of 5 periods;
+  repeated command datagram answered, not run again (ABORT always runs);
+  open-load only on live outputs; pressure limits hidden by `ambient.bar_a`
+  refused; MAX31856 negative rounding; KiCad 10 ERC on B.4 = 0; 200 tests.
 
 ### 4.4 Build and test
 
