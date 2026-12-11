@@ -2,7 +2,23 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — 11 Dec — HEL1-ELEC-002 Rev C.4
+## Unreleased — 11 Dec — PCU simulator; HEL1-ELEC-002 Rev C.4
+
+### PCU simulator
+
+- New PC tool **`helios1-pcu-sim`** ([docs/PCU_SIM.md](docs/PCU_SIM.md)): the
+  PCU's own code (sequencer, link runtime, SD log writer) with the stand
+  model of the tests in place of the hardware. The console connects with
+  `--pcu 127.0.0.1` and runs the whole sequence; switches (E-stop, ARM,
+  VALVES, IGNITER) and the 13 model faults are set in the simulator's
+  terminal. The protocol has no simulator command and the console is
+  unchanged; the simulator listens on 127.0.0.1 only, so it cannot answer
+  in place of the real PCU. It writes the SD log the PCU would
+  (`helios1-logdecode` reads it). Checked end to end: a 3 s burn from SAFE
+  to SAFE over UDP (Pc 20 bar(a) in mainstage), E-stop abort from ARMED.
+  The v0.9.0 decision stands: no simulator inside the console or the firmware.
+
+### HEL1-ELEC-002 Rev C.4
 
 Documents only; software v0.9.6 and wiring Rev B.4 unchanged.
 

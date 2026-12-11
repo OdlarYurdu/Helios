@@ -7,8 +7,10 @@ Software for the HELIOS 1 engine test stand (LOX / 90 % ethanol, electric pumps 
 **26 krpm**).
 
 **Status (Dec 2026):** this is the software that runs the real stand: the PCU
-firmware (Teensy 4.1) and the operator console. There is no simulator program:
-the stand model is only used inside the automated tests. Since v0.9 the
+firmware (Teensy 4.1) and the operator console. To try the console without
+hardware, the separate PC tool `helios1-pcu-sim` runs the PCU's code with the
+stand model of the tests ([PCU simulator](docs/PCU_SIM.md)); it is never part
+of the firmware and answers on 127.0.0.1 only. Since v0.9 the
 firmware follows the **wiring schematic Rev B.4** ([`hardware/`](hardware/)) pin for pin.
 The hardware is not built yet: every driver is tested on a PC against fake
 chips, and the firmware builds for the Teensy in CI, but **it has not run on a
@@ -26,6 +28,7 @@ The newest version is always on [Releases → latest](https://github.com/OdlarYu
 | **Shared core** | `common/` | Channel list (78 channels, sensor list Rev B, with redundant groups), outputs and inputs, link protocol, abort limits, the limits file reader, the test sequencer, SD log format and `PcuRuntime` (link + logging around the sequencer). Plain C++17, no Qt, no heap: the Teensy and the PC compile the same files. |
 | **PCU firmware** | `firmware/` | Teensy 4.1 (PlatformIO), wiring Rev B.4. Drivers for 5 × ADS131M08 (S1..S5, one DMA burst per conversion), AD7606 (dynamic Pc, vibration), 3 × ADS1220 (tank weights, thrust), 7 × MAX31865, 8 × MAX31856, 6 pulse inputs, 4 pack NTCs, both VESCs on CAN1, TVC servos, the A20 output stage (16 × 24 V with current read-back) and A21 inputs on I2C, the external watchdog kick, SD logging, the limits file and Ethernet UDP. A separate **bench firmware** checks each chip and output from a terminal for the first power-on. See [sensors](firmware/SENSORS.md), [actuators](firmware/ACTUATORS.md) and [bench](firmware/BENCH.md). |
 | **Ground station** | `gui/` | `helios1-ground`, the operator console (Qt 6). Flow diagram, live plots, commands, go/no-go list, event log, CSV recording. |
+| **PCU simulator** | `tools/pcu-sim/` | `helios1-pcu-sim`: the PCU's code (sequencer, link, SD log) with the stand model of the tests, on 127.0.0.1. Run the console against it (`--pcu 127.0.0.1`) to try every step and fault without hardware. See [PCU simulator](docs/PCU_SIM.md). |
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L` turns the PCU's binary SD log into CSV. See [SD log](docs/SDLOG.md). `helios1-logdecode --write-limits FILE` writes a fresh settings file with the built-in values. |
 | **Wiring** | `hardware/` | KiCad schematic Rev B.4 ([PDF](hardware/HELIOS1_wiring_schematic_RevB4.pdf)): PCU, sensor front ends, power, outputs, inputs. The firmware pin map is taken from it. |
 | **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file**, read at startup by the PCU (from its SD card) and the console: abort limits and the states they work in, timings, pump speeds, sensor ranges, nominal bands, hardware constants (VESC ids, pole pairs, servo centres, feedback calibration, K factors, NTC, Hall, load cell and output-stage calibration) and the PCU's IP address. No good file → no ARM. See [settings file](docs/LIMITS.md). |

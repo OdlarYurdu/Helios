@@ -322,6 +322,9 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   trip the overspeed limit); dynamic RMS slides in 10 ms steps over 50 ms.
 - A command datagram repeated by the network is answered, not run again
   (ABORT always runs).
+- **PCU simulator** `helios1-pcu-sim` (`tools/pcu-sim/`, docs/PCU_SIM.md):
+  PC tool only, the PCU's code + the test stand model, 127.0.0.1. Never put
+  simulator code in the console or the firmware (v0.9.0 decision).
 
 ### 4.3 Version history (short)
 
