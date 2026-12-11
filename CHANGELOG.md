@@ -2,10 +2,13 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.10 — 11 Dec — VESC fault abort, tank overpressure vents, Rev A archive
 
-**Protocol v10** (PCU firmware and console must come from the same release).
-SD log format 4 and the settings file are unchanged.
+**Protocol v10** (PCU firmware and console must come from the same release:
+flash the Teensy and install the console from this release together).
+SD log format 4 and the settings file are as in v0.9.9: the settings file on
+the SD card stays. Wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+223 tests.
 
 - **A pump controller fault stops the test** (D2, electronics decision 11
   Dec, HEL1-ELEC-001 §9 row 13): a VESC fault code keeps the new go/no-go
@@ -32,8 +35,9 @@ SD log format 4 and the settings file are unchanged.
   [docs/TRACEABILITY.md](docs/TRACEABILITY.md#differences-from-rev-a),
   OPEN_ITEMS 17–21) for the team to decide: pump outlet limit, VESC fault,
   motor temperature, thrust limit, sensor vote, tank overpressure vents late
-  in a burn, purge valve, ignition confirmation, raw SD logging. No code
-  change.
+  in a burn, purge valve, ignition confirmation, raw SD logging. D2, D4, D5
+  and D6 were decided by electronics in this release (bullets above); D1,
+  D3, D7, D8 and D9 are still open.
 
 ## v0.9.9 — 11 Dec — SD card log rule (protocol v9), traceability, console replay
 
