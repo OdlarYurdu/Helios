@@ -46,7 +46,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Ground station (Qt 6) | `gui/` | `helios1-ground`: flow diagram, plots, commands with 2-step confirm, go/no-go, event log, CSV recording |
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
-| Wiring | `hardware/` | KiCad 7 project Rev B.3 + `HELIOS1_wiring_schematic_RevB3.pdf` |
+| Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
 | Tests | `tests/`, `firmware/test/` | 192 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
@@ -63,7 +63,7 @@ design — **must work without software**.
 
 ---
 
-## 3. Wiring plan — schematic Rev B.3 (`hardware/`)
+## 3. Wiring plan — schematic Rev B.4 (`hardware/`)
 
 KiCad 7 project, 11 sheets: 1 overview, 2–3 motor power ch1/ch2, 4 24 V +
 safety chain, 5 PCU (Teensy pin map), 6 pressures (AFE-S1/S2), 7 mixed
@@ -123,12 +123,12 @@ refuses ARM.
 
 | Pin | Signal | Pin | Signal |
 |---|---|---|---|
-| 0/1 | CAN2 — **reserved, unused** | 22/23 | CAN1 TX/RX (both VESCs) |
+| 0/1 | CAN2 RX / TX (CRX2 / CTX2) — **reserved, unused** | 22/23 | CAN1 TX/RX (both VESCs) |
 | 2, 3, 4 | HS0, HS1, HS2 pulse | 24 | DIO_INT (A21 TCA9555 INT, active low) |
 | 5 | WDT_KICK → U3 | 25 | SERVO2_PWM |
 | 6 | **DO_EN** (10 k pull-down) | 26 / 27 / 39 | MOSI1 / SCK1 / MISO1 (`SPI1.setMISO(39)` before `begin`) |
-| 7 | SERVO1_PWM | 28, 29, 32, 40 | CS_A0..CS_A3 (decoder address) |
-| 8 | ADC_SYNC (SYNC/RESET, all five AFEs) | 30 | FAST_CONVST (PWM 20 kHz, pull-down) |
+| 7 | SERVO1_PWM | 30, 29, 32, 40 | CS_A0..CS_A3 (decoder address) |
+| 8 | ADC_SYNC (SYNC/RESET, all five AFEs) | 28 | FAST_CONVST (FlexPWM3_1_B, 20 kHz, pull-down) |
 | 9 | DRDY_F = AD7606 BUSY | 31 | FAST_RST (active high, pull-down) |
 | 10 | CS_F (AD7606) | 33 | HS5 pulse |
 | 11/12/13 | SPI0 MOSI (n.c.) / MISO / SCK | 34 | DRDY_S (AFE-S1) |
@@ -188,7 +188,7 @@ side when they disagree.
 
 ### 3.7 A20 outputs (sheet IO_OUT, our design)
 
-U1 TCA9555 0x20 → U2/U3 74HC541 buffers (/OE from DO_EN_HW) → **16 ×
+U1 TCA9555 0x20 → U2/U3 74HC541 buffers (/OE = NOT DO_EN_HW through U4 74LVC1G04, 10 k pull-up on /OE) → **16 ×
 BTT6050-1ERA** (PROFET+ 24 V, single channel, own IS pin, DEN tied high via
 10 k). 10 k pull-down on every IN. IS per channel: 1.2 kΩ 0.1 % to 0 V,
 BZT52C5V6 (SOD-123, 370–500 mW; alt. MMSZ5232B) to 0 V (fault current 6–40 mA
@@ -248,6 +248,21 @@ Rev B.2 → **Rev B.3** (review of HEL1-ELEC-002 Rev C.1, 10 Dec 2026):
 2. Thresholds (PLACEHOLDER until the sponsor's datasheets): bias < 3 V =
    short, > 20 V = open (24 V compliance: an open input reads ~22–23 V).
    Typical bias 8–12 V. The AD7606 has no spare input any more (8/8).
+
+Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
+1. **FAST_CONVST pin 30 → 28, CS_A0 pin 28 → 30.** Pins 30, 31 and 32 have
+   no PWM on the Teensy 4.1 (`pwm_pin_info[]` in the Teensy core is empty
+   there), so `analogWrite(30, …)` did nothing: the AD7606 would never have
+   converted and every D channel (VT-33 abort included) would have stayed
+   stale. Pin 28 is FlexPWM3_1_B. Pin 29 (CS_A1) shares FlexPWM3 submodule 1:
+   keep it a plain GPIO. `pins.h` now has a `static_assert` that CONVST is
+   on a PWM pin.
+2. **A20 /OE inverted.** The 74HC541 /OE is active low; with DO_EN_HW wired
+   straight to it the outputs would have been off in normal work and live
+   after a watchdog trip. Now /OE = NOT DO_EN_HW through U4 74LVC1G04, with a
+   10 k pull-up on /OE (U4 missing or open = buffers Hi-Z = all off).
+3. "PROPOSED" pin notes and `*` marks removed: the pin map is final
+   (HEL1-ELEC-002 Rev C.3 §6.3).
 
 ---
 
@@ -374,9 +389,9 @@ regenerate the example file.
 | Sensor reading | `firmware/drivers/sensor_frontend.*`, `adc_scheduler.*`, `firmware/SENSORS.md` |
 | Outputs, inputs, VESC, servos | `firmware/drivers/io_stage.*`, `actuators.*`, `can_hub.*`, `firmware/ACTUATORS.md` |
 | Teensy glue | `firmware/src/sensors_teensy.cpp`, `actuators_teensy.cpp`, `main.cpp` |
-| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB3.pdf` |
+| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
 
 Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
 HEL1-ELEC-002 Rev C.2 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
 and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
-(26 krpm, Dec 2026), wiring schematic Rev B.3 (10 Dec 2026).
+(26 krpm, Dec 2026), wiring schematic Rev B.4 (11 Dec 2026).
