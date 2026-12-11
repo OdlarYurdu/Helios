@@ -8,10 +8,10 @@
 | Tarix | 11 dekabr 2026 |
 | Hazırlayan | Elektronika komandası (Hacı Aşurov + komanda yoldaşı) |
 | Əvəz edir | Rev C.3 və Rev C.2 (11 dek 2026), Rev C.1 və Rev C (10 dek 2026). Rev C kimi, Rev A-nın (11 noy 2026) §5.2 və §6.2–6.6 bölmələrini əvəz edir və §7.5-ə 7-ci addımı əlavə edir. Rev A-nın qalan bölmələri §0.4-dəki qeydlərlə qüvvədə qalır. |
-| Əsas götürülüb | Sensor siyahısı Rev B (1 dek 2026); naqil sxemi Rev B.4 (KiCad, 11 vərəq); PCU proqramı v0.9.6 |
+| Əsas götürülüb | Sensor siyahısı Rev A (11 dek 2026); naqil sxemi Rev B.4 (KiCad, 11 vərəq); PCU proqramı v0.9.6 |
 | Harada saxlanılır | GitHub **OdlarYurdu/Helios**, `docs/electronics/` qovluğu: Markdown mənbəyi, Word və PDF, İngilis və Azərbaycan dillərində. Sxem: `hardware/`. Proqram: `common/`, `firmware/`, `gui/`. |
 
-> **Niyə "Rev C.4".** Rev C 10 dekabrda sxem və proqramla tutuşdurularaq yoxlanıldı; üç yer Rev C.1-də düzəldildi. Rev C.2 live zero qaydasını düzəltdi və IEPE bias oxunuşunu əlavə etdi. Sonra v0.9.4 proqramının yoxlanması testlərin görə bilmədiyi iki aparat xətası tapdı: AD7606-nın çevirmə siqnalı Teensy-nin PWM-i olmayan pinində idi, A20-nin çıxış buferləri isə tərsinə aktivləşirdi; Rev C.3 sxem Rev B.4-dəki düzəlişləri yazır. Ardınca v0.9.5 proqramı kənardan yoxlanıldı. Rev C.4 bundan sonra v0.9.6 proqramında dəyişənləri (kontaktorlar bütün sınaq boyu izlənir, vibrasiya RMS-i daha tez yenilənir, impuls girişləri filtrlənir) və yeni açıq məsələləri yazır (§0.2). Sxem hələ də Rev B.4-dür. Rev C adı belə seçilmişdi: sensor siyahısı Rev B-də, sxem isə Rev B…B.4-dədir. ELEC-002 Rev B yoxdur ki, heç kim onları qarışdırmasın.
+> **Niyə "Rev C.4".** Rev C 10 dekabrda sxem və proqramla tutuşdurularaq yoxlanıldı; üç yer Rev C.1-də düzəldildi. Rev C.2 live zero qaydasını düzəltdi və IEPE bias oxunuşunu əlavə etdi. Sonra v0.9.4 proqramının yoxlanması testlərin görə bilmədiyi iki aparat xətası tapdı: AD7606-nın çevirmə siqnalı Teensy-nin PWM-i olmayan pinində idi, A20-nin çıxış buferləri isə tərsinə aktivləşirdi; Rev C.3 sxem Rev B.4-dəki düzəlişləri yazır. Ardınca v0.9.5 proqramı kənardan yoxlanıldı. Rev C.4 bundan sonra v0.9.6 proqramında dəyişənləri (kontaktorlar bütün sınaq boyu izlənir, vibrasiya RMS-i daha tez yenilənir, impuls girişləri filtrlənir) və yeni açıq məsələləri yazır (§0.2). Sxem hələ də Rev B.4-dür. Hər sənədin öz hərfi var: sensor siyahısı Rev A, naqil sxemi Rev B…B.4, bu sənəd isə Rev C…C.4-dür, ona görə heç kim onları qarışdırmır. (Komandanın 1 dekabr tarixli sensor siyahısının adı Rev B idi; 11 dekabrda sxemə uyğunlaşdırıldı və Rev A adlandırıldı: `docs/sensors/`.)
 
 ## 0. Xülasə
 
@@ -21,7 +21,7 @@ Bu sənəd HELIOS 1 sınaq stendinin elektronikasının nəyi ölçdüyünü, ha
 
 | § | Mövzu | Rev A (11 noy) | Rev C … C.4 (10–11 dek) |
 |---|---|---|---|
-| 5.2 | Kanal siyahısı | 39 ID-li siyahıdan 46 siqnal | Sensor siyahısı Rev B-dən 78 kanal: kritik sensorlar ikiqat, PT-28 + 2 × PT-29 "3-dən 2" səsvermə ilə, LP-06 nöqtəvi səviyyələr, ZT-40 servo əks-əlaqəsi |
+| 5.2 | Kanal siyahısı | 39 ID-li siyahıdan 46 siqnal | Sensor siyahısı Rev A-dən 78 kanal: kritik sensorlar ikiqat, PT-28 + 2 × PT-29 "3-dən 2" səsvermə ilə, LP-06 nöqtəvi səviyyələr, ZT-40 servo əks-əlaqəsi |
 | 6.2 | Çeviricilər | 5 × ADS131M08 (biri 32 kSPS) + 6 × MAX31865 | 5 × ADS131M08 4 kSPS + AD7606 20 kSPS + 3 × ADS1220 + 7 × MAX31865 + 8 × MAX31856 |
 | 6.3 | Pin xəritəsi | Təklif, 6 boş pin | Son variant. CAN2-dən (ehtiyatda) başqa boş pin qalmayıb. `pins.h` və PCU vərəqi ilə eynidir |
 | 6.4 | Çıxışlar | 16 çıxış, hissələr seçilməyib | Eyni 16 çıxış. TCA9555 + 2 × 74HC541 + 16 × BTT6050-1ERA; cərəyan 2 × ADS7828 ilə geri oxunur, hər IS pinində qoruyucu sıxıcı (clamp) var |
@@ -42,7 +42,7 @@ Kənar yoxlama v0.9.5 proqramını, sxemi və bu sənədi yoxladı. Hər tapınt
 | 6.5 | İmpuls girişləri ~433 Hz | Sürət = **son 5 periodun medianı** | İki həqiqi kənar arasında bir küy kənarı iki qısa period verir; bu overspeed kimi görünə bilərdi |
 | 6.4, 6.4.1 | OUT15 24V_AUX-da boşdur; open load = yanılı, amma < 20 mA | OUT15-i **E-stop kəsmir: ona klapan qoşulmamalıdır**. Open load yalnız cərəyan çəkə bilən çıxışlar üçün bildirilir (DO_EN saxlanmayıb, qida açarı açıqdır) | OUT15-ə purge klapanı planlaşdırılırdı. VALVES açarı sönülü klapan "open" kimi göstərilirdi |
 | 6.6.1 | TPS3431, SET1 = DO_EN | Eyni; bu çipdə **SET0 pini yoxdur** (8 pin: VDD, CWD, EN, GND, SET1, WDI, WDO, ENOUT) | Yoxlama SET0-ın yerə bağlanmasını istəyirdi. O pin TPS3430-dadır (window watchdog) |
-| 1, 11, Əlavə A | Proqram v0.9.5 | Proqram v0.9.6; açıq məsələlər 4 (filtr) və 16–18 | |
+| 1, 11, Əlavə A | Proqram v0.9.5; sensor siyahısı "Rev B" (1 dek) | Proqram v0.9.6; **sensor siyahısı Rev A** (11 dek, `docs/sensors/`); açıq məsələlər 4 (filtr) və 16–18 | Komandanın 1 dekabr siyahısı sxemə uyğunlaşdırıldı və Rev A adlandırıldı: hər sənədin öz hərfi var (sensorlar A, sxem B, bu sənəd C) |
 
 **Rev C.2 → Rev C.3 (11 dek 2026)**
 
@@ -97,7 +97,7 @@ Bunlar 10–11 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3 → B
 ### 0.4 Bu sənədin dəyişmədiyi şeylər
 
 - §1–§4 (nasos gücü, mühərrik, kontroller, batareya) burada yenilənmir. Orada hələ 55 krpm və Lehner mühərriki yazılıb; nasos indi 26 krpm-də işləyir, mühərriki və kontrolleri isə nasos komandası seçir. Nasos komandası mühərriki, kontrolleri və nasos əyrisini göndərəndə bu bölmələr yenilənəcək.
-- §5.3–5.5 qüvvədə qalır, Sensor siyahısı Rev B başqa hissə göstərən yerlər istisna olmaqla. Hissə nömrələri və qiymətlər Sensor siyahısı Rev B-dədir.
+- §5.3–5.5 qüvvədə qalır, Sensor siyahısı Rev A başqa hissə göstərən yerlər istisna olmaqla. Hissə nömrələri və qiymətlər Sensor siyahısı Rev A-dədir.
 - §6.7: abort hədləri indi `config/helios1-limits.txt` parametr faylındadır; çoxu hələ müvəqqəti dəyərlərdir. Rev A-dakı 62 krpm həddi indi 30 krpm yuxarı / 22 krpm aşağı həddidir (nasos komandası təsdiqləməlidir).
 - §6.6: ES1, SW1–SW3 açarları və KS1, KA1, KV1, KI1 releləri dəyişməyib. §7: W1–W16 kabelləri qalır; W13-ün 7-ci damarı uzaqdan watchdog sıfırlaması üçün təklif olunur (§6.6.3).
 
@@ -105,7 +105,7 @@ Bunlar 10–11 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3 → B
 
 | Mənbə | Ondan nə götürdük |
 |---|---|
-| Sensor siyahısı Rev B (1 dek 2026) | Sensor ID-ləri, diapazonlar, hissələr, hansı sensorların ikiqat olduğu. Ən son sensor siyahısıdır və Rev A §5.2-dən üstündür. |
+| Sensor siyahısı Rev A (11 dek 2026) | Sensor ID-ləri, diapazonlar, hissələr, hansı sensorların ikiqat olduğu. Ən son sensor siyahısıdır və Rev A §5.2-dən üstündür. |
 | Naqil sxemi Rev B.4 (11 dek 2026) | Lövhələr, mikrosxemlər, şəbəkələr (net), pin xəritəsi. 11 vərəq. KiCad ERC (`--severity-all`): Rev B.4-də 0 pozuntu (KiCad 10.0.8, 11 dek; hesabat `hardware/wiring/erc/`-dədir). Bütün simvol pinləri passive-dir, ona görə ERC yalnız bağlantıları yoxlayır; pin xəritəsini netlist müqayisəsi (B.4 B.3 ilə: yalnız FAST_CONVST və CS_A0 yerini dəyişib) və `pins.h` yoxlayır. KiCad 7/8/9-da açılır, EasyEDA Pro-ya import olunur. |
 | PCU proqramı v0.9.6 | `firmware/src/pins.h` (pinlər), `common/src/channels.cpp` (kanal siyahısı və DAQ xəritəsi; §5.2-dəki cədvəl ondan `tools/docgen/channel_table.py` ilə yaradılır), `common/include/helios/io.h` (çıxışlar, girişlər), `config/helios1-limits.txt` (parametrlər və hədlər). |
 | Datasheet-lər | TI TPS3431 (watchdog vaxtı), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 və MAX31856, TI AMC1311B. |
@@ -464,5 +464,6 @@ Rev A-nın 6-cı addımından sonra əlavə et. Burada **bench firmware** istifa
 | Hədlər və parametrlər (abort hədləri, bölücülər, `batt.broken_below_v`, `dyn.iepe_*`) | `config/helios1-limits.txt`, izahı `docs/LIMITS.md`-də |
 | Bench firmware və onun əmrləri (`wdt trip`, IEPE bias göstərən `status`) | `firmware/BENCH.md` |
 | Yeni komanda üzvü üçün ümumi baxış | `docs/HANDOFF.md` |
+| Sensor siyahısı Rev A (Excel, Markdown, orijinallar) | `docs/sensors/` |
 | Kənar yoxlama: tapşırıq və v0.9.6-da nə dəyişdi | `docs/REVIEW_REQUEST_AZ.md`, `CHANGELOG.md` (v0.9.6) |
 | Bu sənədləri yenidən yaratmaq | `tools/docgen/build_docs.sh` |

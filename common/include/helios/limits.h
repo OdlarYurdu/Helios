@@ -43,7 +43,7 @@
 namespace helios {
 
 constexpr size_t kMaxRedlines = 32;          // Sequencer::persist_ size
-constexpr size_t kMaxLimitsFileBytes = 65536;  // the Rev B example is ~31 kB
+constexpr size_t kMaxLimitsFileBytes = 65536;  // the example file is ~33 kB
 constexpr const char* kLimitsFileName = "helios1-limits.txt";
 
 enum class LimitsError : uint8_t {

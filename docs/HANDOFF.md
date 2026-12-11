@@ -331,7 +331,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 ### 4.3 Version history (short)
 
 - v0.7.0: one settings file for everything; pumps 26 krpm.
-- v0.8.0: sensor list Rev B, 78 channels, voting, IT-36 300 A/300 ms in
+- v0.8.0: sensor list Rev A, 78 channels, voting, IT-36 300 A/300 ms in
   START, gauge/absolute, FT-14 calculated. **Merged but never released;
   shipped inside v0.9.0.**
 - **v0.9.0 (10 Dec 2026):** schematic Rev B.1 fixed and added; pin map =
@@ -434,7 +434,7 @@ linked from the README; keep both in step.)
 | Teensy glue | `firmware/src/sensors_teensy.cpp`, `actuators_teensy.cpp`, `main.cpp` |
 | Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
 
-Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
+Source documents the numbers come from: Sensor list Rev A (11 Dec 2026, `docs/sensors/`),
 HEL1-ELEC-002 Rev C.4 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
 and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
 (26 krpm, Dec 2026), wiring schematic Rev B.4 (11 Dec 2026).

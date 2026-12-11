@@ -32,7 +32,7 @@ namespace helios {
 // 2: TVC servo commands + ZT-40 channels; 3: limits file status;
 // 4: actuator health in Telemetry, Limits message, limit bypass;
 // 5: Limits pages carry a kind and the channel ranges / nominal bands, more keys;
-// 6: sensor list Rev B: 78 channels, sensor groups, redlines without a pair and with
+// 6: sensor list Rev A: 78 channels, sensor groups, redlines without a pair and with
 //    a START hold time, channel pressure reference, group warnings, FT-14 cross-check.
 // 7: wiring Rev B.1: abort reason OutputStageLost, act:: bits 11-14 (A20/A21);
 //    SIM commands and the SIM flag removed (layout unchanged).

@@ -65,7 +65,7 @@ The numbers below are the built-in values. The PCU takes the limit values, the
 pump speeds from `helios1-limits.txt` on its SD card, read once at power-on
 ([LIMITS.md](LIMITS.md)). The file cannot add or remove a limit.
 
-A **group** is two or three units on one point (sensor list Rev B); the
+A **group** is two or three units on one point (sensor list Rev A); the
 limit uses their voted value (next section). The limit key is the group tag.
 
 | Sensor (group: units) | Stops the test when | Active in | Persist | Status |
@@ -101,7 +101,7 @@ until EL sets it from the pack and contactor ratings.
 
 ## Redundant sensors (vote)
 
-Rule from "Electronics: sensors and communication" §5, extended to the Rev B
+Rule from "Electronics: sensors and communication" §5, extended to the sensor list Rev A
 groups (`kGroups` in `channels.cpp`):
 
 - three healthy units (chamber pressure) → the **median**: one stuck unit
@@ -125,7 +125,7 @@ channel's unit. A wrong setting shifts the value by 1 atm (see LIMITS.md).
 
 ## FT-14: calculated LOX flow
 
-FT-14 has no meter in Rev B. The PCU calculates it every tick from the
+FT-14 has no meter in sensor list Rev A. The PCU calculates it every tick from the
 injector drop (PT-15 + ambient − Pc median, CdA `ft14.cda_mm2`) and in
 MAINSTAGE compares it with the fall of LT-06 over 1 s: more than 20 % apart is
 a *FlowMismatch* warning, never an abort. The stand model in the tests gives

@@ -507,7 +507,7 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\nversion = 3\nredline.PT-28.low.ms = 0\n", LimitsError::OutOfRange, 3},
         {"format = 1\nversion = 3\nredline.PT-28.middle = 5\n", LimitsError::UnknownKey, 3},
         {"format = 1\nversion = 3\nredline.PT-01.high = 5\n", LimitsError::UnknownKey, 3},  // no redline on PT-01
-        {"format = 1\nversion = 3\nredline.PT-29.low = 18\n", LimitsError::UnknownKey, 3},  // no such tag in Rev B
+        {"format = 1\nversion = 3\nredline.PT-29.low = 18\n", LimitsError::UnknownKey, 3},  // no such tag in sensor list Rev A
         {"format = 1\nversion = 3\nredline.PT-29-1.low = 18\n", LimitsError::UnknownKey, 3},  // group member: use PT-28
         {"format = 1\nversion = 3\nredline.PT-07-2.high = 5\n", LimitsError::UnknownKey, 3},  // group member: use PT-07
         {"format = 1\nversion = 3\nredline.IT-36-1.high.start_ms = 6000\n", LimitsError::OutOfRange, 3},

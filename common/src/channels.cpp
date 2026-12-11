@@ -4,8 +4,8 @@
 
 namespace helios {
 
-// Ranges and parts: HELIOS 1 sensor list Rev B (1 Dec 2026). The pressure
-// ranges are Rev B's (PT-28 0 .. 40 bar(a)); some display ranges are the
+// Ranges and parts: HELIOS 1 sensor list Rev A (11 Dec 2026). The pressure
+// ranges are the sensor list's (PT-28 0 .. 40 bar(a)); some display ranges are the
 // sensor's useful range rather than its rating: ST 0 .. 40 krpm (26 krpm set
 // point), a +-100 g / +-500 g accelerometer cannot reach 100 / 500 g rms, so
 // VT-12 / VT-19 0 .. 70 and VT-33 0 .. 350 g rms.
@@ -32,7 +32,7 @@ const ChannelInfo kChannels[kChannelCount] = {
     {"PT-03-2",  "Regulator outlet pressure (2)",   Unit::Bar,     0,  10, Role::ControlAbort, "S2.0", Signal::Ratiometric},
     {"PT-04",    "LOX tank pressure",               Unit::Bar,     0,  10, Role::Abort,        "S1.1", Signal::Loop4to20mA},
     {"TT-05",    "LOX tank temperature",            Unit::DegC, -200,  50, Role::Monitor,      "R.1",  Signal::Rtd},
-    {"LT-06",    "LOX tank level",                  Unit::Percent, 0, 100, Role::Abort,        "L.0",  Signal::LoadCell},  // Rev B: Monitor; abort on low level (redlines.cpp)
+    {"LT-06",    "LOX tank level",                  Unit::Percent, 0, 100, Role::Abort,        "L.0",  Signal::LoadCell},  // sensor list: Monitor; abort on low level (redlines.cpp)
     {"LP-06-25", "LOX level 25 % point",            Unit::Wet,     0,   1, Role::Monitor,      "S5.3",   Signal::PointLevel},
     {"LP-06-50", "LOX level 50 % point",            Unit::Wet,     0,   1, Role::Monitor,      "S5.4",   Signal::PointLevel},
     {"LP-06-75", "LOX level 75 % point",            Unit::Wet,     0,   1, Role::Monitor,      "S5.5",   Signal::PointLevel},
@@ -40,7 +40,7 @@ const ChannelInfo kChannels[kChannelCount] = {
     {"PT-07-1",  "Fuel tank pressure (1)",          Unit::Bar,     0,  10, Role::Abort,        "S1.7", Signal::Ratiometric},
     {"PT-07-2",  "Fuel tank pressure (2)",          Unit::Bar,     0,  10, Role::Abort,        "S2.1", Signal::Ratiometric},
     {"TT-08",    "Fuel tank temperature",           Unit::DegC,  -20,  80, Role::Monitor,      "R.2",  Signal::Rtd},
-    {"LT-09",    "Fuel tank level",                 Unit::Percent, 0, 100, Role::Abort,        "L.1",  Signal::LoadCell},  // Rev B: Monitor; abort on low level (redlines.cpp)
+    {"LT-09",    "Fuel tank level",                 Unit::Percent, 0, 100, Role::Abort,        "L.1",  Signal::LoadCell},  // sensor list: Monitor; abort on low level (redlines.cpp)
     {"TT-10-1",  "LOX pump inlet temperature (1)",  Unit::DegC, -200,  30, Role::Abort,        "R.3",  Signal::Rtd},
     {"TT-10-2",  "LOX pump inlet temperature (2)",  Unit::DegC, -200,  30, Role::Abort,        "R.4",  Signal::Rtd},
     {"PT-11",    "LOX pump inlet pressure",         Unit::BarA,    0,  10, Role::Abort,        "S1.2", Signal::Loop4to20mA},

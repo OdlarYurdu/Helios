@@ -33,7 +33,7 @@ namespace helios {
 // vescFault); new Limits record. 3: Limits records are protocol v5 pages
 // (page kind, channel ranges and nominal bands, more keys). The reader takes
 // all three; format 2 Limits records are not decoded (other page layout).
-// 4: sensor list Rev B (78 channels): Sample adds groupWarn and the FT-14
+// 4: sensor list Rev A (78 channels): Sample adds groupWarn and the FT-14
 // level-derived flow; Limits records are protocol v6 pages. Older logs have
 // another channel table, so the reader takes format 4 only; decode them with
 // the helios1-logdecode of the release that wrote them (v0.7.x).

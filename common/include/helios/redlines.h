@@ -1,6 +1,6 @@
 // HELIOS 1 — abort limits (redlines).
 //
-// Source: HEL1-ELEC-002 Rev C.4 §6.7, channels from sensor list Rev B. A limit
+// Source: HEL1-ELEC-002 Rev C.4 §6.7, channels from sensor list Rev A. A limit
 // on a redundant group (kGroups) is checked against the group's vote
 // (readGroup). Limits the electronics team has set
 // are marked final; all others are PLACEHOLDERS until the owning team
@@ -70,7 +70,7 @@ struct VoteTolerance {
 };
 
 // Voting rule ("HELIOS 1 — Electronics: sensors and communication" §5,
-// sensor list Rev B group B):
+// sensor list Rev A group B):
 //   one healthy member      its value
 //   two healthy, agreeing   the average
 //   two healthy, apart      disagree; the value on the safe side (higher for
