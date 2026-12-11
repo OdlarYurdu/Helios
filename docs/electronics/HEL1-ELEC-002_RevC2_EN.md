@@ -1,17 +1,17 @@
 # HELIOS 1 — Electronics
 
-**Channel list, pin map, outputs, inputs and watchdog — for wiring schematic Rev B.2**
+**Channel list, pin map, outputs, inputs and watchdog — for wiring schematic Rev B.3**
 
 | | |
 |---|---|
-| Document | **HEL1-ELEC-002 Rev C.1** (English). Azerbaijani version: HEL1-ELEC-002_RevC1_AZ |
-| Date | 10 December 2026 |
+| Document | **HEL1-ELEC-002 Rev C.2** (English). Azerbaijani version: HEL1-ELEC-002_RevC2_AZ |
+| Date | 11 December 2026 |
 | Prepared by | Electronics team (Hacı Aşurov + teammate) |
-| Replaces | Rev C (10 Dec 2026). Like Rev C, it replaces §5.2 and §6.2–6.6 of Rev A (11 Nov 2026) and adds step 7 to §7.5. All other sections of Rev A stay, with the notes in §0.4. |
-| Based on | Sensor list Rev B (1 Dec 2026); wiring schematic Rev B.2 (KiCad, 11 sheets); PCU software v0.9.3 |
+| Replaces | Rev C.1 and Rev C (both 10 Dec 2026). Like Rev C, it replaces §5.2 and §6.2–6.6 of Rev A (11 Nov 2026) and adds step 7 to §7.5. All other sections of Rev A stay, with the notes in §0.4. |
+| Based on | Sensor list Rev B (1 Dec 2026); wiring schematic Rev B.3 (KiCad, 11 sheets); PCU software v0.9.4 |
 | Where to find it | GitHub **OdlarYurdu/Helios**, folder `docs/electronics/`: Markdown source, Word and PDF, in English and Azerbaijani. Schematic: `hardware/`. Software: `common/`, `firmware/`, `gui/`. |
 
-> **Why "Rev C.1".** Rev C was reviewed against the schematic and the software on 10 Dec. Three things needed fixing (§0.2). The rest of Rev C was correct and is unchanged. The name Rev C itself was chosen because the sensor list is at Rev B and the schematic at Rev B, B.1 and B.2: there is no ELEC-002 Rev B, so nobody mixes them up.
+> **Why "Rev C.2".** Rev C was reviewed against the schematic and the software on 10 Dec; three things were fixed in Rev C.1. A second review of C.1 found that its new rule "every channel that can stop the test has a live zero" was not true for two kinds of sensor: the IEPE sensors (VT-33, PT-28D) and the IT-36 Hall sensors. Rev C.2 corrects the rule, adds the IEPE bias read-back of schematic Rev B.3, and lists what is still open (§0.2). Everything else is unchanged. The name Rev C was chosen because the sensor list is at Rev B and the schematic at Rev B…B.3: there is no ELEC-002 Rev B, so nobody mixes them up.
 
 ## 0. Summary
 
@@ -19,7 +19,7 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 
 ### 0.1 What changed since Rev A
 
-| § | Topic | Rev A (11 Nov) | Rev C / C.1 (10 Dec) |
+| § | Topic | Rev A (11 Nov) | Rev C … C.2 (10–11 Dec) |
 |---|---|---|---|
 | 5.2 | Channel list | 46 signals from the 39-ID list | 78 channels from Sensor list Rev B: doubled critical sensors, PT-28 + 2 × PT-29 voted 2-of-3, LP-06 point levels, ZT-40 servo feedback |
 | 6.2 | Converters | 5 × ADS131M08 (one at 32 kSPS) + 6 × MAX31865 | 5 × ADS131M08 at 4 kSPS + AD7606 at 20 kSPS + 3 × ADS1220 + 7 × MAX31865 + 8 × MAX31856 |
@@ -29,7 +29,19 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 | 6.6 | Watchdog | 10 ms | 57–69 ms (TPS3431, CWD 100 pF). New latch U9: the outputs stay off until S2 WDT RESET |
 | 7.5 | Checkout | — | New step 7: watchdog trip test |
 
-### 0.2 What changed from Rev C to Rev C.1
+### 0.2 What changed after Rev C
+
+**Rev C.1 → Rev C.2 (11 Dec 2026)**
+
+| § | Rev C.1 said | Rev C.2 says | Why |
+|---|---|---|---|
+| 0.3 item 10, 6.2.1 | Every analog channel that can stop the test has a live zero | True for 4–20 mA, 0.5–4.5 V, ET-36, ZT-40 and the NTCs. **Not** for VT-33 / PT-28D (now covered by the bias read-back) and IT-36 (open item 12) | An IEPE output is AC-coupled: a cut cable reads 0 g rms, like a quiet sensor. IT-36 reads 0 A at 0 A and also with its supply lost |
+| 5.2.1, 6.2, 6.2.1 | AD7606 inputs 7 and 8 spare | **D.6 / D.7 = IEPE bias read-back** of PT-28D / VT-33 through R70 / R71 (schematic Rev B.3). Bias < 3 V = short, > 20 V = broken wire (PLACEHOLDER) | Gives the IEPE channels a real fault check. The AD7606 is now 8/8 |
+| 6.2.1 | AD7606 range not stated | AD7606 range **±5 V** (RANGE pin low) | The handover notes said ±10 V; schematic and code use ±5 V |
+| 1, 11, App. A | Schematic Rev B.2, software v0.9.3 | Schematic Rev B.3, software v0.9.4; new open items 12, 13 | v0.9.4 has the bias check and the settings `dyn.iepe_*` |
+
+**Rev C → Rev C.1 (10 Dec 2026)**
+
 
 | § | Rev C said | Rev C.1 says | Why |
 |---|---|---|---|
@@ -40,7 +52,7 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 
 ### 0.3 Decisions recorded here
 
-These came out of the schematic reviews of 10 December (Rev B → B.1 → B.2) and of Rev C. They are now in the schematic and the software.
+These came out of the schematic reviews of 10 December (Rev B → B.1 → B.2 → B.3) and of Rev C and C.1. They are now in the schematic and the software.
 
 1. Watchdog time 57–69 ms instead of 10 ms. The TPS3431 cannot go shorter: 100 pF is its smallest CWD. We accept it (reasons in §6.6.2).
 2. Watchdog latch U9 (74LVC1G74 + 74LVC1G08) and push-button S2 WDT RESET on the PCU box. After a trip the outputs stay off until S2 or power-off.
@@ -51,7 +63,8 @@ These came out of the schematic reviews of 10 December (Rev B → B.1 → B.2) a
 7. +5V_REF read-back on AFE-S3 input 6 through a 5:1 divider (4:1 gave 1.25 V, above the ±1.2 V ADC range).
 8. AFE-S2 DRDY on pin 38 as a backup, so one dead ADC board does not stop the others.
 9. Power-on states are set by resistors: pull-ups on CS_EN_S / CS_EN_T; pull-downs on DO_EN, FAST_CONVST, FAST_RST and both servo PWM pins.
-10. **New in C.1:** every analog channel that can stop the test has a live zero (§6.2.1): a healthy reading never reaches 0, so 0 always means a fault.
+10. **Live zero (C.1, corrected in C.2):** an analog channel that can stop the test should never read a healthy 0, so that 0 always means a fault (§6.2.1). This holds for the 4–20 mA and 0.5–4.5 V sensors, ET-36, ZT-40 and the NTCs. Two exceptions: (a) the IEPE sensors VT-33 and PT-28D are AC-coupled; they are checked through their DC bias instead (item 11). (b) IT-36 (HASS 400-S, OUT − REF read differentially) reads 0 A both at 0 A and when its supply is lost. This is **not detected yet** (§11 item 12).
+11. **New in C.2:** IEPE bias read-back (schematic Rev B.3). R70 / R71 (470 kΩ / 100 kΩ 1 % + 100 nF) take the DC bias of PT-28D / VT-33 at the A18 terminal to AD7606 inputs 7 / 8 (D.6 / D.7). Bias < 3 V = short, > 20 V = broken wire. Both thresholds are placeholders until the sensor datasheets arrive; the divider ratio is measured on the bench.
 
 ### 0.4 What this document does not change
 
@@ -65,8 +78,8 @@ These came out of the schematic reviews of 10 December (Rev B → B.1 → B.2) a
 | Source | What we took from it |
 |---|---|
 | Sensor list Rev B (1 Dec 2026) | Sensor IDs, ranges, parts, which sensors are doubled. It is the latest sensor list and wins over Rev A §5.2. |
-| Wiring schematic Rev B.2 (10 Dec 2026) | Boards, chips, nets, pin map. 11 sheets. KiCad 9 ERC: 0 violations. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
-| PCU software v0.9.3 | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
+| Wiring schematic Rev B.3 (10 Dec 2026) | Boards, chips, nets, pin map. 11 sheets. KiCad 9 ERC: 0 violations on Rev B.2; Rev B.3 checked by netlist, ERC to be re-run in KiCad 9. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
+| PCU software v0.9.4 | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
 | Datasheets | TI TPS3431 (watchdog time), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 and MAX31856, TI AMC1311B. |
 
 ## 5.2 Channel list (78 channels)
@@ -175,12 +188,13 @@ Tags ending in -1 / -2 or A / B are the two units of a doubled sensor. The two u
 | AFE-S3 (A13) | PT-18-2 | PT-20-2 | PT-29-2 | IT-35-1 | TT-38-2 | TT-39-2 | +5V_REF | ZT-40-1 |
 | AFE-S4 (A16), differential | IT-36-1A | ET-36-1A | IT-36-2A | ET-36-2A | IT-36-1B | ET-36-1B | IT-36-2B | ET-36-2B |
 | AFE-S5 (A17) | TT-38-1 | TT-39-1 | IT-35-2 | LP-06-25 | LP-06-50 | LP-06-75 | LP-06-100 | ZT-40-2 |
-| AD7606 (A10) | PT-28D | VT-33 | VT-12-1 | VT-12-2 | VT-19-1 | VT-19-2 | spare | spare |
+| AD7606 (A10) | PT-28D | VT-33 | VT-12-1 | VT-12-2 | VT-19-1 | VT-19-2 | PT-28D bias | VT-33 bias |
 | ADS1220 LC1–3 | LT-06 | LT-09 | WT-34 | — | — | — | — | — |
 | MAX31865 × 7 | TT-02 | TT-05 | TT-08 | TT-10-1 | TT-10-2 | TT-16 | TT-17 | — |
 | MAX31856 × 8 | TT-23 | TT-24 | TT-26-1 | TT-26-2 | TT-30 | TT-31-1 | TT-31-2 | TT-32 |
 
 - S3.6 is not a channel: it reads +5V_REF so the ratiometric sensors, pots and NTCs can be corrected.
+- D.6 and D.7 are not channels either: they read the DC bias of PT-28D and VT-33 (fault check, §6.2.1).
 - Pulse inputs: HS0 ST-12-1, HS1 ST-19-1, HS2 FT-21-1, HS3 ST-12-2, HS4 ST-19-2, HS5 FT-21-2. Teensy A0–A3: TT-37-1…4.
 - 3-wire RTDs: R.0, R.2, R.6; the rest are 4-wire.
 
@@ -193,7 +207,7 @@ Tags ending in -1 / -2 or A / B are the two units of a doubled sensor. The two u
 | AFE-S3 (A13) | ADS131M08 | 4 kSPS | 8/8 | 3 pressures, IT-35-1, TT-38-2, TT-39-2, +5V_REF read-back, ZT-40-1 |
 | AFE-S4 (A16) | ADS131M08, differential | 4 kSPS | 8/8 | Battery currents and voltages, A and B per string |
 | AFE-S5 (A17) | ADS131M08 | 4 kSPS | 8/8 | TT-38-1, TT-39-1, IT-35-2, LP-06 × 4, ZT-40-2 |
-| A10 | AD7606 | 20 kSPS | 6/8 | PT-28D, VT-33, VT-12 × 2, VT-19 × 2 |
+| A10 | AD7606 | 20 kSPS | 8/8 | PT-28D, VT-33, VT-12 × 2, VT-19 × 2, IEPE bias × 2 |
 | LC1–LC3 | 3 × ADS1220 | 20 SPS | 3/3 | LT-06, LT-09, WT-34 |
 | RTD | 7 × MAX31865 | ≈ every 72 ms | 7/7 | 7 × PT100 |
 | TC | 8 × MAX31856 | ≈ every 72 ms | 8/8 | 8 × type K |
@@ -205,7 +219,7 @@ Tags ending in -1 / -2 or A / B are the two units of a doubled sensor. The two u
 
 - The five ADS131M08 share one 8.192 MHz clock (Y1) and one SYNC line (pin 8), so all 40 inputs are sampled at the same instant.
 - The 18 slow chips (ADS1220, MAX31865, MAX31856) share SPI1. One chip is read every 4 ms, so each is read about every 72 ms.
-- No ADS131M08 input is spare. Spare: 2 AD7606 inputs, 1 output (OUT15), 5 inputs on A21.
+- No ADS131M08 or AD7606 input is spare. Spare: 1 output (OUT15), 5 inputs on A21.
 
 ### 6.2.1 Input stages (values at the sensor)
 
@@ -214,17 +228,20 @@ Tags ending in -1 / -2 or A / B are the two units of a doubled sensor. The two u
 | 4–20 mA | 56 Ω shunt (21 mA = 1.18 V), 30 mA PTC + BAV99 | < 3.6 mA broken wire, > 21 mA short |
 | 0.5–4.5 V ratiometric | 4:1 divider (30.0k / 10.0k, 0.1 %), 1 k / 100 nF filter | Divided by the measured +5V_REF; < 0.25 V or > 4.75 V = fault |
 | +5V_REF read-back (S3.6) | 5:1 divider (40.0k / 10.0k) → 1.0 V | Valid within ±5 % of 5 V |
-| IT-36 HASS 400-S | Differential input, divider 0.5 | ADC saturated either way = broken wire |
+| IT-36 HASS 400-S | Differential input, divider 0.5 | ADC saturated either way = broken wire. **Supply lost → reads 0 A: not detected** (§11 item 12) |
 | IT-35 ACS724 | 4:1 divider | < 0.1 V or > 4.9 V = fault |
 | ET-36 battery voltage | 49.0k / 1.00k (× 0.02) + AMC1311B isolation amplifier. Taps the pack **after the fuse, before K1** | **< 30 V = broken wire, pack unplugged or fuse blown** (live zero, `batt.broken_below_v`); < −0.02 V at the ADC = AMC1311B lost its supply; saturated = short |
 | TT-38 / TT-39 NTC | 10 k pull-up to +5V_REF, 4:1 divider | Open wire detected |
 | ZT-40 pot | 0.5 V = −10°, 4.5 V = +10° | < 0.1 V or > 4.9 V = fault |
 | LP-06 point level | 1N4148 diode at 100 µA | Wet at ≥ 0.80 V |
-| AD7606 | IEPE (PT-28D, VT-33), ADXL1001 (VT-12, VT-19), 20 kSPS | rms over 50 ms; ADXL DC level outside 0.5–4.5 V = fault |
+| AD7606 | ±5 V range. IEPE (PT-28D, VT-33) through A18 (4 mA, 24 V, AC-coupled output), ADXL1001 (VT-12, VT-19), 20 kSPS | rms over 50 ms; ADXL DC level outside 0.5–4.5 V = fault; any input at full scale = short |
+| IEPE bias read-back (D.6, D.7) | R70 / R71: 470 kΩ / 100 kΩ 1 % + 100 nF from the A18 terminal. With the AD7606's 1 MΩ input the ratio is ≈ 0.162 (24 V → 3.9 V); setting `dyn.iepe_bias_divider`, **measure on the bench**. Load on the 4 mA source < 20 µA | Bias < 3 V = short, > 20 V = broken wire (an open input sits at the 24 V compliance, ≈ 22–23 V). **PLACEHOLDERS** (`dyn.iepe_short_below_v`, `dyn.iepe_open_above_v`) until the sensor datasheets; typical bias 8–12 V |
 | ADS1220 | Bridge, gain 128, ratiometric | Level from empty / full mV/V; thrust from zero |
 | TT-37 NTC | 10 k pull-up to 3.3 V on A5 | Open and short detected |
 
 > **Live zero — why 0 must never be a healthy reading.** If a healthy sensor can read 0, a broken wire also reads 0 and nobody notices. That is why the pressure transmitters use 4–20 mA: 4 mA is 0 bar and 0 mA is a broken wire. The 0.5–4.5 V sensors use the same idea: below 0.25 V is a fault. ET-36 gets its live zero from the battery itself. The divider sits after the fuse and before K1, so it always sees the pack, and a healthy 12S pack is 36–50.4 V. A reading under 30 V is a fault: a broken divider wire, an unplugged pack or a blown fuse. The PCU marks the channel "Broken wire" and refuses FIRE until it reads healthy again. In Rev C a broken ET-36 wire read as a healthy 0 V.
+
+> **Where there is no live zero.** An IEPE sensor sends only AC to the AD7606, so a cut cable reads 0 g rms, the same as a quiet engine. Since schematic Rev B.3 the PCU also reads the sensor's DC bias: about 8–12 V when healthy, near 0 V when the cable is shorted, about 22–23 V when it is open. Outside 3–20 V the channel is marked "Short" or "Broken wire", and VT-33 (an abort channel) blocks FIRE. IT-36 is still an exception: its output is the difference OUT − REF, which is 0 at 0 A and also when the sensor has no supply (§11 item 12).
 
 ## 6.3 Pin map of the PCU (final)
 
@@ -379,7 +396,7 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 6. Press S2 WDT RESET: `wdt` shows `OK`. The load stays off until a new `out V10 on`.
 7. **Fail:** the terminal prints `FAIL` (no trip within 500 ms), or DO_EN_HW falls outside 57–69 ms, or the load comes back by itself. Do not flash the PCU firmware until it is fixed.
 
-## 11. Open items after Rev C.1
+## 11. Open items after Rev C.2
 
 | # | Item | Who |
 |---|---|---|
@@ -394,6 +411,8 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 | 9 | Owed by other teams: valve types and coil power (S3), spark-unit interface (Deputy CE), motor / ESC / pump curve (pump team), TVC (S1). | others |
 | 10 | Revise §1–§4 (motor, controller, battery) for 26 krpm once item 9 arrives. | EL |
 | 11 | **New:** confirm on the bench that WDT_OK reads high after every power-on (TPS3431 WDO at power-up vs. the 100 ms RC on /PRE). Confirm the battery is 12S (36–50.4 V); if not, change `batt.broken_below_v`. | EL |
+| 12 | **New:** IT-36 has no live zero: with its supply lost it reads 0 A. Choose a check: read the HASS REF output (2.5 V) single-ended, monitor the HASS supply, or compare with the VESC input current while a pump runs. Until then an IT-36 supply fault is not seen. | EL |
+| 13 | **New:** IEPE bias. Get the PT-28D and VT-33 datasheets (bias voltage, A18 compliance) and set `dyn.iepe_short_below_v` / `dyn.iepe_open_above_v`. Measure `dyn.iepe_bias_divider`: a known voltage on the A18 terminal, read D.6 / D.7 with the bench `status` command. Re-run KiCad 9 ERC on schematic Rev B.3. | EL |
 
 ## Appendix A. Where everything is in the repository
 
@@ -401,11 +420,11 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 |---|---|
 | This document (EN / AZ; Markdown, Word, PDF) | `docs/electronics/` |
 | Rev C as received from the team | `docs/electronics/original/HEL1-ELEC-002_RevC_EN.pdf` |
-| Wiring schematic Rev B.2 (KiCad) and its PDF | `hardware/wiring/`, `hardware/HELIOS1_wiring_schematic_RevB2.pdf` |
+| Wiring schematic Rev B.3 (KiCad) and its PDF | `hardware/wiring/`, `hardware/HELIOS1_wiring_schematic_RevB3.pdf` |
 | Pin map | `firmware/src/pins.h` |
 | Channel list and DAQ map | `common/src/channels.cpp` |
 | Outputs and inputs | `common/include/helios/io.h`, `common/src/io.cpp` |
-| Limits and settings (abort limits, dividers, `batt.broken_below_v`) | `config/helios1-limits.txt`, explained in `docs/LIMITS.md` |
-| Bench firmware and its commands (`wdt trip`) | `firmware/BENCH.md` |
+| Limits and settings (abort limits, dividers, `batt.broken_below_v`, `dyn.iepe_*`) | `config/helios1-limits.txt`, explained in `docs/LIMITS.md` |
+| Bench firmware and its commands (`wdt trip`, `status` with the IEPE bias) | `firmware/BENCH.md` |
 | Overview for a new team member | `docs/HANDOFF.md` |
 | Rebuild these documents | `tools/docgen/build_docs.sh` |

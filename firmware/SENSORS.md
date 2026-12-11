@@ -1,4 +1,4 @@
-# HELIOS 1 PCU — SPI sensor layer (wiring Rev B.2)
+# HELIOS 1 PCU — SPI sensor layer (wiring Rev B.3)
 
 Code: `firmware/drivers/{ads131m08,adc_scheduler,ad7606,ads1220,max31865,max31856,sensor_frontend}.*`,
 Teensy glue `firmware/src/sensors_teensy.cpp`, pins `firmware/src/pins.h`,
@@ -12,8 +12,22 @@ SENS_MIXED, SENS_TEMP, SENS_FAST, PCU).
 | SPI1 (4 MHz, mode 1), decoder U6 Y5..Y7 | 3 × ADS1220 (bridge, gain 128, ratiometric to AVDD) | L.0 LT-06, L.1 LT-09, L.2 WT-34 | 20 SPS |
 | SPI1 (4 MHz, mode 1), decoder U5 Y0..Y6 | 7 × MAX31865 (PT100, 430 Ω; R.0, R.2, R.6 3-wire) | R.0..R.6 | one chip every 4 ms |
 | SPI1 (4 MHz, mode 1), decoder U5 Y7..Y14 | 8 × MAX31856 (type K) | T.0..T.7 | one chip every 4 ms |
-| SPI0 (15 MHz, mode 3), CS_F, BUSY on DRDY_F | AD7606 (8 ch, ±10 V, simultaneous) | D.0 PT-28D, D.1 VT-33, D.2..D.5 VT-12/19 | 20 kSPS (CONVST PWM on pin 30) |
+| SPI0 (15 MHz, mode 3), CS_F, BUSY on DRDY_F | AD7606 (8 ch, ±5 V (RANGE pin low), simultaneous) | D.0 PT-28D, D.1 VT-33, D.2..D.5 VT-12/19, D.6 / D.7 IEPE bias of PT-28D / VT-33 | 20 kSPS (CONVST PWM on pin 30) |
 | Teensy ADC | pack NTCs | A0..A3 TT-37 | see [ACTUATORS.md](ACTUATORS.md) |
+
+**IEPE bias read-back (wiring Rev B.3).** A18 feeds PT-28D and VT-33 with
+4 mA at up to 24 V and passes on only the AC part, so a cut or shorted cable
+reads 0 rms, the same as a quiet sensor. R70 / R71 (470 kΩ / 100 kΩ + 100 nF)
+take the DC bias at the A18 terminal to D.6 / D.7. The frontend averages
+every AD7606 input over the 50 ms RMS window; bias = mean ÷
+`dyn.iepe_bias_divider` (~0.162 with the AD7606's 1 MΩ input: **measure it
+on the bench**). Below `dyn.iepe_short_below_v` (3 V) the channel is
+*Short*, above `dyn.iepe_open_above_v` (20 V; an open input sits at the
+24 V compliance, ~22–23 V) it is *Broken wire*. Both thresholds are
+PLACEHOLDERS until the sponsor's sensor datasheets (bias typically 8–12 V).
+VT-33 is an abort channel: a bias fault blocks FIRE and, in a state where
+its redline is active, aborts (no healthy sensor). PT-28D is display only.
+The bench `status` command prints both bias voltages.
 
 Selecting a SPI1 device: write its 4-bit address on CS_A0..A3 (pins 28, 29,
 32, 40), then pull CS_EN_S (pin 41, U6) or CS_EN_T (pin 35, U5) low. Both
@@ -38,7 +52,7 @@ Every AFE input has a divider in front of the ±1.2 V ADC input (4:1 for
 | NTC, 10 k pull-up to +5V_REF, 40 k divider load | TT-38-1/2, TT-39-1/2 | Beta model (`ntc.*`), the divider's load in parallel | R ≥ 0.95 × load → WireBroken |
 | Pot 0.5 / 4.5 V | ZT-40-1/2 (TVC) | −10° / +10° (`tvc.fb*`) | < 0.1 V / > 4.9 V |
 | Point level (diode) | LP-06-25/50/75/100 | wet at ≥ `lp06.wet_above_v` (0.80 V) | ADC saturated / < 0.2 V |
-| AC rms over 50 ms (AD7606) | PT-28D, VT-33, VT-12/19 (ADXL) | `dyn.*` mV per bar / g | ADXL DC level outside 0.5–4.5 V; any peak ≥ 4.95 V → Short |
+| AC rms over 50 ms (AD7606) | PT-28D, VT-33, VT-12/19 (ADXL) | `dyn.*` mV per bar / g | ADXL DC level outside 0.5–4.5 V; any peak ≥ 4.95 V → Short; IEPE bias (D.6 / D.7 mean ÷ `dyn.iepe_bias_divider`) < `dyn.iepe_short_below_v` (3 V) → Short, > `dyn.iepe_open_above_v` (20 V) → Broken wire |
 | Load cell level (ADS1220) | LT-06, LT-09 | 0–100 % between `loadcell.*_empty_mvv` and `_full_mvv` | NotFitted while empty = full |
 | Load cell force (ADS1220) | WT-34 | kN = (mV/V − zero) × `loadcell.wt34_kn_per_mvv` | — |
 

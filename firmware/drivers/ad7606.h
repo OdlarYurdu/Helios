@@ -1,6 +1,7 @@
 // Analog Devices AD7606 — 8-channel, 16-bit, simultaneous-sampling SAR ADC
-// (A10, wiring schematic Rev B.2, sheet SENS_FAST). Reads the dynamic
-// channels: PT-28D (D.0), VT-33 (D.1), VT-12-1/2 (D.2/3), VT-19-1/2 (D.4/5).
+// (A10, wiring schematic Rev B.3, sheet SENS_FAST). Reads the dynamic
+// channels: PT-28D (D.0), VT-33 (D.1), VT-12-1/2 (D.2/3), VT-19-1/2 (D.4/5),
+// and the IEPE bias of PT-28D / VT-33 through R70 / R71 (D.6/7).
 //
 // It has SPI0 to itself, read-only (DOUTA only, MOSI not connected):
 //   FAST_CONVST (pin 30)  a hardware PWM starts a conversion on all 8 inputs

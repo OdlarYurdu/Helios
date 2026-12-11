@@ -46,8 +46,8 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Ground station (Qt 6) | `gui/` | `helios1-ground`: flow diagram, plots, commands with 2-step confirm, go/no-go, event log, CSV recording |
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
-| Wiring | `hardware/` | KiCad 7 project Rev B.2 + `HELIOS1_wiring_schematic_RevB2.pdf` |
-| Tests | `tests/`, `firmware/test/` | 183 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
+| Wiring | `hardware/` | KiCad 7 project Rev B.3 + `HELIOS1_wiring_schematic_RevB3.pdf` |
+| Tests | `tests/`, `firmware/test/` | 192 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **There is no simulator program any more** (removed in v0.9.0). The stand
@@ -63,7 +63,7 @@ design — **must work without software**.
 
 ---
 
-## 3. Wiring plan — schematic Rev B.2 (`hardware/`)
+## 3. Wiring plan — schematic Rev B.3 (`hardware/`)
 
 KiCad 7 project, 11 sheets: 1 overview, 2–3 motor power ch1/ch2, 4 24 V +
 safety chain, 5 PCU (Teensy pin map), 6 pressures (AFE-S1/S2), 7 mixed
@@ -111,7 +111,7 @@ refuses ARM.
 |---|---|---|
 | A5 | PCU carrier: Teensy 4.1, +3V3_PCU, NTC pull-ups, 24 V / 5 V monitors, magjack, microSD (SDIO), 8 MB PSRAM | — |
 | AFE-S1..S5 | 5 × ADS131M08 (8 ch, 24 bit, ±1.2 V), one CLKIN Y1 8.192 MHz, one SYNC | SPI1 via decoder U6 |
-| A10 | AD7606 (8 ch simultaneous, ±10 V): IEPE (PT-28D, VT-33), ADXL1001 ×4 | SPI0 alone |
+| A10 | AD7606 (8 ch simultaneous, **±5 V**, RANGE pin low): IEPE (PT-28D, VT-33), ADXL1001 ×4, IEPE bias read-back (D.6/D.7) | SPI0 alone |
 | LC1..3 | 3 × ADS1220 (bridge, gain 128, ratiometric AVDD) | SPI1 via U6 |
 | RTD | 7 × MAX31865 (PT100, 430 Ω ref) | SPI1 via U5 |
 | TC | 8 × MAX31856 (type K) | SPI1 via U5 |
@@ -155,7 +155,7 @@ answers as 100 / 101.
 | **S3** | PT-18-2 | PT-20-2 | PT-29-2 | IT-35-1 | TT-38-2 | TT-39-2 | **+5V_REF read-back** | ZT-40-1 |
 | **S4** (differential) | IT-36-1A | ET-36-1A | IT-36-2A | ET-36-2A | IT-36-1B | ET-36-1B | IT-36-2B | ET-36-2B |
 | **S5** | TT-38-1 | TT-39-1 | IT-35-2 | LP-06-25 | LP-06-50 | LP-06-75 | LP-06-100 | ZT-40-2 |
-| **D** (AD7606) | PT-28D | VT-33 | VT-12-1 | VT-12-2 | VT-19-1 | VT-19-2 | spare | spare |
+| **D** (AD7606) | PT-28D | VT-33 | VT-12-1 | VT-12-2 | VT-19-1 | VT-19-2 | PT-28D bias | VT-33 bias |
 | **L** (ADS1220) | LT-06 | LT-09 | WT-34 | | | | | |
 | **R** (MAX31865) | TT-02 | TT-05 | TT-08 | TT-10-1 | TT-10-2 | TT-16 | TT-17 | |
 | **T** (MAX31856) | TT-23 | TT-24 | TT-26-1 | TT-26-2 | TT-30 | TT-31-1 | TT-31-2 | TT-32 |
@@ -237,9 +237,21 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
    labels with the same name on sheet PCU) are fixed: those labels are global
    now, connectivity unchanged (netlist compared).
 
+Rev B.2 → **Rev B.3** (review of HEL1-ELEC-002 Rev C.1, 10 Dec 2026):
+1. **IEPE bias read-back.** The IEPE output of A18 is AC-coupled, so a cut or
+   shorted PT-28D / VT-33 cable read 0 g rms / 0 bar dynamic and looked
+   healthy. R70 / R71 (470 kΩ / 100 kΩ 1 % + 100 nF, ~1/6) take the DC bias
+   at the A18 terminal (nets W17-PT-28D, W17-VT-33) to the spare AD7606
+   inputs **V7 / V8 (D.6 / D.7)**. With the AD7606's ~1 MΩ input the ratio is
+   ~0.162 (24 V → 3.9 V, inside ±5 V); the real ratio is measured on the bench
+   (`dyn.iepe_bias_divider`). Load on the 4 mA source < 20 µA; RC ≈ 7.6 ms.
+2. Thresholds (PLACEHOLDER until the sponsor's datasheets): bias < 3 V =
+   short, > 20 V = open (24 V compliance: an open input reads ~22–23 V).
+   Typical bias 8–12 V. The AD7606 has no spare input any more (8/8).
+
 ---
 
-## 4. Software state (v0.9.3)
+## 4. Software state (v0.9.4)
 
 ### 4.1 Firmware architecture
 
@@ -303,6 +315,11 @@ Rev B.1 → **Rev B.2** (review of B.1 by a second assistant, 10 Dec 2026):
   `wdt` / `wdt trip` (ELEC-002 §7.5 step 7); ET-36 live zero
   (`batt.broken_below_v` 30 V: below = broken wire / pack unplugged / fuse
   blown); 191 tests.
+- **v0.9.4:** wiring Rev B.3 IEPE bias read-back: PT-28D / VT-33 bias on
+  AD7606 D.6 / D.7 → *Short* (< 3 V) / *Broken wire* (> 20 V), keys
+  `dyn.iepe_bias_divider`, `dyn.iepe_short_below_v`, `dyn.iepe_open_above_v`
+  (thresholds PLACEHOLDER, divider measured on the bench); bench `status`
+  shows the bias; console bus text "VESC 2 · CAN1" (was CAN2); 192 tests.
 
 ### 4.4 Build and test
 
@@ -357,9 +374,9 @@ regenerate the example file.
 | Sensor reading | `firmware/drivers/sensor_frontend.*`, `adc_scheduler.*`, `firmware/SENSORS.md` |
 | Outputs, inputs, VESC, servos | `firmware/drivers/io_stage.*`, `actuators.*`, `can_hub.*`, `firmware/ACTUATORS.md` |
 | Teensy glue | `firmware/src/sensors_teensy.cpp`, `actuators_teensy.cpp`, `main.cpp` |
-| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB2.pdf` |
+| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB3.pdf` |
 
 Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
-HEL1-ELEC-002 Rev C.1 (10 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
+HEL1-ELEC-002 Rev C.2 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
 and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
-(26 krpm, Dec 2026), wiring schematic Rev B.2 (10 Dec 2026).
+(26 krpm, Dec 2026), wiring schematic Rev B.3 (10 Dec 2026).

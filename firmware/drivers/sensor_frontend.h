@@ -4,7 +4,7 @@
 // Which chip and pin a channel uses comes from kChannels[].daq in the core
 // (e.g. "S1.2" = ADS131M08 AFE-S1 input 2, "R.3" = MAX31865 #4, "T.0" =
 // MAX31856 #1), so the channel table stays the single source of truth.
-// Wiring schematic Rev B.2 (hardware/wiring):
+// Wiring schematic Rev B.3 (hardware/wiring):
 //
 //   SPI1  S1..S5   5 x ADS131M08 (A11, A12, A13, A16, A17), 4 kSPS, synced,
 //                  read as one burst per DRDY (AdcScheduler)
@@ -12,6 +12,8 @@
 //   SPI1  T.0..T.7 8 x MAX31856 (one thermocouple each)
 //   SPI1  L.0..L.2 3 x ADS1220 (load cells LT-06, LT-09, WT-34)
 //   SPI0  D.0..D.5 AD7606 inputs 1..6 (PT-28D, VT-33, VT-12-1/2, VT-19-1/2)
+//   SPI0  D.6, D.7 AD7606 inputs 7, 8: IEPE bias of PT-28D / VT-33 through
+//                  R70 / R71 (Rev B.3); no channel of their own
 // Every SPI1 chip is selected through the decoders U5 / U6 (Teensy glue).
 // AFE-S3 input 6 reads +5V_REF (5:1 divider): the ratiometric channels
 // (0.5-4.5 V sensors, ZT-40 pots, TT-38/39 NTCs) are divided by it, so a
@@ -34,6 +36,9 @@
 //   ZT-40 pot wiper < 0.1 V -> WireBroken, > 4.9 V -> Short
 //   load cell at the ADS1220 full scale -> WireBroken
 //   ADXL1001 DC level outside 0.5..4.5 V -> WireBroken / Short; any AD7606 input at full scale -> Short
+//   IEPE (PT-28D, VT-33) bias on D.6 / D.7 below dyn.iepe_short_below_v -> Short,
+//     above dyn.iepe_open_above_v -> WireBroken (the IEPE signal is AC-coupled,
+//     so without this a cut cable would read 0 rms and look healthy)
 //   RTD/TC open -> WireBroken, shorted -> Short, other chip fault -> Stale
 //   no good sample for adcStaleMs / slowStaleMs -> Stale
 //   (a dead chip, CRC errors or a broken SPI bus all end up here)
@@ -58,7 +63,7 @@ constexpr int kAdcCount = 5;   // S1..S5
 constexpr int kRtdCount = 7;   // R.0..R.6
 constexpr int kTcCount = 8;    // T.0..T.7
 constexpr int kLcCount = 3;    // L.0..L.2
-constexpr int kDynCount = 8;   // D.0..D.7 (D.6, D.7 spare)
+constexpr int kDynCount = 8;   // D.0..D.7 (D.6, D.7: IEPE bias read-back)
 
 // How one input becomes an engineering value.
 enum class Conditioning : uint8_t {
@@ -98,6 +103,10 @@ struct AnalogCal {
     float brokenBelowV = 0;   // Divider: sensor volts below this = broken wire (live zero), 0 = off
     float dcLoV = -100.0f;    // AccelRms: healthy DC level (mean) at the sensor
     float dcHiV = 100.0f;
+    int8_t biasInput = -1;    // AccelRms on the AD7606: input carrying this IEPE sensor's bias, -1 = none
+    float biasDivider = 1.0f; //   ADC volts per bias volt
+    float biasShortBelowV = 0;  //   bias below this -> Short, 0 = off
+    float biasOpenAboveV = 0;   //   bias above this -> WireBroken, 0 = off
     float emptyMvV = 0, fullMvV = 0;  // LoadCellLevel
     float zeroMvV = 0;        // LoadCellForce
 };
@@ -169,6 +178,11 @@ public:
     uint32_t adcSamples(int i) const { return adcSamples_[i]; }
     uint32_t adcBadFrames(int i) const { return adcBadFrames_[i]; }
     uint32_t dynSamples() const { return dynSamples_; }
+    // DC mean of AD7606 input `in` over the last RMS window [V at the ADC],
+    // and the IEPE bias of `channel` (PT-28D, VT-33) in sensor volts.
+    // Both return false until the first window is full.
+    bool dynMeanVolts(int in, float& volts) const;
+    bool iepeBiasVolts(uint8_t channel, float& volts) const;
     // +5V_REF as read on AFE-S3 (sensor volts), and whether it is in use.
     float refVolts() const { return refAdcV_ / cfg_.refDivider; }
     bool refValid() const { return refValid_; }
@@ -232,6 +246,10 @@ private:
     uint32_t adcSamples_[kAdcCount] = {};
     uint32_t adcBadFrames_[kAdcCount] = {};
     uint32_t dynSamples_ = 0;
+    double dynWinSum_[kDynCount] = {};  // every AD7606 input, also the ones with no channel (bias)
+    uint32_t dynWinN_ = 0;
+    float dynMean_[kDynCount] = {};
+    bool dynHaveMean_ = false;
     uint32_t lastRetryMs_ = 0;
     uint32_t lastSlowMs_ = 0;
     uint8_t slowNext_ = 0;

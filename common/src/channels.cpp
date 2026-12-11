@@ -205,7 +205,7 @@ const char* busText(const char* daq) {
     if (starts("CALC")) return "Calculated by the PCU";
     if (starts("HS")) return "Pulse input · timer";
     if (starts("CAN 1")) return "VESC 1 · CAN1 (isolated)";
-    if (starts("CAN 2")) return "VESC 2 · CAN2 (isolated)";
+    if (starts("CAN 2")) return "VESC 2 · CAN1 (isolated)";  // both VESCs share CAN1 (ids 1 / 2)
     if (starts("A")) return "Teensy ADC";
     return "?";
 }

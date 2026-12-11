@@ -74,7 +74,7 @@ struct BenchConfig {
 // Everything the shell shows that is not in the Snapshot. Filled by the
 // Teensy glue before each line() call.
 struct BenchStatus {
-    // Wiring Rev B.2: AFE-S1..S5, R.0..R.6, T.0..T.7, L.0..L.2 (sensor_frontend.h).
+    // Wiring Rev B.3: AFE-S1..S5, R.0..R.6, T.0..T.7, L.0..L.2 (sensor_frontend.h).
     static constexpr int kAdcs = 5;
     static constexpr int kRtds = 7;
     static constexpr int kTcs = 8;
@@ -87,6 +87,10 @@ struct BenchStatus {
     bool lcReady[kLcs] = {};
     uint32_t dynSamples = 0;  // AD7606 conversions read
     float refVolts = 0.0f;    // +5V_REF read-back (AFE-S3 CH6), 0 = not valid
+    // IEPE bias of PT-28D (D.6) and VT-33 (D.7), sensor volts; negative = no reading yet.
+    float iepeBiasV[2] = {-1.0f, -1.0f};
+    float iepeShortBelowV = 0.0f;  // dyn.iepe_short_below_v (0 = off)
+    float iepeOpenAboveV = 0.0f;   // dyn.iepe_open_above_v (0 = off)
     bool sdMounted = false;
     bool sdLogOk = false;
     LimitsInfo limits;

@@ -148,7 +148,7 @@ tvc.fb2_v_minus10 = 0.5
 # ZT-40-2 feedback wiper at +10 deg [V]. Allowed 0 .. 5.
 tvc.fb2_v_plus10 = 4.5
 
-# --- Signal conditioning (wiring schematic Rev B.2): the parts on the AFE boards, measure on the bench ---
+# --- Signal conditioning (wiring schematic Rev B.3): the parts on the AFE boards, measure on the bench ---
 # 4-20 mA transmitters: shunt [ohm] (56: 20 mA -> 1.12 V). Allowed 10 .. 100.
 adc.loop_shunt_ohms = 56
 # 0.5-4.5 V sensors: divider to the ADC (0.25: 4.75 V -> 1.19 V). Allowed 0.05 .. 1.
@@ -191,6 +191,12 @@ dyn.pt28d_mv_per_bar = 72.52
 dyn.vt33_mv_per_g = 10
 # VT-12 / VT-19 ADXL1001 sensitivity [mV/g] (20). Allowed 0.1 .. 1000.
 dyn.adxl_mv_per_g = 20
+# IEPE bias read-back (AD7606 D.6 PT-28D, D.7 VT-33): ADC volts per bias volt (R70/R71 470k/100k, 1 MOhm input: ~0.162). Measure. Allowed 0.02 .. 1.
+dyn.iepe_bias_divider = 0.162
+# IEPE bias below this [V] = cable or sensor shorted -> Short. PLACEHOLDER until the sensor datasheets (bias typ. 8-12 V). 0 = off. Allowed 0 .. 24.
+dyn.iepe_short_below_v = 3
+# IEPE bias above this [V] = cable or sensor open (24 V compliance: ~22-23 V) -> broken wire. PLACEHOLDER. 0 = off. Allowed 0 .. 30.
+dyn.iepe_open_above_v = 20
 # LT-06 reading with the LOX tank empty [mV/V]. Equal to full = not calibrated: 'not fitted'. Allowed -10 .. 10.
 loadcell.lt06_empty_mvv = 0
 # LT-06 reading with the LOX tank full (100 %) [mV/V]. Allowed -10 .. 10.
@@ -754,7 +760,7 @@ nominal.TT-39-1 = none
 range.TT-39-2 = -20 .. 120
 nominal.TT-39-2 = none
 
-# TT-39-CAN Fuel controller temp (VESC) [°C], VESC CAN CAN 2, VESC 2 · CAN2 (isolated): console display range.
+# TT-39-CAN Fuel controller temp (VESC) [°C], VESC CAN CAN 2, VESC 2 · CAN1 (isolated): console display range.
 range.TT-39-CAN = -20 .. 120
 nominal.TT-39-CAN = none
 
@@ -762,7 +768,7 @@ nominal.TT-39-CAN = none
 range.BUS-1 = 0 .. 60
 nominal.BUS-1 = none
 
-# BUS-2 Controller 2 bus voltage [V], VESC CAN CAN 2, VESC 2 · CAN2 (isolated): console display range.
+# BUS-2 Controller 2 bus voltage [V], VESC CAN CAN 2, VESC 2 · CAN1 (isolated): console display range.
 range.BUS-2 = 0 .. 60
 nominal.BUS-2 = none
 

@@ -104,7 +104,7 @@ struct SequencerConfig {
     float tvcFbVoltsAtPlus10[2] = {4.5f, 4.5f};   // ... and at +10 deg
     uint32_t pcuIp = (10u << 24) | (10u << 16) | (0u << 8) | 10u;  // 10.10.0.10 on the fiber link
 
-    // Signal conditioning on the ADS131M08 boards (wiring schematic Rev B.2,
+    // Signal conditioning on the ADS131M08 boards (wiring schematic Rev B.3,
     // hardware/wiring; the firmware sensor frontend takes them at boot).
     // Input range +-1.2 V. Divider = volts at the ADC per volt at the sensor.
     // Values are the schematic's parts; measure each board on the bench.
@@ -132,6 +132,14 @@ struct SequencerConfig {
     float pt28dMvPerBar = 72.52f;          // PT-28D: PCB 113B24, 5 mV/psi
     float vt33MvPerG = 10.0f;              // VT-33: PCB 352A60, 10 mV/g
     float adxlMvPerG = 20.0f;              // VT-12/19: ADXL1001, 20 mV/g (2.5 V at 0 g)
+    // IEPE bias read-back (wiring Rev B.3): the A18 IEPE output is AC-coupled,
+    // so the DC bias at the A18 terminal goes through R70 / R71 (470k / 100k
+    // + 100 nF) to AD7606 D.6 (PT-28D) / D.7 (VT-33).
+    float iepeBiasDivider = 0.162f;        // ADC volts per bias volt: 100k || 1 M AD7606 input = 90.9k / 560.9k.
+                                           //   Measure on the bench (known bias in, D.6 / D.7 out).
+    float iepeShortBelowV = 3.0f;          // bias below this = cable or sensor shorted -> Short. PLACEHOLDER. 0 = off
+    float iepeOpenAboveV = 20.0f;          // bias above this = open (24 V compliance: open ~22-23 V) -> WireBroken.
+                                           //   PLACEHOLDER until the sponsor sensor datasheets (bias typ. 8-12 V). 0 = off
 
     // Load cells on the ADS1220 (2 mV/V S-type cells), in mV/V of the
     // excitation. Level: empty and full tank readings, measured on the stand

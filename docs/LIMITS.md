@@ -156,6 +156,8 @@ see [firmware/SENSORS.md](../firmware/SENSORS.md) for how each signal is read.
 | `lp06.wet_above_v` | 0.80 V (0 = not fitted) | LP-06 point levels (1N4148 at 100 µA): wet (cold) at or above this forward voltage. PLACEHOLDER: set in LN2. |
 | `dyn.pt28d_mv_per_bar` | 72.52 mV/bar | PT-28D dynamic chamber pressure (PCB 113B24), AD7606 |
 | `dyn.vt33_mv_per_g`, `dyn.adxl_mv_per_g` | 10, 20 mV/g | VT-33 (PCB 352A60), VT-12/19 (ADXL1001), AD7606 |
+| `dyn.iepe_bias_divider` | 0.162 | IEPE bias read-back (wiring Rev B.3): AD7606 volts per bias volt on D.6 (PT-28D) / D.7 (VT-33). R70 / R71 470 kΩ / 100 kΩ with the AD7606's 1 MΩ input. **Measure on the bench.** |
+| `dyn.iepe_short_below_v`, `dyn.iepe_open_above_v` | 3 V, 20 V | IEPE bias below the first = *Short*, above the second = *Broken wire* (open input sits at the 24 V compliance, ~22–23 V). 0 = that check off; the file is refused unless short < open. **PLACEHOLDERS** until the sensor datasheets (bias typ. 8–12 V). |
 | `loadcell.lt06_empty_mvv`, `_full_mvv` (and `lt09_`) | 0, 0 (= *not fitted*) | LT-06 / LT-09 tank weight, ADS1220: 0 % at empty, 100 % at full. Measure on the stand. |
 | `loadcell.wt34_zero_mvv`, `loadcell.wt34_kn_per_mvv` | 0, 2.4517 kN per mV/V | WT-34 thrust (500 kg cell at 2 mV/V) |
 | `flow.ft21_1_pulses_per_litre`, `flow.ft21_2_pulses_per_litre` | 0 = not fitted | FT-21-1 / FT-21-2 K factors (each calibrated with ethanol) |

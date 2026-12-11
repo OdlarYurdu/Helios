@@ -215,6 +215,7 @@ TEST(every_channel_has_a_bus) {
     }
     CHECK(std::strcmp(busText("S2.7"), "ADS131M08 #2 · SPI") == 0);
     CHECK(std::strcmp(busText("CAN 1"), "VESC 1 · CAN1 (isolated)") == 0);
+    CHECK(std::strcmp(busText("CAN 2"), "VESC 2 · CAN1 (isolated)") == 0);  // both VESCs on CAN1
 }
 
 TEST(two_sensor_group_voting) {

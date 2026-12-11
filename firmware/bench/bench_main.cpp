@@ -74,6 +74,13 @@ void fillStatus() {
     for (int i = 0; i < BenchStatus::kLcs; ++i) g_status.lcReady[i] = f.lcReady(i);
     g_status.dynSamples = f.dynSamples();
     g_status.refVolts = f.refValid() ? f.refVolts() : 0.0f;
+    const uint8_t iepe[2] = {ch::PT28D, ch::VT33};
+    for (int i = 0; i < 2; ++i) {
+        float v = 0;
+        g_status.iepeBiasV[i] = f.iepeBiasVolts(iepe[i], v) ? v : -1.0f;
+    }
+    g_status.iepeShortBelowV = f.cal(ch::PT28D).biasShortBelowV;
+    g_status.iepeOpenAboveV = f.cal(ch::PT28D).biasOpenAboveV;
     static_assert(BenchStatus::kAdcs == kAdcCount && BenchStatus::kRtds == kRtdCount &&
                       BenchStatus::kTcs == kTcCount && BenchStatus::kLcs == kLcCount,
                   "bench status sized to the frontend");

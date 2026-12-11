@@ -141,5 +141,8 @@
 (text "- U9 watchdog latch + S2 WDT RESET; WDT_OK -> A21 IN10." (at 228.6 211.92 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid ec2a47da-7dd3-4ec0-b712-d2cc20dca332))
 (text "- A20 IS: 5V6 zener, 10k + BAT54S clamp, 680R bleeder; kILIS 1500." (at 228.6 214.22 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 399c5d91-06e1-4bd7-8d16-a80a816e7980))
 (text "- -15V_A, MON_5V/24V, SPI0_MOSI: no-connect flags (were 1-pin labels)." (at 228.6 216.52 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid f7fec015-f462-4a81-b067-8e3b33e65f72))
+(text "Rev B.3 (10 Dec, review of ELEC-002 Rev C.1):" (at 228.6 220.12 0) (effects (font (size 1.27 1.27) bold) (justify left bottom)) (uuid 7e95438b-b754-4c67-b2e6-0183a8c4ebf5))
+(text "- IEPE bias read-back: PT-28D / VT-33 bias -> R70 / R71 (470k/100k + 100 nF)" (at 228.6 222.42 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid fff460fd-079d-4452-bf14-1db9de100696))
+(text "  -> AD7606 V7 / V8 (D.6 / D.7): a cut or shorted IEPE cable is detected." (at 228.6 224.72 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 217a5de3-a580-41a2-a6d5-d9756a04442e))
 (sheet_instances (path "/" (page "1")))
 )

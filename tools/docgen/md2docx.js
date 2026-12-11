@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Markdown -> Word (.docx) for the HELIOS 1 electronics documents.
 //
-//   node tools/docgen/md2docx.js docs/electronics/HEL1-ELEC-002_RevC1_EN.md out.docx
+//   node tools/docgen/md2docx.js docs/electronics/HEL1-ELEC-002_RevC2_EN.md out.docx
 //
 // Handles the subset these documents use: '#' title, '##' / '###' headings,
 // paragraphs with **bold** and `code`, '-' bullets, '1.' numbered lists,
@@ -186,7 +186,11 @@ while (i < lines.length) {
 }
 
 // ---- document -----------------------------------------------------------------
-const docTitle = 'HEL1-ELEC-002 Rev C.1';
+// Header text from the file name: HEL1-ELEC-002_RevC2_EN.md -> 'HEL1-ELEC-002 Rev C.2'.
+const docTitle = (() => {
+  const m = path.basename(process.argv[2] || '').match(/^(.+?)_Rev([A-Z])(\d*)_/);
+  return m ? `${m[1]} Rev ${m[2]}${m[3] ? '.' + m[3] : ''}` : 'HEL1-ELEC-002';
+})();
 const footerText = lang === 'AZ' ? 'HELIOS 1 · Elektronika · səhifə ' : 'HELIOS 1 · Electronics · page ';
 const doc = new Document({
   creator: 'HELIOS 1 electronics team',
