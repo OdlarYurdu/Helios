@@ -1,5 +1,5 @@
 // HELIOS 1 firmware — channels the PCU reads itself (not over SPI), wiring
-// schematic Rev B.2:
+// schematic Rev B.4:
 //
 //   "CAN 1" / "CAN 2"  TT-38-CAN/TT-39-CAN (controller temp), BUS-1/2 (bus
 //                      voltage) from the STATUS frames of VESC 1 / VESC 2

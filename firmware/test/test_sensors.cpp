@@ -18,6 +18,8 @@
 #include "max31865.h"
 #include "adc_scheduler.h"
 #include "sensor_frontend.h"
+#include "../src/pins.h"  // pure constexpr: its static_asserts are checked here too
+#include <vector>
 
 using namespace helios;
 using namespace helios::fw;
@@ -421,6 +423,33 @@ struct Rig {
 
 uint8_t st(ChannelStatus s) { return static_cast<uint8_t>(s); }
 
+// The Teensy pin map (wiring Rev B.4): every pin used once, CONVST on a pin
+// with a hardware PWM. Rev B.3 had CONVST on pin 30, which has no PWM: the
+// AD7606 would never have converted, and nothing but the bench showed it.
+TEST(pin_map_is_unique_and_convst_has_a_pwm) {
+    namespace p = helios::pins;
+    std::vector<uint8_t> used = {0, 1,                 // CAN2, reserved
+                                 11, 12, 13,           // SPI0 MOSI (n.c.), MISO, SCK
+                                 26, 27, 39,           // SPI1 MOSI1, SCK1, MISO1
+                                 p::kCsEnS, p::kCsEnT, p::kAdcSync, p::kDrdyS, p::kDrdyS2,
+                                 p::kFastCs, p::kFastBusy, p::kFastConvst, p::kFastReset,
+                                 p::kI2cSda, p::kI2cScl, p::kDioInt, p::kDoEn, p::kWatchdogKick,
+                                 p::kCan1Tx, p::kCan1Rx, p::kMon24V, p::kMon5V};
+    for (uint8_t x : p::kCsAddr) used.push_back(x);
+    for (uint8_t x : p::kServoPwm) used.push_back(x);
+    for (uint8_t x : p::kPulseIn) used.push_back(x);
+    for (uint8_t x : p::kNtcIn) used.push_back(x);
+    std::vector<int> count(64, 0);
+    for (uint8_t x : used) {
+        CHECK(x <= 41);  // Teensy 4.1 pins on the A5 carrier
+        ++count[x];
+    }
+    for (int i = 0; i < 64; ++i) CHECK(count[i] <= 1);
+    CHECK(used.size() == 42u);  // 0..41 all taken: no free pin, as ELEC-002 sec. 6.3 says
+    CHECK(p::kFastConvst == 28 && p::isPwmPin(p::kFastConvst));
+    CHECK(!p::isPwmPin(30) && p::kCsAddr[0] == 30);
+}
+
 TEST(frontend_maps_channels_from_daq_text) {
     using S = SensorFrontend::Source;
     auto p = SensorFrontend::parseDaq;
@@ -455,7 +484,7 @@ TEST(frontend_maps_channels_from_daq_text) {
     }
     for (int u : used) CHECK(u <= 1);
     CHECK(rtd == kRtdCount && tc == kTcCount && lc == kLcCount && dyn == 6);
-    CHECK(adc == 8 + 8 + 7 + 8 + 8);  // wiring Rev B.2: S3 input 6 is +5V_REF
+    CHECK(adc == 8 + 8 + 7 + 8 + 8);  // wiring Rev B.4: S3 input 6 is +5V_REF
     CHECK(channelAt(2, 6) == kNoChannel);
 }
 

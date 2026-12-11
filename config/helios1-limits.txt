@@ -148,7 +148,7 @@ tvc.fb2_v_minus10 = 0.5
 # ZT-40-2 feedback wiper at +10 deg [V]. Allowed 0 .. 5.
 tvc.fb2_v_plus10 = 4.5
 
-# --- Signal conditioning (wiring schematic Rev B.3): the parts on the AFE boards, measure on the bench ---
+# --- Signal conditioning (wiring schematic Rev B.4): the parts on the AFE boards, measure on the bench ---
 # 4-20 mA transmitters: shunt [ohm] (56: 20 mA -> 1.12 V). Allowed 10 .. 100.
 adc.loop_shunt_ohms = 56
 # 0.5-4.5 V sensors: divider to the ADC (0.25: 4.75 V -> 1.19 V). Allowed 0.05 .. 1.
@@ -643,7 +643,7 @@ range.PT-28.reference = absolute
 nominal.PT-28 = 19 .. 21
 nominal.PT-28.states = MAINSTAGE
 
-# PT-28D Chamber pressure, dynamic (rms) [bar rms], IEPE D.0, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
+# PT-28D Dyn. chamber pressure (rms, FS 69 bar pk) [bar rms], IEPE D.0, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
 range.PT-28D = 0 .. 69
 nominal.PT-28D = none
 
@@ -675,7 +675,7 @@ nominal.TT-31-2 = none
 range.TT-32 = 0 .. 900
 nominal.TT-32 = none
 
-# VT-33 Injector head vibration [g rms], IEPE D.1, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
+# VT-33 Injector head vibration (rms, FS 500 g pk) [g rms], IEPE D.1, AD7606 (fast) · SPI: full scale of the sensor (AD7606).
 range.VT-33 = 0 .. 350
 nominal.VT-33 = none
 

@@ -1,4 +1,4 @@
-// HELIOS 1 PCU — Teensy 4.1 pin map: wiring schematic Rev B.3, HEL1-ELEC-002 Rev C.2 §6.3
+// HELIOS 1 PCU — Teensy 4.1 pin map: wiring schematic Rev B.4, HEL1-ELEC-002 Rev C.3 §6.3
 // (hardware/wiring, sheet PCU, A5 carrier). Pin numbers are Teensy 4.1 pin
 // numbers. Change a pin here only together with the schematic.
 #pragma once
@@ -12,7 +12,7 @@ namespace helios::pins {
 // Select: write the 4-bit address on CS_A0..A3, then pull CS_EN_S (U6) or
 // CS_EN_T (U5) low. Both enables have 10k pull-ups: nothing selected at
 // power-on. Only one device is selected at a time.
-constexpr uint8_t kCsAddr[4] = {28, 29, 32, 40};  // CS_A0..CS_A3
+constexpr uint8_t kCsAddr[4] = {30, 29, 32, 40};  // CS_A0..CS_A3 (plain GPIO; 29 must stay GPIO, see kFastConvst)
 constexpr uint8_t kCsEnS = 41;                    // U6: Y0..Y4 AFE-S1..S5, Y5..Y7 ADS1220 LC1..3
 constexpr uint8_t kCsEnT = 35;                    // U5: Y0..Y6 MAX31865 RTD0..6, Y7..Y14 MAX31856 TC0..7
 constexpr uint8_t kAfeY[5] = {0, 1, 2, 3, 4};
@@ -30,7 +30,11 @@ constexpr uint8_t kDrdyS2 = 38;    // AFE-S2 DRDY, the backup
 // MOSI 11 (not connected on A10), MISO 12, SCK 13.
 constexpr uint8_t kFastCs = 10;       // CS_F
 constexpr uint8_t kFastBusy = 9;      // DRDY_F = AD7606 BUSY, falls when data is ready
-constexpr uint8_t kFastConvst = 30;   // FAST_CONVST, PWM at the sample rate (10k pull-down)
+// FAST_CONVST: a hardware PWM at the sample rate (10k pull-down). Must be a
+// FlexPWM / QuadTimer pin: pin 28 = FlexPWM3_1_B. (Rev B.3 had pin 30, which
+// has no PWM on the Teensy 4.1: analogWrite() did nothing and the AD7606
+// never converted.) Pin 29 shares FlexPWM3 submodule 1: never analogWrite it.
+constexpr uint8_t kFastConvst = 28;
 constexpr uint8_t kFastReset = 31;    // FAST_RST, active high (10k pull-down)
 
 // ---- I2C: A20 outputs, A21 inputs ------------------------------------------
@@ -67,5 +71,17 @@ constexpr uint8_t kNtcIn[4] = {14, 15, 16, 17};
 // A6 / A7: supply monitors through dividers on A5 (diagnostics only).
 constexpr uint8_t kMon24V = 20;
 constexpr uint8_t kMon5V = 21;
+
+// ---- checks -----------------------------------------------------------------
+// Teensy 4.1 pins with a PWM (FlexPWM or QuadTimer): pwm_pin_info[] of the
+// Teensy core (teensy4/pwm.c). analogWrite() on any other pin does nothing,
+// without an error, so a wrong pin here only shows on the bench.
+constexpr bool isPwmPin(uint8_t p) {
+    return p <= 15 || p == 18 || p == 19 || (p >= 22 && p <= 25) || p == 28 || p == 29 || p == 33 ||
+           p == 36 || p == 37 || (p >= 42 && p <= 47) || p == 51 || p == 54;
+}
+static_assert(isPwmPin(kFastConvst), "FAST_CONVST needs a hardware PWM pin (the AD7606 would never convert)");
+static_assert(isPwmPin(kServoPwm[0]) && isPwmPin(kServoPwm[1]), "servo PWM pins need a hardware PWM");
+static_assert(!isPwmPin(30) && !isPwmPin(31) && !isPwmPin(32), "pins 30-32 have no PWM on the Teensy 4.1");
 
 }  // namespace helios::pins

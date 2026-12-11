@@ -28,7 +28,7 @@ constexpr float kNtcShortFraction = 0.02f;
 
 float clampDiv(float d) { return d > 0 ? d : 1.0f; }
 
-// Scaling by the channel's Signal (wiring schematic Rev B.3), with the
+// Scaling by the channel's Signal (wiring schematic Rev B.4), with the
 // conditioning values from SequencerConfig (limits file):
 //   Loop4to20mA   56 Ω shunt (20 mA -> 1.12 V), span = range.TAG
 //   Ratiometric   0.5..4.5 V sensor on +5V_REF, 4:1 divider, span = range.TAG

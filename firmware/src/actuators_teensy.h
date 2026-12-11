@@ -1,5 +1,5 @@
 // HELIOS 1 PCU — actuator and local I/O glue for the Teensy 4.1 (wiring
-// schematic Rev B.2): FlexCAN_T4 on CAN1 (both VESCs, CanHub), Teensy Servo
+// schematic Rev B.4): FlexCAN_T4 on CAN1 (both VESCs, CanHub), Teensy Servo
 // library for the TVC servos, the A20 output and A21 input stages on I2C
 // (DO_EN, DIO_INT), six pulse inputs and the TT-37 NTCs on the Teensy ADC.
 // The logic lives in drivers/actuators.cpp, io_stage.cpp and local_io.cpp.

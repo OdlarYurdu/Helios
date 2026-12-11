@@ -1,9 +1,9 @@
 // HELIOS 1 firmware — CAN bus interface (Arduino-free).
 //
 // The Teensy glue (src/actuators_teensy.cpp) implements it with FlexCAN_T4;
-// host tests implement it with a queue. One CanBus object per physical bus:
-// CAN1 = VESC 1 (LOX pump), CAN2 = VESC 2 (fuel pump), both through an
-// isolated transceiver (ISOW1044).
+// host tests implement it with a queue. One CanBus object per physical bus.
+// Wiring Rev B.4: both VESCs share CAN1 (VESC 1 LOX pump id 1, VESC 2 fuel
+// pump id 2) through an isolated transceiver; CAN2 (pins 0/1) is reserved.
 #pragma once
 
 #include <cstdint>

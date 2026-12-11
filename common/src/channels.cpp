@@ -11,13 +11,18 @@ namespace helios {
 // VT-12 / VT-19 0 .. 70 and VT-33 0 .. 350 g rms.
 // DAQ slots (S = ADS131M08 board, D = AD7606, L = ADS1220, R = MAX31865,
 // T = MAX31856, HS = pulse input, A = Teensy ADC) are the wiring schematic
-// Rev B.2 (hardware/wiring, 10 Dec 2026): S1 = A11, S2 = A12, S3 = A13,
+// Rev B.4 (hardware/wiring, 11 Dec 2026): S1 = A11, S2 = A12, S3 = A13,
 // S4 = A16 (battery), S5 = A17. The two units of a pair sit on different
 // boards, except IT-36 / ET-36 (all on S4, the power board). S3 input 6
 // reads +5V_REF for the ratiometric correction (not a channel).
 // Vibration channels carry the RMS over one telemetry window, so their range
 // starts at 0. PT-28D is the RMS of the AC part of the chamber pressure
 // (combustion instability), not the static pressure.
+// Full scale of the AD7606 (+-5 V) is a PEAK: PT-28D 5 V / 72.52 mV/bar =
+// 69 bar pk, VT-33 5 V / 10 mV/g = 500 g pk. A peak at full scale marks the
+// channel Short. What rms that allows depends on the crest factor: 1.41 for
+// a sine (69 bar pk = 49 bar rms), 3-5 for broadband vibration (500 g pk =
+// 100-165 g rms, near the VT-33 redline of 150 g rms; ELEC-002 sec. 11).
 // clang-format off
 const ChannelInfo kChannels[kChannelCount] = {
     {"PT-01",    "He bottle pressure",              Unit::Bar,     0, 400, Role::Monitor,      "S1.0", Signal::Loop4to20mA},
@@ -65,14 +70,14 @@ const ChannelInfo kChannels[kChannelCount] = {
     {"TT-26-2",  "Jacket outlet temperature (2)",   Unit::DegC,    0, 300, Role::Abort,        "T.3",  Signal::Thermocouple},
     {"PT-27",    "Fuel injector manifold pressure", Unit::Bar,     0,  40, Role::Monitor,      "S2.7", Signal::Ratiometric},
     {"PT-28",    "Chamber pressure (static)",       Unit::BarA,    0,  40, Role::ControlAbort, "S1.5", Signal::Loop4to20mA},
-    {"PT-28D",   "Chamber pressure, dynamic (rms)", Unit::BarRms,  0,  69, Role::Monitor,      "D.0",  Signal::Iepe},
+    {"PT-28D",   "Dyn. chamber pressure (rms, FS 69 bar pk)", Unit::BarRms,  0,  69, Role::Monitor,      "D.0",  Signal::Iepe},
     {"PT-29-1",  "Chamber pressure backup (1)",     Unit::BarA,    0,  40, Role::ControlAbort, "S2.4", Signal::Ratiometric},
     {"PT-29-2",  "Chamber pressure backup (2)",     Unit::BarA,    0,  40, Role::ControlAbort, "S3.2", Signal::Ratiometric},
     {"TT-30",    "Chamber wall temperature",        Unit::DegC,    0, 600, Role::Monitor,      "T.4",  Signal::Thermocouple},
     {"TT-31-1",  "Throat wall temperature (1)",     Unit::DegC,    0, 900, Role::Abort,        "T.5",  Signal::Thermocouple},
     {"TT-31-2",  "Throat wall temperature (2)",     Unit::DegC,    0, 900, Role::Abort,        "T.6",  Signal::Thermocouple},
     {"TT-32",    "Nozzle wall temperature",         Unit::DegC,    0, 900, Role::Monitor,      "T.7",  Signal::Thermocouple},
-    {"VT-33",    "Injector head vibration",         Unit::GRms,    0, 350, Role::Abort,        "D.1",  Signal::Iepe},
+    {"VT-33",    "Injector head vibration (rms, FS 500 g pk)", Unit::GRms,    0, 350, Role::Abort,        "D.1",  Signal::Iepe},
     {"WT-34",    "Thrust",                          Unit::KN,      0, 4.9f, Role::Monitor,     "L.2",  Signal::LoadCell},
     {"IT-35-1",  "Igniter current (1)",             Unit::A,       0,  20, Role::Control,      "S3.3", Signal::HallAcs724},
     {"IT-35-2",  "Igniter current (2)",             Unit::A,       0,  20, Role::Control,      "S5.2", Signal::HallAcs724},

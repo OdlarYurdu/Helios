@@ -104,7 +104,7 @@ struct SequencerConfig {
     float tvcFbVoltsAtPlus10[2] = {4.5f, 4.5f};   // ... and at +10 deg
     uint32_t pcuIp = (10u << 24) | (10u << 16) | (0u << 8) | 10u;  // 10.10.0.10 on the fiber link
 
-    // Signal conditioning on the ADS131M08 boards (wiring schematic Rev B.3,
+    // Signal conditioning on the ADS131M08 boards (wiring schematic Rev B.4,
     // hardware/wiring; the firmware sensor frontend takes them at boot).
     // Input range +-1.2 V. Divider = volts at the ADC per volt at the sensor.
     // Values are the schematic's parts; measure each board on the bench.

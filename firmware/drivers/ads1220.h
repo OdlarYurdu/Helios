@@ -1,5 +1,5 @@
 // TI ADS1220 — 24-bit delta-sigma ADC for the three load cells (A19-1..3,
-// wiring schematic Rev B.2, sheet SENS_FAST): LT-06 (L.0), LT-09 (L.1),
+// wiring schematic Rev B.4, sheet SENS_FAST): LT-06 (L.0), LT-09 (L.1),
 // WT-34 (L.2). One chip per load cell, on SPI1 behind decoder U6 (Y5..Y7).
 //
 // Set up for a strain gauge bridge excited from AVDD (ratiometric):

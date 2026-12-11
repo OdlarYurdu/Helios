@@ -1,6 +1,6 @@
 // HELIOS 1 firmware — one physical CAN bus shared by several drivers.
 //
-// Wiring schematic Rev B.2: both VESCs sit on CAN1 (ids vesc.*_can_id, 1 and
+// Wiring schematic Rev B.4: both VESCs sit on CAN1 (ids vesc.*_can_id, 1 and
 // 2 by default); CAN2 (pins 0/1) is reserved. Each VescDriver reads "its"
 // bus until it is empty, so two drivers on one bus would steal each other's
 // frames. CanHub reads the physical bus once and gives every port a copy of

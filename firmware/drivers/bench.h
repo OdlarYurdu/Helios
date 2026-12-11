@@ -74,7 +74,7 @@ struct BenchConfig {
 // Everything the shell shows that is not in the Snapshot. Filled by the
 // Teensy glue before each line() call.
 struct BenchStatus {
-    // Wiring Rev B.3: AFE-S1..S5, R.0..R.6, T.0..T.7, L.0..L.2 (sensor_frontend.h).
+    // Wiring Rev B.4: AFE-S1..S5, R.0..R.6, T.0..T.7, L.0..L.2 (sensor_frontend.h).
     static constexpr int kAdcs = 5;
     static constexpr int kRtds = 7;
     static constexpr int kTcs = 8;

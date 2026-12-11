@@ -47,7 +47,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 192 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
+| Tests | `tests/`, `firmware/test/` | 193 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **There is no simulator program any more** (removed in v0.9.0). The stand
@@ -266,7 +266,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.4)
+## 4. Software state (v0.9.5)
 
 ### 4.1 Firmware architecture
 
@@ -335,6 +335,11 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   `dyn.iepe_bias_divider`, `dyn.iepe_short_below_v`, `dyn.iepe_open_above_v`
   (thresholds PLACEHOLDER, divider measured on the bench); bench `status`
   shows the bias; console bus text "VESC 2 · CAN1" (was CAN2); 192 tests.
+- **v0.9.5:** wiring Rev B.4: FAST_CONVST pin 30 → 28 (pin 30 has no PWM:
+  the AD7606 never converted), CS_A0 → 30; `pins.h` static_asserts the
+  CONVST pin is a PWM pin and a test checks every pin is used once; A20 /OE
+  through an inverter; PT-28D / VT-33 names give the peak full scale;
+  stale comments (CAN2, 4:1, ET-36, Rev B.2); 193 tests.
 
 ### 4.4 Build and test
 
@@ -372,6 +377,7 @@ regenerate the example file.
 12. **Calibrate on the stand:** LT-06/LT-09 empty/full mV/V (until then they read *not fitted* and FIRE's *sensors OK* stays red), WT-34 zero, Hall zeros, ZT-40 end voltages, A20 `io.is_amps_per_volt` (k_ILIS / 1.2 kΩ).
 13. A20/A21 are our own design: build and verify against the schematic.
 14. Owed by other teams: valve types/coil power (S3), spark-unit interface and igniter confirmation method (Deputy CE), motor/ESC/pump curve (pump team), TVC (S1).
+15. **VT-33 crest factor:** AD7606 full scale is 500 g pk; broadband vibration (crest factor 3–5) clips at 100–165 g rms, near the 150 g rms redline (clipped = Short = abort). Check with the injector team.
 
 ---
 
