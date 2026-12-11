@@ -97,8 +97,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install clang-tidy
-        run: sudo apt-get update && sudo apt-get install -y clang-tidy
+      - name: clang-tidy (in the runner image; apt only if missing)
+        run: command -v clang-tidy || (sudo apt-get update && sudo apt-get install -y clang-tidy)
       - name: Configure (compile_commands.json)
         run: cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       - name: clang-tidy
