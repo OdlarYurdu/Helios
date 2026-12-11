@@ -90,7 +90,7 @@ These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B
 | Source | What we took from it |
 |---|---|
 | Sensor list Rev B (1 Dec 2026) | Sensor IDs, ranges, parts, which sensors are doubled. It is the latest sensor list and wins over Rev A §5.2. |
-| Wiring schematic Rev B.4 (11 Dec 2026) | Boards, chips, nets, pin map. 11 sheets. KiCad 9 ERC: 0 violations on Rev B.2; Rev B.3 and B.4 checked by netlist (B.4 against B.3: only FAST_CONVST and CS_A0 moved), ERC to be re-run in KiCad 9. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
+| Wiring schematic Rev B.4 (11 Dec 2026) | Boards, chips, nets, pin map. 11 sheets. KiCad ERC (`--severity-all`): 0 violations on Rev B.4 (KiCad 10.0.8, 11 Dec; report in `hardware/wiring/erc/`). All symbol pins are passive, so ERC checks connectivity only; the pin map is checked by netlist compare (B.4 against B.3: only FAST_CONVST and CS_A0 moved) and by `pins.h`. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
 | PCU software v0.9.5 | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
 | Datasheets | TI TPS3431 (watchdog time), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 and MAX31856, TI AMC1311B. |
 
@@ -427,7 +427,7 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 | 10 | Revise §1–§4 (motor, controller, battery) for 26 krpm once item 9 arrives. | EL |
 | 11 | **New:** confirm on the bench that WDT_OK reads high after every power-on (TPS3431 WDO at power-up vs. the 100 ms RC on /PRE). Confirm the battery is 12S (36–50.4 V); if not, change `batt.broken_below_v`. | EL |
 | 12 | **New:** IT-36 has no live zero: with its supply lost it reads 0 A. Choose a check: read the HASS REF output (2.5 V) single-ended, monitor the HASS supply, or compare with the VESC input current while a pump runs. Until then an IT-36 supply fault is not seen. | EL |
-| 13 | **New:** IEPE bias. Get the PT-28D and VT-33 datasheets (bias voltage, A18 compliance) and set `dyn.iepe_short_below_v` / `dyn.iepe_open_above_v`. Measure `dyn.iepe_bias_divider`: a known voltage on the A18 terminal, read D.6 / D.7 with the bench `status` command. Re-run KiCad 9 ERC on schematic Rev B.4. | EL |
+| 13 | **New:** IEPE bias. Get the PT-28D and VT-33 datasheets (bias voltage, A18 compliance) and set `dyn.iepe_short_below_v` / `dyn.iepe_open_above_v`. Measure `dyn.iepe_bias_divider`: a known voltage on the A18 terminal, read D.6 / D.7 with the bench `status` command. (KiCad ERC on Rev B.4: done, 0 violations.) | EL |
 | 14 | **New:** VT-33 crest factor. The AD7606 clips at 500 g pk (10 mV/g, ±5 V). A sine reaches that at 350 g rms, but broadband vibration has a crest factor of 3–5, so VT-33 may clip at 100–165 g rms, near its 150 g rms redline. A clipped window reads "Short", which also aborts: safe, but maybe early. Ask the injector team for the expected spectrum; if needed, use a lower-sensitivity sensor or attenuate on A18. PT-28D (69 bar pk) is display only. | EL + injector team |
 | 15 | **New:** bench check of FAST_CONVST: 20 kHz on pin 28 with an oscilloscope, and the bench `status` count of AD7606 conversions rising by about 20 000 a second. | EL |
 

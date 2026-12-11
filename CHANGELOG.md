@@ -2,6 +2,16 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased — 11 Dec — ERC report for wiring Rev B.4
+
+- KiCad 10.0.8 ERC (`kicad-cli sch erc --severity-all`) on Rev B.4:
+  **0 errors, 0 warnings**, all 11 sheets. Reports committed in
+  `hardware/wiring/erc/`. No global label is used only once (KiCad skips
+  that check by default; checked by script). All symbol pins are passive,
+  so ERC covers connectivity, not drivers.
+- HEL1-ELEC-002 Rev C.3 (EN + AZ), HANDOFF and `README_EasyEDA.txt` say so;
+  open item 13 keeps only the IEPE datasheet and divider work.
+
 ## v0.9.5 — 11 Dec — AD7606 CONVST on a PWM pin (wiring Rev B.4)
 
 Protocol **v8**, SD log format **4** and the limits keys as before (the

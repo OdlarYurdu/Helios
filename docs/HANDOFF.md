@@ -263,6 +263,15 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
    10 k pull-up on /OE (U4 missing or open = buffers Hi-Z = all off).
 3. "PROPOSED" pin notes and `*` marks removed: the pin map is final
    (HEL1-ELEC-002 Rev C.3 §6.3).
+4. **ERC on Rev B.4:** KiCad 10.0.8, `kicad-cli sch erc --severity-all`,
+   11 Dec: **0 errors, 0 warnings** on all 11 sheets. Reports:
+   `hardware/wiring/erc/erc_B4.json` and `.rpt`. KiCad skips four checks by
+   default; the one that matters here (a global label used only once) was
+   checked by script: all 129 global label names appear at least twice.
+   Limit: every pin in `helios.kicad_sym` is *passive*, so ERC checks
+   connectivity only (unconnected pins, dangling wires and labels, net name
+   clashes), not drivers (output against output, undriven input). The pin
+   map is guarded by the netlist compare and the `pins.h` checks instead.
 
 ---
 
