@@ -93,6 +93,11 @@ private:
     // still shows within 200 ms. The plots and the recording keep every raw value.
     double sum_[helios::kChannelCount] = {};
     uint16_t count_[helios::kChannelCount] = {};
+    // Dead band: the number shown moves only once the mean is a whole
+    // display step (fmt::step) away from it, so the last digit does not
+    // wander with the noise. A sensor coming back healthy shows at once.
+    float shownValue_[helios::kChannelCount] = {};
+    bool shownValid_[helios::kChannelCount] = {};
 
     helios::Telemetry last_;
     bool have_ = false;

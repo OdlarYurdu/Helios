@@ -15,6 +15,12 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   readings since the last redraw (about 10 packets); the plots, the limit
   colours and the recording keep the raw values. A value that rounds to 0
   shows as 0, not -0.0.
+- **Digits the sensor can tell, and a dead band.** Pressures to 0.01 bar on
+  a 0–10 bar transmitter, 0.1 on 0–40 / 0–60 bar, 1 bar on the 0–400 bar He
+  bottle (were 0.01 everywhere under 100); thermocouples to 1 °C, PT100 and
+  NTC to 0.1 °C. A number moves only once the mean is a whole step from what
+  is shown. Against the simulator in SAFE the numbers change ~100 times a
+  minute in all, instead of ~9600.
 - **Pump speed plot** 0–35 krpm (was 0–70, from the 46 krpm pumps).
 - **Simulator:** a stopped pump reads 0 krpm on ST-12 / ST-19, as the pulse
   inputs do (no edges, no speed); before, noise around 0 gave readings down

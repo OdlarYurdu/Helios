@@ -24,7 +24,15 @@ matters: abort detection, limit colours, warnings, the event log, the plots
 the **mean of the healthy readings since the last redraw** (about 10), so a
 noisy reading stays steady and the 78-row table does not slow the console
 down; a value that rounds to zero shows as 0, not -0.0. The plots, the limit
-colours and the recording use the raw values. A change of state, an abort, a check, a switch,
+colours and the recording use the raw values.
+
+Each number has only the digits its sensor can tell: pressures of a 0–10 bar
+transmitter to 0.01 bar, 0–40 / 0–60 bar to 0.1, the 0–400 bar He bottle to
+1 bar; PT100 and NTC temperatures to 0.1 °C, thermocouples to 1 °C (type K is
+good to 1–2 °C). A number moves only once the mean is a whole step away from
+what is shown (dead band), so the last digit does not wander with the noise;
+a slow change shows at most one step late. Against the simulator in SAFE the
+numbers change about 100 times a minute in all, instead of about 9600. A change of state, an abort, a check, a switch,
 an output or an actuator problem is shown at once, not 200 ms later.
 
 ## A full test, step by step

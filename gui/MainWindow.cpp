@@ -264,6 +264,7 @@ void MainWindow::resetView() {
         nomOutSinceMs_[c] = 0;
         sum_[c] = 0;
         count_[c] = 0;
+        shownValid_[c] = false;
     }
     nomStateSet_ = false;
     offNominal_.clear();
@@ -877,9 +878,18 @@ void MainWindow::pushDisplay() {
     if (!have_) return;
     Telemetry shown = last_;
     for (int c = 0; c < kChannelCount; ++c) {
+        const bool ok = shown.status[c] == static_cast<uint8_t>(ChannelStatus::Ok);
         // A point level (wet / dry) is a state, not a reading: shown as it is.
-        if (count_[c] > 0 && shown.status[c] == static_cast<uint8_t>(ChannelStatus::Ok) && kChannels[c].unit != Unit::Wet)
-            shown.value[c] = static_cast<float>(sum_[c] / count_[c]);
+        if (count_[c] > 0 && ok && kChannels[c].unit != Unit::Wet) {
+            const float mean = static_cast<float>(sum_[c] / count_[c]);
+            if (!shownValid_[c] || std::fabs(mean - shownValue_[c]) >= fmt::step(c)) {
+                shownValue_[c] = mean;
+                shownValid_[c] = true;
+            }
+            shown.value[c] = shownValue_[c];
+        } else if (!ok) {
+            shownValid_[c] = false;
+        }
         sum_[c] = 0;
         count_[c] = 0;
     }
