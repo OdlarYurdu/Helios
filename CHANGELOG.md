@@ -2,6 +2,16 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased — console
+
+- **Readable numbers, no lag.** The schematic, the *All channels* table and
+  the go/no-go lamps are redrawn 5 times a second with the latest value
+  (were 50: every packet). Changes of state, abort, checks, switches,
+  outputs and actuator health are still shown at once; abort detection,
+  limit colours, warnings, plots and the recording still take every packet.
+  The header no longer re-styles its labels 25 times a second. Against the
+  simulator the console uses about a third less CPU.
+
 ## v0.9.11 — 11 Dec — VESC offline abort, hold times in ms, SD log and the watchdog
 
 Protocol **v10** and SD log format **4** as in v0.9.10. Still flash the

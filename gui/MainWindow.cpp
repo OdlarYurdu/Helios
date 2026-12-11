@@ -162,6 +162,12 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
     });
     repaint_.start();
 
+    display_.setInterval(kDisplayMs);
+    connect(&display_, &QTimer::timeout, this, [this] {
+        if (displayDirty_) pushDisplay();
+    });
+    display_.start();
+
     if (link_) log(QStringLiteral("Ground station started. Waiting for the PCU at %1.").arg(link_->pcuText()));
     else log(QStringLiteral("REPLAY: %1 (%2). Nothing is sent to any PCU.").arg(replay_->path(), replay_->summary()),
              QStringLiteral("#80cbc4"));
@@ -556,7 +562,7 @@ void MainWindow::checkActuators(const Telemetry& t, bool first) {
     vescFaultShown_[1] = t.vescFault[1];
 
     if (!bits) {
-        act_->clear();
+        act_->setText(QString());  // QLabel::setText does nothing when the text is the same; clear() always repaints
         act_->setToolTip(QString());
         return;
     }
@@ -618,9 +624,11 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     if (!first && t.abortReason != AbortReason::None && last.abortReason == AbortReason::None) newAbort(t, last.state, now);
     if (abortShown_ && t.abortReason == AbortReason::None) clearAbort();
 
-    channels_.setTelemetry(t);
-    schematic_->setTelemetry(t);
-    panel_->setTelemetry(t);
+    // The display: discrete changes at once, readings at most 5 times a second.
+    displayDirty_ = true;
+    if (first || t.state != last.state || t.abortReason != last.abortReason || t.checks != last.checks ||
+        t.inputs != last.inputs || t.outputs != last.outputs || t.flags != last.flags || t.actHealth != last.actHealth)
+        pushDisplay();
 
     // Record from the moment the stand leaves SAFE until it is SAFE again.
     // Not in a replay: the file is the record.
@@ -854,11 +862,27 @@ void MainWindow::clearAbort() {
     for (PlotWidget* p : plots_) p->clearMarker();
 }
 
+void MainWindow::pushDisplay() {
+    displayDirty_ = false;
+    if (!have_) return;
+    channels_.setTelemetry(last_);
+    schematic_->setTelemetry(last_);
+    panel_->setTelemetry(last_);
+}
+
+namespace {
+// setStyleSheet re-styles the widget even when the text is the same: the
+// header runs 25 times a second, so only when it changes.
+void setCss(QWidget* w, const QString& css) {
+    if (w->styleSheet() != css) w->setStyleSheet(css);
+}
+}  // namespace
+
 void MainWindow::refreshHeader() {
     const State s = last_.state;
     const QColor c = have_ ? fmt::stateColor(s) : QColor(0x45, 0x50, 0x5a);
     state_->setText(have_ ? QString::fromUtf8(stateName(s)) : QStringLiteral("NO DATA"));
-    state_->setStyleSheet(QStringLiteral("background:%1; color:white; font-size:20px; font-weight:bold; border-radius:4px; padding:6px 14px;")
+    setCss(state_, QStringLiteral("background:%1; color:white; font-size:20px; font-weight:bold; border-radius:4px; padding:6px 14px;")
                               .arg(c.name()));
     clockLabel_->setText(fmt::countdown(have_ && (last_.flags & flag::CountdownActive), last_.tMs));
 
@@ -871,9 +895,9 @@ void MainWindow::refreshHeader() {
                                                                     : QString()));
     } else {
         abort_->setText(have_ ? QStringLiteral("Burn time: %1 s").arg(last_.stageSeconds) : QString());
-        abort_->setStyleSheet(QStringLiteral("color:#b0b8c0;"));
+        setCss(abort_, QStringLiteral("color:#b0b8c0;"));
     }
-    if (have_ && last_.abortReason != AbortReason::None) abort_->setStyleSheet(QStringLiteral("color:#ff8a80; font-weight:bold;"));
+    if (have_ && last_.abortReason != AbortReason::None) setCss(abort_, QStringLiteral("color:#ff8a80; font-weight:bold;"));
 
     limits_->setText(have_ ? limitsText(last_) : QString());
     {
@@ -891,26 +915,26 @@ void MainWindow::refreshHeader() {
     rec_->setText(recorder_.isRecording() ? QStringLiteral("<span style='color:#ef5350'>● REC</span>") : QString());
 
     if (replay_) {
-        linkLabel_->setStyleSheet(QStringLiteral("background:#00695c; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"));
+        setCss(linkLabel_, QStringLiteral("background:#00695c; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"));
         linkLabel_->setText(QStringLiteral("REPLAY %1 %2×").arg(replay_->playing() ? QStringLiteral("▶") : QStringLiteral("⏸"))
                                 .arg(replay_->speed()));
         return;
     }
     const qint64 age = link_->msSinceTelemetry();
     if (link_->isUp()) {
-        linkLabel_->setStyleSheet(QString());
+        setCss(linkLabel_, QString());
         linkLabel_->setText(QStringLiteral("<span style='color:#43a047'>●</span> LINK %1 ms").arg(age));
         for (PlotWidget* p : plots_) p->setStale(QString());
         schematic_->setStaleText(QString());
         channels_.setStale(false);
     } else if (!have_) {
         // Not connected yet: no alarm, just say we wait.
-        linkLabel_->setStyleSheet(QString());
+        setCss(linkLabel_, QString());
         linkLabel_->setText(QStringLiteral("<span style='color:#e53935'>●</span> no link yet"));
     } else {
         // Blinks once a second, with the age of the last data.
         const bool on = (clock_.elapsed() / 500) % 2;
-        linkLabel_->setStyleSheet(QStringLiteral("background:%1; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;")
+        setCss(linkLabel_, QStringLiteral("background:%1; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;")
                                       .arg(on ? QStringLiteral("#c62828") : QStringLiteral("#7a1c1c")));
         const QString ageText = have_ && age >= 0 ? QStringLiteral("no data for %1 s").arg(static_cast<double>(age) / 1000.0, 0, 'f', 1)
                                                   : QStringLiteral("no data yet");

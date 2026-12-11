@@ -79,6 +79,15 @@ private:
     Recorder recorder_;
     QElapsedTimer clock_;
     QTimer repaint_;
+    // Numbers, tables, schematic and lamps: at most kDisplayMs apart (5 per
+    // second), so noisy readings stay readable and the 78-row table does not
+    // load the console 50 times a second. A change of state, abort, checks,
+    // switches, outputs or flags is shown at once. Abort detection, limit
+    // colours, warnings, plots and the recording still take every packet.
+    static constexpr int kDisplayMs = 200;
+    QTimer display_;
+    bool displayDirty_ = false;
+    void pushDisplay();
 
     helios::Telemetry last_;
     bool have_ = false;
