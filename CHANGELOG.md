@@ -2,10 +2,11 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — 11 Dec — sensor list Rev A, third outside look
+## v0.9.8 — 11 Dec — abort-reason tests, sanitizer CI, sensor list Rev A
 
-Firmware behaviour, console, protocol v8, SD log format 4 and the settings
-file are as in v0.9.7.
+Firmware behaviour, console, protocol **v8**, SD log format **4** and the
+settings file are as in v0.9.7: the settings file on the SD card stays.
+Wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A. 208 tests.
 
 ### Third outside look (11 Dec): tests, CI, open items
 
