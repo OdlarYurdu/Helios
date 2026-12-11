@@ -186,6 +186,7 @@ QWidget* CommandPanel::buildChecks() {
         {check::LoxChilled, QStringLiteral("LOX pump cold")},  {check::SensorsOk, QStringLiteral("Abort sensors OK")},
         {check::Link, QStringLiteral("PCU hears us")},         {check::PumpsStopped, QStringLiteral("Pumps stopped")},
         {check::TvcInPosition, QStringLiteral("TVC servos at hold angle")}, {check::SdLog, QStringLiteral("SD card log")},
+        {check::VescOk, QStringLiteral("Pump controllers OK")},
     };
     for (int i = 0; i < items.size(); ++i) {
         auto* lab = new QLabel;

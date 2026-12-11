@@ -4,6 +4,22 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
+**Protocol v10** (PCU firmware and console must come from the same release).
+SD log format 4 and the settings file are unchanged.
+
+- **A pump controller fault stops the test** (D2, electronics decision 11
+  Dec, HEL1-ELEC-001 §9 row 13): a VESC fault code keeps the new go/no-go
+  check "Pump controllers OK" red, so FIRE is refused; from TERMINAL on it
+  aborts with the new reason "pump controller (VESC) fault": cold in
+  TERMINAL and IGNITION (the mains never open), hot in START and MAINSTAGE.
+  Before, it was only shown. The simulator's `fault vesc1 on` shows it.
+- **A tank above its limit vents** (D6, HEL1-ELEC-001 §9 row 16): PT-04 or
+  PT-07 above MEOP in START, MAINSTAGE or SHUTDOWN closes He valve V1 at
+  once and opens both vents as soon as the mains are closed, also through
+  PURGE. Before, V1 stayed open and the vents closed until SAFING, 5.4–8 s
+  later; in SHUTDOWN after a normal burn the limit did nothing at all.
+- D4 (no thrust limit: the Pc upper limit covers it) and D5 (sensor vote)
+  kept as they are, recorded as decided. 5 new tests (223 in all).
 - **HEL1-ELEC-001 Rev A and HEL1-ELEC-002 Rev A in the repository** (gap G4
   closed): the first drafts as sent (`.docx`) in
   [docs/electronics/original/](docs/electronics/original/), and a copy of

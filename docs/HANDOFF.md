@@ -48,7 +48,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Test report | `tools/analysis/` | `helios1_analyze.py` (Python): report, limit margins and plots of a test from the decoder's CSV or a console recording ([SDLOG.md](SDLOG.md#report-after-a-test)) |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 218 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests |
+| Tests | `tests/`, `firmware/test/` | 223 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -59,7 +59,7 @@ PCU on 127.0.0.1 for the unchanged console. It is never built for the Teensy.
 
 Link: UDP over fiber Ethernet (two 100BASE-FX converters). PCU 10.10.0.10:5005,
 laptop 10.10.0.2:5006. Console heartbeat every 50 ms; PCU aborts after 250 ms
-without one. Protocol **v9**, SD log format **4**.
+without one. Protocol **v10**, SD log format **4**.
 
 Safety layers (HEL1-ELEC-001 §9): L1 abort limits at 1 kHz, L2 operator ABORT,
 L3 heartbeat — software. L4 watchdog U3, L5 hard-wired E-stop chain, L6 passive
@@ -316,7 +316,10 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 - Abort limits checked at 1 kHz with time filters; most numbers are
   **PLACEHOLDER** (see the Abort limits tab, `common/src/redlines.cpp`).
 - Actuator health bits are **reports**, except `OutputsLost` which aborts.
+  A VESC fault code blocks FIRE and aborts from TERMINAL on (protocol v10).
   A new abort limit needs team sign-off.
+- A tank above its high limit in a burn or in SHUTDOWN: He V1 closes at once,
+  the vents open once the mains are closed (also through PURGE).
 - Pressure reference per transmitter (`range.TAG.reference`): **PT-28
   absolute** by default, others gauge; the PCU converts with `ambient.bar_a`.
 - Only TT-37-1..4 limits can be bypassed (`redline.TT-37-N.bypass = 1`).
@@ -444,7 +447,7 @@ linked from the README; keep both in step.)
 16. **Pc check at T+1.0 s vs the MAINSTAGE floor (P1/P2):** `start.pc_check2_bar` is 16 bar(a) (ELEC-001), the PT-28 floor 18.2 bar(a) with 20 ms. Between 16 and 18.2 the stand enters MAINSTAGE and must cross 18.2 within the 20 ms hold. In the stand model Pc is still rising at T+1.0 s (19.3 nominal; 18.1 with the fuel pump at 24 krpm, past 18.2 about 15 ms later), so the hold works as a short grace: raising the check to 18.2 aborted that burn (tried, tests failed). Kept; P1/P2 to confirm the Pc rise time (Rev C.4 §11 item 16).
 17. **CAN bus side power (EL):** U2's bus side takes its 5 V from VESC 1 only (A2 CAN_5V not connected), and both VESCs' CAN grounds are their B- (the two motor strings share a reference through CAN_GND; no current flows, there is no second path). With channel 1 down (LK1 pulled, FU1 blown) VESC 2 has no CAN either. Option: feed U2's bus side from an isolated DC-DC on the PCU, or one isolated transceiver per VESC (CAN1 + CAN2; CAN2 is reserved for the S1 team today), which also keeps the two motor strings apart.
 18. **Small hardware items (EL):** external 4.7–10 k pull-up on DIO_INT on A5 (today the Teensy's internal one; A21 is also polled every 10 ms); if the remote WDT RESET over W13 core 7 is built, add a series resistor and an RC filter at U9 /PRE; OUT15 is on 24V_AUX (not cut by the E-stop): no valve on it.
-19. **Differences from Rev A (D1–D9, team decision):** reading HEL1-ELEC-001 / -002 Rev A against the code found nine places where the code differs from a section still in force: no pump outlet limit (D1), VESC fault only a warning (D2), no motor temperature (D3), no thrust limit (D4), sensor vote instead of abort (D5), tank overpressure vents only after SHUTDOWN and PURGE (D6), no purge valve (D7), ignition confirmed by spark-unit current (D8), SD log at 1 kHz instead of every raw sample (D9). Table in `docs/TRACEABILITY.md`, OPEN_ITEMS 17–21. The code is not changed until the team decides.
+19. **Differences from Rev A (D1–D9, team decision):** reading HEL1-ELEC-001 / -002 Rev A against the code found nine places where the code differs from a section still in force: no pump outlet limit (D1), VESC fault only a warning (D2), no motor temperature (D3), no thrust limit (D4), sensor vote instead of abort (D5), tank overpressure vents only after SHUTDOWN and PURGE (D6), no purge valve (D7), ignition confirmed by spark-unit current (D8), SD log at 1 kHz instead of every raw sample (D9). Table in `docs/TRACEABILITY.md`, OPEN_ITEMS 17–21. EL decided D2, D4, D5, D6 on 11 Dec (D2 and D6 are in the code, protocol v10); D1, D3, D7, D8, D9 wait on the team.
 
 ---
 

@@ -143,6 +143,12 @@ void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
         abort(AbortReason::SdLogLost, kNoChannel, nowMs);
     }
 
+    // A pump controller reports a fault (see setVescFault). The channel names
+    // the pump: ST-12-1 LOX, ST-19-1 fuel.
+    if ((vescFault_[0] != 0 || vescFault_[1] != 0) && inRange(state_, State::Terminal, State::Mainstage)) {
+        abort(AbortReason::VescFault, vescFault_[0] != 0 ? ch::ST12_1 : ch::ST19_1, nowMs);
+    }
+
     watchSwitches(s, nowMs);
     watchRedlines(s, nowMs);  // safety layer L1
     runPrecharge(s, nowMs);
@@ -258,6 +264,7 @@ void Sequencer::enter(State s, uint32_t now) {
     switch (s) {
         case State::Safe:
             manual_ = 0;
+            tankVent_ = false;
             pump_[0] = pump_[1] = 0;
             countdown_ = false;
             tMs_ = 0;
@@ -266,6 +273,7 @@ void Sequencer::enter(State s, uint32_t now) {
             break;
         case State::Armed:
             manual_ = 0;
+            tankVent_ = false;
             for (auto& p : precharge_) {
                 p = Precharge{};
                 p.phase = 1;
@@ -379,6 +387,7 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
             continue;
         }
         bool tripped = false;
+        bool high = false;
         AbortReason why = AbortReason::Redline;
         if (r.low > -kNoLimit) {
             const Reading rd = readVoted(s.value, s.status, r.channel, false, tol);
@@ -388,7 +397,7 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
         if (!tripped && r.high < kNoLimit) {
             const Reading rd = readVoted(s.value, s.status, r.channel, true, tol);
             if (!rd.valid) { tripped = true; why = AbortReason::NoHealthySensor; }
-            else if (rd.value > r.high) tripped = true;
+            else if (rd.value > r.high) tripped = high = true;
         }
         if (!tripped) {
             persist_[i] = 0;
@@ -398,6 +407,11 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
         const uint16_t need = state_ == State::Start && r.persistStartMs ? r.persistStartMs : r.persistMs;
         if (persist_[i] >= need) {
             persist_[i] = 0;
+            // A tank above its high limit: stop the gas and vent (see
+            // tankVent()), also in SHUTDOWN, where abort() changes nothing.
+            if (high && why == AbortReason::Redline && (r.channel == ch::PT04 || groupOf(r.channel) == grp::PT07)) {
+                tankVent_ = true;
+            }
             abort(why, r.channel, now);
             return;
         }
@@ -591,6 +605,12 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             if (el < cfg_.fuelMainLagMs) {
                 o = static_cast<uint16_t>(o | bit(V15_FUEL_MAIN) | bit(V8_LOX_TANK_OUTLET) | bit(V13_FUEL_TANK_OUTLET));
             }
+            if (tankVent_) {
+                // A tank above its limit: no more He at once; the vents
+                // (open when de-energised) open once the mains are closed.
+                o = static_cast<uint16_t>(o & ~bit(V1_HE_ISOLATION));
+                if (el >= cfg_.fuelMainLagMs) o = static_cast<uint16_t>(o & ~(bit(V4_LOX_VENT) | bit(V6_FUEL_VENT)));
+            }
             // stop.pump_ramp_down_ms = 0 (allowed by the limits file): stop at once.
             const float k = cfg_.pumpRampDownMs == 0
                                 ? 0.0f
@@ -610,7 +630,7 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             // complete. OUT15 (spare) is on the 24V_AUX supply, which the
             // E-stop does NOT cut: a purge valve needs an output on the
             // 24V_VALVE supply (io.cpp SupplyGroup::Valve and the A20 board).
-            o = bit(V4_LOX_VENT) | bit(V6_FUEL_VENT);
+            o = tankVent_ ? 0 : bit(V4_LOX_VENT) | bit(V6_FUEL_VENT);  // a tank above its limit vents
             pump_[0] = pump_[1] = 0;
             if (el >= cfg_.purgeMs) enter(State::Safing, now);
             break;
@@ -669,6 +689,7 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
     if (pumpsStopped(s)) c |= check::PumpsStopped;
     if (tvcInPosition(s)) c |= check::TvcInPosition;
     if (sdLogOk_) c |= check::SdLog;
+    if (vescFault_[0] == 0 && vescFault_[1] == 0) c |= check::VescOk;
 
     bool sensorsOk = true;
     for (uint8_t i = 0; i < kChannelCount; ++i) {
