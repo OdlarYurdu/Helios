@@ -2,7 +2,15 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — console
+## v0.9.12 — 11 Dec — steady console numbers
+
+Console and simulator only: the PCU firmware, protocol **v10**, SD log
+format **4**, the settings keys, pins and channels are as in v0.9.11, so a
+Teensy flashed with v0.9.11 works with this console (flashing v0.9.12 gives
+the same firmware). Wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list
+Rev A. 226 tests. Abort detection, limit colours, warnings, plot lines and
+the recording still take every raw packet: only the numbers on the screen
+are steadier.
 
 - **Readable numbers, no lag.** The schematic, the *All channels* table and
   the go/no-go lamps are redrawn 5 times a second with the latest value

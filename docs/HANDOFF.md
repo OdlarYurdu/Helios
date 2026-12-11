@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.11 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.12 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -279,7 +279,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.11)
+## 4. Software state (v0.9.12)
 
 ### 4.1 Firmware architecture
 
@@ -415,6 +415,12 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   `timing:` line every 10 s; `start.pc_check2_ms` at most 1000; new key
   `stop.contactor_open_ms`. 226 tests. Log format 4, pins and channels
   unchanged.
+- **v0.9.12:** console only: numbers redrawn 5 times a second, each the mean
+  of the healthy readings since the last redraw, with digits per sensor and
+  a dead band of one display step; plot legends show the same number; the
+  plot lines, limit colours, abort detection and recording stay raw.
+  Simulator: a stopped pump reads 0 krpm. Firmware, protocol v10, log
+  format 4 and settings keys as in v0.9.11.
 
 ### 4.4 Build and test
 
