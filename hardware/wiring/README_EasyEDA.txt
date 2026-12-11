@@ -66,4 +66,8 @@ Rev B.4 (11 Dec 2026, v0.9.4 yoxlaması) — dəyişikliklər:
   10k pull-up. Əvvəl DO_EN_HW birbaşa /OE-yə gedirdi: normal işdə çıxışlar
   sönülü, watchdog trip-dən sonra isə proqrama tabe olardı.
 - "PROPOSED" qeydləri və pin adlarındakı "*" silindi: pin xəritəsi sondur.
+- ERC (KiCad 10.0.8, --severity-all, 11 Dec): 11 vərəqdə 0 xəta,
+  0 xəbərdarlıq. Hesabat: erc/erc_B4.json, erc/erc_B4.rpt. Diqqət: bütün
+  simvol pinləri passive-dir, ona görə ERC yalnız bağlantıları yoxlayır
+  (açıq pin, boş naqil/label, ad toqquşması), çıxış-çıxış toqquşmasını yox.
 PDF: ../HELIOS1_wiring_schematic_RevB4.pdf
