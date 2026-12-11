@@ -7,7 +7,8 @@ without hardware, run the console against the PCU simulator
 ## What the header shows
 
 The header shows which limits the PCU uses (`Limits: file v1 · CRC …`, or in red why ARM is
-refused), whether the SD card is writing, and any actuator problem.
+refused), whether the SD card is writing (no log: no ARM, and the PCU aborts if it stops before
+ignition, see [SDLOG.md](SDLOG.md#when-the-card-fails-protocol-v9)), and any actuator problem.
 
 The PCU sends all the settings it uses to the console within a second of the link coming up
 (protocol v5), so the limit lines, the near-limit colours, the sensor ranges, the nominal bands and the

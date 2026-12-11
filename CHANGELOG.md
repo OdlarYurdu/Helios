@@ -4,8 +4,30 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased — 11 Dec — fourth outside look: docs, CI, backup laptop
 
-Firmware behaviour, console, protocol v8, SD log format 4 and the settings
-file are as in v0.9.8.
+**Protocol v9** (PCU firmware and console must come from the same release).
+SD log format 4 and the settings file are as in v0.9.8: the settings file on
+the SD card stays.
+
+- **SD card log rule (gap G3, team decision):** without the SD log ARM is
+  refused (`AckResult::NoLog`); if the log stops in ARMED … TERMINAL the PCU
+  aborts cold (`AbortReason::SdLogLost`); from IGNITION on the burn goes on,
+  since a hot abort is a transient of its own and the console still records
+  50 Hz. New go/no-go check "SD card log" (`check::SdLog`, needed for FIRE);
+  the console greys ARM and says why, and logs a warning if the log stops
+  during the burn. `helios1-pcu-sim --no-log` and `fault no-sd on` act like
+  a PCU without a card. 4 new tests (218 in all); R-24 in TRACEABILITY.md;
+  [docs/SDLOG.md](docs/SDLOG.md#when-the-card-fails-protocol-v9).
+
+- **Gaps G1 and G2 of TRACEABILITY.md closed: 6 new tests, 214 in all.**
+  START: an unlit chamber (Pc 1.0 or exactly 2.0 bar) aborts with
+  StartPcLow at T+0.300 s with the controlled shutdown; Pc 2.5 or 15.9 bar
+  aborts at T+1.000 s; a good start enters MAINSTAGE at T+1.000 s; both
+  times follow `start.pc_check1_ms` / `pc_check2_ms`. SHUTDOWN: pump
+  commands at half speed after 0.2 s and zero after 0.4 s, PURGE once both
+  pumps read stopped; with a speed sensor stuck at full speed PURGE starts at
+  `stop.timeout_ms` (3 s) and SAFING opens the contactors after 5 s; PURGE
+  opens only the vents for `stop.purge_ms` (5 s). The times from the limits
+  file are used. No code change was needed: every time was already right.
 
 - **HANDOFF said "There is no simulator program any more (removed in
   v0.9.0)"**, out of date since v0.9.7: the console's SIM mode went in

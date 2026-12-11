@@ -154,7 +154,10 @@ struct Pad {
     uint32_t groundSeq = 1;
     bool heartbeats = true;
 
-    Pad() { log.begin(makeHeader(0x1234ABCDu), 0); }
+    Pad() {
+        log.begin(makeHeader(0x1234ABCDu), 0);
+        rt.setSdOk(true);  // a card that takes the log, as the firmware reports every tick
+    }
 
     void deliver(const uint8_t* b, size_t n) { rt.onDatagram(b, n, kGroundIp, ms, ms * 1000u); }
 
@@ -440,6 +443,32 @@ TEST(bad_packets_are_dropped_without_answer) {
     p.deliver(b, m);
     CHECK(p.rt.linkStats().rxBad == bad + 2);
     CHECK(p.ground.acks.size() == acks);
+}
+
+// The firmware reports the SD log every tick through PcuRuntime::setSdOk:
+// a runtime that was never told has no log; ARM is refused over the link
+// with NoLog and the telemetry shows it; a log lost in READY is a cold abort
+// the console sees.
+TEST(sd_log_state_reaches_the_sequencer_and_the_console) {
+    Sequencer seq;
+    GroundSink g;
+    PcuRuntime rt{seq, g, nullptr};
+    CHECK(!seq.sdLogOk());  // nothing reported yet: no log
+
+    Pad p;
+    p.rt.setSdOk(false);
+    p.run(100);
+    CHECK(!(p.ground.lastTelemetry.flags & flag::SdOk));
+    CHECK(!(p.ground.lastTelemetry.checks & check::SdLog));
+    CHECK(p.cmd(Cmd::Arm) == AckResult::NoLog);
+    CHECK(p.seq.state() == State::Safe);
+
+    p.rt.setSdOk(true);
+    CHECK(p.toReady());
+    p.rt.setSdOk(false);
+    p.run(30);  // the next telemetry packet (50 Hz)
+    CHECK(p.seq.state() == State::Safing);
+    CHECK(p.ground.lastTelemetry.abortReason == AbortReason::SdLogLost);
 }
 
 TEST(arm_needs_heartbeat_through_the_link) {

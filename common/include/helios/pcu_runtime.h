@@ -77,9 +77,14 @@ public:
     void tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s);
 
     void setObserver(PcuObserver* o) { observer_ = o; }
-    // SD card state for the SdOk telemetry flag (the firmware updates it
-    // every tick: a card can fail mid-run). Only shown, never aborts.
-    void setSdOk(bool ok) { sdOk_ = ok; }
+    // SD log state (the firmware updates it every tick: a card can fail
+    // mid-run): the SdOk telemetry flag, and the sequencer's SD rule
+    // (Sequencer::setSdLogOk: no ARM without it, cold abort before ignition).
+    // Until the firmware says so there is no log.
+    void setSdOk(bool ok) {
+        sdOk_ = ok;
+        seq_.setSdLogOk(ok);
+    }
     // Actuator health for the telemetry and the log (act:: bits, VESC fault
     // codes). The firmware updates it every tick. Only shown, never aborts.
     void setActuatorHealth(uint16_t bits, uint8_t vescFault1, uint8_t vescFault2) {

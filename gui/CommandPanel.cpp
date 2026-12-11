@@ -185,7 +185,7 @@ QWidget* CommandPanel::buildChecks() {
         {check::Precharge, QStringLiteral("Pre-charge done")}, {check::TanksInBand, QStringLiteral("Tanks in pressure band")},
         {check::LoxChilled, QStringLiteral("LOX pump cold")},  {check::SensorsOk, QStringLiteral("Abort sensors OK")},
         {check::Link, QStringLiteral("PCU hears us")},         {check::PumpsStopped, QStringLiteral("Pumps stopped")},
-        {check::TvcInPosition, QStringLiteral("TVC servos at hold angle")},
+        {check::TvcInPosition, QStringLiteral("TVC servos at hold angle")}, {check::SdLog, QStringLiteral("SD card log")},
     };
     for (int i = 0; i < items.size(); ++i) {
         auto* lab = new QLabel;
@@ -357,7 +357,8 @@ void CommandPanel::updateEnabled() {
     // The PCU refuses ARM without a good limits file (AckResult::NoLimits);
     // the header says why.
     const bool limitsOk = t_.flags & flag::LimitsOk;
-    arm_->setEnabled(ok && s == State::Safe && limitsOk);
+    const bool sdOk = t_.flags & flag::SdOk;
+    arm_->setEnabled(ok && s == State::Safe && limitsOk && sdOk);
     const QString tip = arm_->property("tip0").toString();
     arm_->setToolTip(limitsOk ? tip : tip + QStringLiteral("\nARM refused: no valid limits file on the PCU's SD card"));
     pressurize_->setEnabled(ok && s == State::Armed && (t_.checks & check::Precharge));
@@ -385,6 +386,7 @@ void CommandPanel::updateHint() {
     switch (t_.state) {
         case State::Safe:
             if (!(t_.flags & flag::LimitsOk)) return show(QStringLiteral("ARM: no valid limits file on the PCU's SD card (see the header)."), true);
+            if (!(t_.flags & flag::SdOk)) return show(QStringLiteral("ARM: the PCU is not writing its SD card log (no card, or a write failed)."), true);
             if (!(in & bit(in::SAFE_CHAIN))) missing << QStringLiteral("E-stop chain closed");
             if (!(in & bit(in::ARM_KEY))) missing << QStringLiteral("ARM key on");
             if (!missing.isEmpty()) return show(QStringLiteral("ARM needs: %1.").arg(missing.join(QStringLiteral(", "))), true);

@@ -41,7 +41,7 @@ inline const char* simFaultName(SimFault f) {
         case SimFault::SlowPrecharge: return "Slow pre-charge, channel 1";
         case SimFault::TvcServoStuck: return "TVC servo 1 stuck";
         case SimFault::PumpRiseLow: return "Pumps: 30 % less rise";
-        case SimFault::SdCardMissing: return "SD card missing (ARM refused)";
+        case SimFault::SdCardMissing: return "SD card missing (ARM refused; before ignition: cold abort)";
         case SimFault::PackTempsNotFitted: return "Pack temps TT-37 not fitted";
         case SimFault::Vesc1Fault: return "VESC 1 fault (FET hot)";
         case SimFault::PairDrift: return "PT-20-2 drifts high";

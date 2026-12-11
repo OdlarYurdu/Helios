@@ -76,7 +76,9 @@ with `--limits` to see its values before the link is up.
 | Close the console during MAINSTAGE | heartbeat lost after 250 ms → hot abort (open the console again to see it) |
 | `fault precharge on`, then ARM | abort *pre-charge failed* on BUS-1 after 2 s |
 | `fault pack-temps on`, then ARM | TT-37 *not fitted*: abort 0.5 s after ARM (a settings file with `redline.TT-37-N.bypass = 1` lets it run) |
-| `fault no-sd on` in SAFE | no limits file: ARM refused ("no valid limits") |
+| `fault no-sd on` in SAFE | no limits file and no log: ARM refused ("no valid limits") |
+| `fault no-sd on` in READY (or ARMED … TERMINAL) | the SD log stops: cold abort "SD card log stopped before ignition" |
+| `fault no-sd on` in MAINSTAGE | the burn goes on; the console warns that the PCU's log stopped |
 | `fault gauge-abs on` | PT-04 reads 1 atm low: the tanks never reach their band → PRESSURIZE time-out (60 s) |
 | `fault lox-overpressure on` during PRESSURIZE | LOX tank MEOP limit (PT-04) → abort |
 | `fault pt04 on` | PT-04 *Broken wire* at once; from PRESSURIZE on (its limit is active with the tanks pressed): no healthy sensor → abort |
@@ -90,7 +92,8 @@ with `--limits` to see its values before the link is up.
 ## Logs
 
 The simulator writes the SD log the PCU would write, in `helios1-sim-logs/`
-(`--log-dir DIR` to change, `--no-log` for none). Turn it into CSV:
+(`--log-dir DIR` to change, `--no-log` for none: then ARM is refused, as on a
+PCU without a card). Turn it into CSV:
 
 ```bash
 ./build/helios1-logdecode helios1-sim-logs/LOG0001.H1L run1

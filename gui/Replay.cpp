@@ -245,7 +245,7 @@ bool Replay::loadConsoleCsv(const QString& path, uint32_t limitsCrc, QString* er
         Telemetry t;
         for (int s = 0; s < static_cast<int>(State::COUNT); ++s)
             if (r[cState] == QString::fromUtf8(stateName(static_cast<State>(s)))) t.state = static_cast<State>(s);
-        for (int a = 0; a <= static_cast<int>(AbortReason::OutputStageLost); ++a)
+        for (int a = 0; a <= static_cast<int>(kLastAbortReason); ++a)
             if (r[cReason] == QString::fromUtf8(abortReasonText(static_cast<AbortReason>(a))))
                 t.abortReason = static_cast<AbortReason>(a);
         if (cChan >= 0 && !r[cChan].isEmpty()) {

@@ -397,7 +397,7 @@ int main(int argc, char** argv) {
     QCommandLineOption logDir(QStringLiteral("log-dir"),
                               QStringLiteral("Folder for the SD log (LOGnnnn.H1L, read with helios1-logdecode)."),
                               QStringLiteral("dir"), QDir::current().filePath(QStringLiteral("helios1-sim-logs")));
-    QCommandLineOption noLog(QStringLiteral("no-log"), QStringLiteral("Write no SD log."));
+    QCommandLineOption noLog(QStringLiteral("no-log"), QStringLiteral("Write no SD log: like a PCU without a card, ARM is refused."));
     p.addOptions({limits, bind, port, groundPort, logDir, noLog});
     p.process(app);
 

@@ -49,7 +49,10 @@ enum class AbortReason : uint8_t {
     ValvesSwitchOff,
     IgniterSwitchOff,
     OutputStageLost,  // A20 (I2C) not answering or watchdog latched: every output off in hardware
+    SdLogLost,        // protocol v9: the SD log stopped before ignition (ARMED .. TERMINAL): cold abort
 };
+// The last AbortReason, for loops over all of them.
+constexpr AbortReason kLastAbortReason = AbortReason::SdLogLost;
 
 const char* abortReasonText(AbortReason r);
 
@@ -75,6 +78,7 @@ enum class AckResult : uint8_t {
     BadArgument,
     Unknown,
     NoLimits,     // ARM: no valid limits file on the SD card
+    NoLog,        // protocol v9. ARM: the SD log is not being written
 };
 
 const char* ackResultText(AckResult r);
@@ -110,10 +114,11 @@ enum : uint16_t {
     Link = 1u << 8,
     PumpsStopped = 1u << 9,
     TvcInPosition = 1u << 10,  // both TVC servos at their hold angle
+    SdLog = 1u << 11,          // protocol v9: the SD log is being written
 };
 constexpr uint16_t kAllForFire = SafeChain | ArmKey | ValvesSw | IgniterSw | Precharge |
                                  TanksInBand | LoxChilled | SensorsOk | Link | PumpsStopped |
-                                 TvcInPosition;
+                                 TvcInPosition | SdLog;
 }  // namespace check
 
 // Bits of Telemetry::flags.
