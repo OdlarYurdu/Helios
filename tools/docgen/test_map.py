@@ -74,6 +74,17 @@ VERSION_PATTERNS = [
     ("CHANGELOG.md", r"^## v(\d+\.\d+\.\d+)"),
 ]
 
+# (header, constant, document, pattern in the document): numbers a document states
+# for a constant in the code.
+CONSTANT_PATTERNS = [
+    ("common/include/helios/protocol.h", "kProtocolVersion",
+     "docs/PROTOCOL.md", r"Protocol version \(now \*\*(\d+)\*\*\)"),
+    ("common/include/helios/protocol.h", "kProtocolVersion",
+     "tools/pcu-sim/scripted_run.py", r"^PROTOCOL_VERSION = (\d+)"),
+    ("common/include/helios/sdlog.h", "kLogFormatVersion",
+     "docs/SDLOG.md", r"Log format \*\*(\d+)\*\*"),
+]
+
 TEST_RE = re.compile(r"^TEST\((\w+)\)\s*\{(.*?)(?=^TEST\(|\Z)", re.S | re.M)
 
 
@@ -105,6 +116,13 @@ def check_versions():
             errors.append(f"{rel}: version not found ({pat})")
         elif m.group(1) != version:
             errors.append(f"{rel}: says v{m.group(1)}, CMakeLists.txt says {version}")
+    for header, name, rel, pat in CONSTANT_PATTERNS:
+        code = re.search(name + r"\s*=\s*(\d+)", (ROOT / header).read_text(encoding="utf-8")).group(1)
+        m = re.search(pat, (ROOT / rel).read_text(encoding="utf-8"), re.M)
+        if not m:
+            errors.append(f"{rel}: {name} not found ({pat})")
+        elif m.group(1) != code:
+            errors.append(f"{rel}: says {m.group(1)}, {header} has {name} = {code}")
     return version, errors
 
 
