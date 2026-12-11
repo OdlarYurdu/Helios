@@ -196,6 +196,7 @@ private:
     bool inBand_ = false;
     bool igniterConfirmed_ = false;
     bool pc1Checked_ = false;
+    uint32_t checksBadMs_ = 0;  // TERMINAL: ms a go/no-go check has been lost (count.check_hold_ms)
 
     AbortReason abortReason_ = AbortReason::None;
     uint8_t abortChannel_ = kNoChannel;
@@ -212,7 +213,6 @@ private:
     uint32_t lt06WindowStartMs_ = 0;
     bool lt06WindowValid_ = false;
     bool ft14Mismatch_ = false;
-    uint32_t ft14MismatchSinceMs_ = 0;
     uint16_t checks_ = 0;
     uint8_t stageSeconds_ = 1;
 

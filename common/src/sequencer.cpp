@@ -301,6 +301,7 @@ void Sequencer::enter(State s, uint32_t now) {
             countdown_ = true;
             igniterConfirmed_ = false;
             pc1Checked_ = false;
+            checksBadMs_ = 0;
             break;
         case State::Shutdown:
             pumpAtShutdown_[0] = pump_[0];
@@ -430,6 +431,13 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
 void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
     for (uint8_t i = 0; i < 2; ++i) {
         Precharge& p = precharge_[i];
+        // SAFING: a pre-charge that never finished stops here (KP, and K if
+        // the overlap had begun, open): it must not go on to close K. A
+        // finished one stays until the pumps have stopped (runState).
+        if (state_ == State::Safing && !p.done) {
+            p = Precharge{};
+            continue;
+        }
         const uint8_t busCh = static_cast<uint8_t>(ch::BUS1 + i);
         const Reading bus = readChannel(s.value, s.status, busCh);
         const Reading pack = readGroup(s.value, s.status, static_cast<uint8_t>(grp::ET36_1 + i), false, voteTolerance());
@@ -557,8 +565,12 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
 
         case State::Terminal: {
             o = chilling | bit(V13_FUEL_TANK_OUTLET) | bit(HA1_SIREN);
+            // A check lost for count.check_hold_ms aborts; at spark-on every
+            // check must be good, so the grace never reaches IGNITION.
             const uint16_t c = computeChecks(s, heartbeatOk_);
-            if ((c & check::kAllForFire) != check::kAllForFire) {
+            const bool good = (c & check::kAllForFire) == check::kAllForFire;
+            checksBadMs_ = good ? 0 : addMs(checksBadMs_, stepMs_);
+            if (!good && (checksBadMs_ >= cfg_.fireCheckHoldMs || t >= cfg_.ignitionAtMs)) {
                 abort(AbortReason::FireCheckFailed, kNoChannel, now);
             } else if (t >= cfg_.ignitionAtMs) {
                 enter(State::Ignition, now);

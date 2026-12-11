@@ -61,6 +61,8 @@ chill.timeout_ms = 300000
 # --- Terminal count and ignition (S5, S6), times from T0 ---
 # Length of the automatic count [ms]. Allowed 3000 .. 60000.
 count.countdown_ms = 10000
+# A go/no-go check lost in the count aborts after this long; at spark-on all must be good [ms]. Allowed 0 .. 200.
+count.check_hold_ms = 50
 # Spark on [ms]. Allowed -10000 .. -100.
 ignition.spark_at_ms = -1500
 # Igniter current must be seen by [ms]. Allowed -10000 .. 0.
