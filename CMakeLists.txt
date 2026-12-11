@@ -84,4 +84,11 @@ if(HELIOS_BUILD_GUI)
   if(WIN32)
     set_target_properties(helios1-ground PROPERTIES WIN32_EXECUTABLE ON)
   endif()
+
+  # PCU simulator: the PCU's code with the test stand model, for trying the
+  # console without hardware (docs/PCU_SIM.md). A PC tool, never firmware.
+  add_executable(helios1-pcu-sim tools/pcu-sim/pcu_sim.cpp)
+  target_link_libraries(helios1-pcu-sim PRIVATE helios_plant Qt6::Core Qt6::Network)
+  target_compile_definitions(helios1-pcu-sim PRIVATE HELIOS_VERSION="${PROJECT_VERSION}")
+  target_compile_options(helios1-pcu-sim PRIVATE ${HELIOS_WARNINGS})
 endif()
