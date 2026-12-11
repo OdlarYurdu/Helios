@@ -793,6 +793,9 @@ TEST(actuator_health_reaches_telemetry_and_log) {
     }
     CHECK(logged);
     CHECK(std::strcmp(vescFaultText(5), "FET over temperature") == 0);
+    // The fault codes also reach the sequencer: FIRE blocked (protocol v10).
+    CHECK(!(p.ground.lastTelemetry.checks & check::VescOk));
+    CHECK(!(p.seq.checks() & check::VescOk));
     CHECK(std::strcmp(actuatorBitText(act::Tvc2NoFeedback), "TVC servo 2 no feedback") == 0);
 }
 

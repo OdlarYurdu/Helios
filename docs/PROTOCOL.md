@@ -21,7 +21,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **9**) |
+| 2 | 1 | Protocol version (now **10**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -53,14 +53,14 @@ a new sequence number, so a command typed again always runs.
 | Field | Type | Notes |
 |---|---|---|
 | state | u8 | `State` (SAFE = 0 … SAFING = 11) |
-| abort reason | u8 | `AbortReason`, 0 = none; 16 = output stage (A20) lost (version 7), or the watchdog latched (version 8); 17 = the SD card log stopped before ignition (version 9) |
+| abort reason | u8 | `AbortReason`, 0 = none; 16 = output stage (A20) lost (version 7), or the watchdog latched (version 8); 17 = the SD card log stopped before ignition (version 9); 18 = a pump controller (VESC) reports a fault from TERMINAL on (version 10), abort channel ST-12-1 (LOX pump) or ST-19-1 (fuel pump) |
 | abort channel | u8 | channel that caused it, 255 = none |
 | stage | u8 | burn time in s |
 | t | i32 | ms from T0, negative during the count |
 | outputs | u16 | bit per output OUT0–OUT15 (commanded) |
 | inputs | u16 | bit per input IN0–IN9; version 8: bit 10 WDT_OK (watchdog latch armed) |
 | flags | u16 | bit 0 reserved (was SIM, always 0 since version 7), 1 link alive, 2 config locked, 3 pair warning (a redundant group disagrees), 4 countdown, 5 SD OK, 6 limits OK (version 3), 7 a limit is bypassed (version 4) |
-| checks | u16 | go/no-go bits (`check::`); version 9: bit 11 SD card log written |
+| checks | u16 | go/no-go bits (`check::`); version 9: bit 11 SD card log written; version 10: bit 12 no VESC fault code |
 | pump commands | 2 × f32 | krpm |
 | TVC commands | 2 × f32 | degrees, 0 in SAFE (added in protocol version 2) |
 | limits source | u8 | 0 built-in, 1 file on the SD card (added in version 3) |

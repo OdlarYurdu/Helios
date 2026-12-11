@@ -1219,6 +1219,128 @@ TEST(sd_log_lost_after_ignition_does_not_abort) {
     }
 }
 
+// --------------------------------- VESC fault (TRACEABILITY D2, protocol v10) --
+
+// Before the count a VESC fault is only shown, but FIRE needs check::VescOk.
+TEST(vesc_fault_blocks_fire_before_the_count) {
+    Stand s;
+    CHECK(s.toReady());
+    CHECK(s.seq.checks() & check::VescOk);
+    s.seq.setVescFault(5, 0);  // FET over temperature
+    s.run(100);
+    CHECK(s.seq.state() == State::Ready);
+    CHECK(!(s.seq.checks() & check::VescOk));
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Interlock);
+    s.seq.setVescFault(0, 0);
+    s.run(10);
+    CHECK(s.seq.checks() & check::VescOk);
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+}
+
+// In TERMINAL and IGNITION the mains have not opened: a cold abort, the
+// channel names the pump (ST-19-1 = fuel pump).
+TEST(vesc_fault_in_the_count_aborts_cold) {
+    for (State at : {State::Terminal, State::Ignition}) {
+        Stand s;
+        CHECK(s.toReady());
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+        CHECK(s.runUntil(at, 20000));
+        s.seq.setVescFault(0, 2);  // under voltage
+        s.step();
+        CHECK(s.seq.state() == State::Safing);
+        CHECK(s.seq.abortReason() == AbortReason::VescFault);
+        CHECK(s.seq.abortChannel() == ch::ST19_1);
+        CHECK(!(s.outputsEver & (bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+    }
+}
+
+// In START and MAINSTAGE: a hot abort, LOX main first, fuel main 0.2 s later.
+TEST(vesc_fault_in_a_burn_is_hot_abort) {
+    for (State at : {State::Start, State::Mainstage}) {
+        Stand s;
+        CHECK(fireUntil(s, at));
+        s.run(at == State::Start ? 100 : 500);
+        s.seq.setVescFault(4, 0);  // over current
+        s.step();
+        CHECK(s.seq.state() == State::Shutdown);
+        CHECK(s.seq.abortReason() == AbortReason::VescFault);
+        CHECK(s.seq.abortChannel() == ch::ST12_1);
+        CHECK(s.runUntil(State::Purge, 5000));
+        CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);
+    }
+}
+
+// ------------------------- tank overpressure vents (TRACEABILITY D6) --
+
+namespace {
+// The PCU reads the tank (PT-04, or both PT-07 units) at bar from the given
+// state on, until SAFING.
+void tankAbove(Stand& s, bool lox, float bar, State from) {
+    s.tweakSeen = [lox, bar, from](Snapshot& n, State st) {
+        if (static_cast<int>(st) < static_cast<int>(from) || st == State::Safing || st == State::Safe) return;
+        if (lox) n.value[ch::PT04] = bar;
+        else n.value[ch::PT07_1] = n.value[ch::PT07_2] = bar;
+    };
+}
+constexpr uint16_t kVents = bit(out::V4_LOX_VENT) | bit(out::V6_FUEL_VENT);  // set = energised = closed
+}  // namespace
+
+// A tank above MEOP in MAINSTAGE: hot abort, He valve V1 closed at once, the
+// vents open once the fuel main has closed (0.2 s) and stay open through
+// PURGE. Before, V1 stayed open and the vents closed until SAFING (5.4-8 s).
+TEST(tank_overpressure_in_a_burn_closes_he_and_vents) {
+    for (bool lox : {true, false}) {
+        Stand s;
+        CHECK(fireUntil(s, State::Mainstage));
+        s.run(500);
+        tankAbove(s, lox, 6.0f, State::Mainstage);  // limit 5.0 bar, 50 ms
+        CHECK(s.runUntil(State::Shutdown, 100));
+        CHECK(s.seq.abortReason() == AbortReason::Redline);
+        CHECK(s.seq.abortChannel() == (lox ? ch::PT04 : ch::PT07_1));
+        CHECK(s.seq.tankVent());
+        CHECK(!(s.seq.outputs() & bit(out::V1_HE_ISOLATION)));
+        CHECK((s.seq.outputs() & kVents) == kVents);  // fuel main still open: vents shut
+        s.run(198);
+        CHECK((s.seq.outputs() & kVents) == kVents);
+        s.run(2);
+        CHECK(!(s.seq.outputs() & (kVents | bit(out::V15_FUEL_MAIN) | bit(out::V10_LOX_MAIN))));
+        CHECK(s.runUntil(State::Purge, 5000));
+        s.step();
+        CHECK(!(s.seq.outputs() & (kVents | bit(out::V1_HE_ISOLATION))));
+        CHECK(s.runUntil(State::Safing, 10000));
+    }
+}
+
+// The same limit tripping in SHUTDOWN after a normal burn (the limit is
+// active up to SHUTDOWN): no abort reason (the test already ended), but V1
+// closes and the vents open. A normal shutdown keeps V1 and the vents as before.
+TEST(tank_overpressure_in_shutdown_vents_after_a_normal_burn) {
+    Stand s;
+    CHECK(fireUntil(s, State::Shutdown));
+    CHECK(!s.seq.tankVent());
+    CHECK(s.seq.outputs() & bit(out::V1_HE_ISOLATION));
+    tankAbove(s, true, 6.0f, State::Shutdown);
+    s.run(60);
+    CHECK(s.seq.state() == State::Shutdown);
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    CHECK(s.seq.tankVent());
+    CHECK(!(s.seq.outputs() & bit(out::V1_HE_ISOLATION)));
+    s.run(150);  // past stop.fuel_main_lag_ms
+    CHECK(!(s.seq.outputs() & kVents));
+    CHECK(s.runUntil(State::Purge, 5000));
+    s.step();
+    CHECK(!(s.seq.outputs() & kVents));
+
+    // A new run starts without it.
+    CHECK(s.runUntil(State::Safing, 10000));
+    s.tweakSeen = nullptr;
+    s.run(6000);
+    CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    CHECK(!s.seq.tankVent());
+}
+
 int main() {
     for (const auto& t : registry()) {
         const int before = g_failures;

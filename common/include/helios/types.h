@@ -50,9 +50,11 @@ enum class AbortReason : uint8_t {
     IgniterSwitchOff,
     OutputStageLost,  // A20 (I2C) not answering or watchdog latched: every output off in hardware
     SdLogLost,        // protocol v9: the SD log stopped before ignition (ARMED .. TERMINAL): cold abort
+    VescFault,        // protocol v10: a pump controller reports a fault code from TERMINAL on
+                      // (cold abort in TERMINAL / IGNITION, hot abort in START / MAINSTAGE)
 };
 // The last AbortReason, for loops over all of them.
-constexpr AbortReason kLastAbortReason = AbortReason::SdLogLost;
+constexpr AbortReason kLastAbortReason = AbortReason::VescFault;
 
 const char* abortReasonText(AbortReason r);
 
@@ -115,10 +117,11 @@ enum : uint16_t {
     PumpsStopped = 1u << 9,
     TvcInPosition = 1u << 10,  // both TVC servos at their hold angle
     SdLog = 1u << 11,          // protocol v9: the SD log is being written
+    VescOk = 1u << 12,         // protocol v10: neither pump controller reports a fault code
 };
 constexpr uint16_t kAllForFire = SafeChain | ArmKey | ValvesSw | IgniterSw | Precharge |
                                  TanksInBand | LoxChilled | SensorsOk | Link | PumpsStopped |
-                                 TvcInPosition | SdLog;
+                                 TvcInPosition | SdLog | VescOk;
 }  // namespace check
 
 // Bits of Telemetry::flags.

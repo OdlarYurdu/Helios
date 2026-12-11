@@ -77,6 +77,23 @@ public:
     void setSdLogOk(bool ok) { sdLogOk_ = ok; }
     bool sdLogOk() const { return sdLogOk_; }
 
+    // VESC fault codes (mc_fault_code, 0 = none) of the LOX (PU1) and fuel
+    // (PU2) pump controllers; the firmware tells PcuRuntime every tick. A
+    // fault keeps FIRE blocked (check::VescOk); from TERMINAL on it aborts
+    // (AbortReason::VescFault): cold in TERMINAL and IGNITION, where the mains
+    // have not opened, hot in START and MAINSTAGE. Before TERMINAL it is only
+    // shown: the motors do not turn yet.
+    void setVescFault(uint8_t lox, uint8_t fuel) {
+        vescFault_[0] = lox;
+        vescFault_[1] = fuel;
+    }
+
+    // A tank pressure above its high limit (PT-04, PT-07) in a burn or in
+    // SHUTDOWN: He valve V1 closes at once and both vents open as soon as the
+    // mains are closed (stop.fuel_main_lag_ms), through SHUTDOWN and PURGE.
+    // Before ignition the abort goes straight to SAFING, which does the same.
+    bool tankVent() const { return tankVent_; }
+
     State state() const { return state_; }
     uint16_t outputs() const { return outputs_; }
     float pumpCommandKrpm(int pump) const { return pump_[pump & 1]; }
@@ -147,6 +164,8 @@ private:
     uint16_t manual_ = 0;
     bool outputStageOk_ = true;
     bool sdLogOk_ = true;  // PcuRuntime sets it; the Sequencer alone (tests) has a log
+    uint8_t vescFault_[2] = {0, 0};
+    bool tankVent_ = false;  // tank above its high limit: He closed, vents open (see tankVent())
     float pump_[2] = {0, 0};
     float pumpAtShutdown_[2] = {0, 0};
 

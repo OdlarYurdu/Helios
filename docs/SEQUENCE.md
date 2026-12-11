@@ -23,8 +23,8 @@ check abort limits → step the state machine → write outputs.
 | S6 | IGNITION | spark E1 on, chill valve closes | T0 → S7 | IT-35 below 1 A at T−0.5 s → SAFING (mains never open) |
 | S7 | START | T0 fuel main V15; T+0.1 s LOX main V10; pumps ramp T+0.1 → T+0.8 s; spark off T+0.5 s | Pc ≥ 16 bar at T+1.0 s → S8 | Pc ≤ 2 bar at T+0.3 s, or < 16 bar at T+1.0 s → HOT ABORT |
 | S8 | MAINSTAGE | mains open, pumps 26 krpm, all limits active | burn time reached → S9 | any limit → HOT ABORT |
-| S9 | SHUTDOWN | pumps → 0 in 0.4 s; LOX main closes at once, fuel main 0.2 s later | both pumps < 1 krpm → S10 | 3 s → S10 anyway |
-| S10 | PURGE | vents still closed | 5 s → S11 | — |
+| S9 | SHUTDOWN | pumps → 0 in 0.4 s; LOX main closes at once, fuel main 0.2 s later; He V1 stays open and the vents closed, **unless a tank is above its limit** (below) | both pumps < 1 krpm → S10 | 3 s → S10 anyway |
+| S10 | PURGE | vents still closed (open if a tank is above its limit) | 5 s → S11 | — |
 | S11 | SAFING | every valve off (mains closed, vents open, He closed); contactors open once pumps stop | operator **SAFE** | — |
 
 **HOT ABORT** = an abort in START or MAINSTAGE: the controlled shutdown (S9),
@@ -57,6 +57,31 @@ hardware**, whatever the expander holds. The PCU then:
 A retry every 100 ms brings A20 back (all off, then DO_EN high). A lost A21
 (inputs) reads every switch as off, so the switch table above applies. Open
 coils and switch faults on single outputs are reports only.
+
+### Pump controller fault (protocol v10)
+
+Each VESC reports a fault code (polled over CAN1). Any code other than 0:
+
+| In states | Result |
+|---|---|
+| SAFE … READY | shown; the go/no-go check *Pump controllers OK* is red, so FIRE is refused |
+| TERMINAL, IGNITION | cold abort **pump controller (VESC) fault**: the mains never open |
+| START, MAINSTAGE | hot abort, the same reason: the controlled shutdown |
+
+The abort channel names the pump: ST-12-1 = LOX pump (VESC 1), ST-19-1 =
+fuel pump (VESC 2). HEL1-ELEC-001 Rev A §9 row 13; electronics decision of
+11 Dec (D2 in [TRACEABILITY.md](TRACEABILITY.md#differences-from-rev-a)).
+
+### Tank above its limit in a burn
+
+When PT-04 or PT-07 goes above its high limit (MEOP) in START, MAINSTAGE or
+SHUTDOWN, the PCU stops feeding gas and vents: He valve **V1 closes at once**,
+and **both vents open** as soon as the mains are closed (0.2 s,
+`stop.fuel_main_lag_ms`) and stay open through PURGE. Before ignition the abort
+goes straight to SAFING, which does the same. In SHUTDOWN after a normal burn
+the test has already ended, so there is no abort reason: the outputs and PT-04 /
+PT-07 in the log show it. HEL1-ELEC-001 Rev A §9 row 16 ("vent + abort");
+electronics decision of 11 Dec (D6).
 
 ## Abort limits
 
