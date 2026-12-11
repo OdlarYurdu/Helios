@@ -81,6 +81,10 @@ CONSTANT_PATTERNS = [
      "docs/PROTOCOL.md", r"Protocol version \(now \*\*(\d+)\*\*\)"),
     ("common/include/helios/protocol.h", "kProtocolVersion",
      "tools/pcu-sim/scripted_run.py", r"^PROTOCOL_VERSION = (\d+)"),
+    ("common/include/helios/protocol.h", "kProtocolVersion",
+     "docs/REVIEW_REQUEST_AZ.md", r"^\| Protokol \| v(\d+) \|"),
+    ("common/include/helios/protocol.h", "kProtocolVersion",
+     "docs/HANDOFF.md", r"Protocol \*\*v(\d+)\*\*"),
     ("common/include/helios/sdlog.h", "kLogFormatVersion",
      "docs/SDLOG.md", r"Log format \*\*(\d+)\*\*"),
 ]

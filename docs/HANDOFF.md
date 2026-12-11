@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.8 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.9 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -59,7 +59,7 @@ PCU on 127.0.0.1 for the unchanged console. It is never built for the Teensy.
 
 Link: UDP over fiber Ethernet (two 100BASE-FX converters). PCU 10.10.0.10:5005,
 laptop 10.10.0.2:5006. Console heartbeat every 50 ms; PCU aborts after 250 ms
-without one. Protocol **v8**, SD log format **4**.
+without one. Protocol **v9**, SD log format **4**.
 
 Safety layers (HEL1-ELEC-001 §9): L1 abort limits at 1 kHz, L2 operator ABORT,
 L3 heartbeat — software. L4 watchdog U3, L5 hard-wired E-stop chain, L6 passive
@@ -279,7 +279,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.8)
+## 4. Software state (v0.9.9)
 
 ### 4.1 Firmware architecture
 
@@ -383,6 +383,16 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   CI); OPEN_ITEMS status per item; sensor list Rev A in `docs/sensors/`;
   schematic pin-map notes say Rev C.4; 208 tests. No change to firmware
   behaviour, protocol, log format or settings keys.
+- **v0.9.9:** fourth outside look. SD card log rule (gap G3, protocol v9):
+  no ARM without the SD log (`AckResult::NoLog`), cold abort `SdLogLost` if
+  the log stops in ARMED … TERMINAL, no abort from IGNITION on; console lamp
+  and warning. Tests for the START checks at 0.3 s / 1.0 s and for SHUTDOWN /
+  PURGE timing (gaps G1, G2). `docs/TRACEABILITY.md` (R-01 … R-24, only G4
+  open), `firmware/BENCH_LOG.md`, backup laptop in CONSOLE.md; CI jobs
+  `static-analysis` (clang-tidy) and Teensy memory table; test report
+  `tools/analysis/helios1_analyze.py` and a scripted simulator run in CI;
+  console replay (`--replay LOG.H1L`); PROTOCOL.md version line fixed;
+  218 tests. Log format 4, pins, channels and settings keys unchanged.
 
 ### 4.4 Build and test
 
