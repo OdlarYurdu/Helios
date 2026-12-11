@@ -59,19 +59,31 @@ struct LocalIoConfig {
     }
 };
 
-// A pulse input as the glue sees it: edges counted by an interrupt.
-// The value comes from the median of the last kHistory periods, so one
-// noise spike (an extra edge between two real ones gives two short periods)
-// cannot show as a speed jump: the median needs 3 of 5 periods to move.
+// A pulse input as the interrupt sees it: edge() once per rising edge.
+//   - An edge closer than kMinPeriodUs to the last one is noise and is
+//     dropped (5 kHz; the fastest real signal, a pump at 40 krpm with 2
+//     pulses per turn, is 1.3 kHz).
+//   - After kRestartUs without an edge the input counts as stopped: the next
+//     edge starts a new run, and the periods of the old run are not used.
+//   - The value is the median of the last kHistory periods of the run, and
+//     needs kMinRun edges (3 periods) first: one or two noise edges on a
+//     stopped pump give no speed at all, and one spike between two real
+//     edges (two short periods) does not move the median.
 struct PulseSample {
     static constexpr uint8_t kHistory = 5;
-    uint32_t lastPeriodUs = 0;  // time between the last two edges, 0 = none yet
+    static constexpr uint32_t kMinPeriodUs = 200;
+    static constexpr uint32_t kRestartUs = 200000;
+    static constexpr uint32_t kMinRun = 4;
+    uint32_t lastPeriodUs = 0;  // time between the last two edges of the run, 0 = none yet
     uint32_t lastEdgeMs = 0;
-    uint32_t edges = 0;
-    uint32_t periodUs[kHistory] = {};  // period n at [n % kHistory] (n = edges - 1); 0 = empty
+    uint32_t edges = 0;          // all accepted edges (diagnostics)
+    uint32_t run = 0;            // edges in the current run
+    uint32_t lastEdgeUs = 0;
+    uint32_t periodUs[kHistory] = {};  // period k of the run at [k % kHistory]
 
-    // Median of the recorded periods (0s are not recorded), or lastPeriodUs
-    // if none are.
+    // One rising edge (from the interrupt).
+    void edge(uint32_t nowUs, uint32_t nowMs);
+    // Median of the last kHistory periods of the run; 0 before kMinRun edges.
     uint32_t medianPeriodUs() const;
 };
 

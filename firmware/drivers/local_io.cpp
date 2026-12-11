@@ -13,14 +13,31 @@ constexpr uint8_t st(ChannelStatus s) { return static_cast<uint8_t>(s); }
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 }  // namespace
 
+void PulseSample::edge(uint32_t nowUs, uint32_t nowMs) {
+    if (run > 0) {
+        const uint32_t p = nowUs - lastEdgeUs;
+        if (p < kMinPeriodUs) return;  // noise: drop the edge
+        if (p > kRestartUs) {
+            run = 0;  // was stopped: a new run starts with this edge
+        } else {
+            lastPeriodUs = p;
+            periodUs[(run - 1) % kHistory] = p;
+        }
+    }
+    if (run == 0) lastPeriodUs = 0;
+    lastEdgeUs = nowUs;
+    lastEdgeMs = nowMs;
+    ++edges;
+    ++run;
+}
+
 uint32_t PulseSample::medianPeriodUs() const {
+    if (run < kMinRun) return 0;
+    const uint32_t n = run - 1 < kHistory ? run - 1 : kHistory;  // periods of this run only
     uint32_t v[kHistory];
-    uint8_t n = 0;
-    for (uint32_t p : periodUs)
-        if (p > 0) v[n++] = p;
-    if (n == 0) return lastPeriodUs;
-    for (uint8_t i = 1; i < n; ++i)  // insertion sort, at most 5
-        for (uint8_t j = i; j > 0 && v[j - 1] > v[j]; --j) {
+    for (uint32_t k = 0; k < n; ++k) v[k] = periodUs[(run - 2 - k) % kHistory];
+    for (uint32_t i = 1; i < n; ++i)  // insertion sort, at most 5
+        for (uint32_t j = i; j > 0 && v[j - 1] > v[j]; --j) {
             const uint32_t t = v[j];
             v[j] = v[j - 1];
             v[j - 1] = t;
@@ -109,7 +126,7 @@ void LocalInputs::fill(Snapshot& s, uint32_t nowMs, uint16_t inputBits, const ui
                 }
                 const PulseSample& p = hs[sl.index];
                 const uint32_t period = p.medianPeriodUs();
-                const bool moving = p.edges >= 2 && period > 0 && nowMs - p.lastEdgeMs <= pc.timeoutMs;
+                const bool moving = period > 0 && nowMs - p.lastEdgeMs <= pc.timeoutMs;
                 v = moving ? (1.0e6f / static_cast<float>(period)) * pc.perHz : 0.0f;
                 status = st(ChannelStatus::Ok);
                 break;

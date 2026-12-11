@@ -107,21 +107,13 @@ private:
     uint8_t pin_;
 };
 
-// Pulse inputs: one interrupt per rising edge.
-volatile PulseSample g_hsIsr[LocalIoConfig::kPulseCount];
-volatile uint32_t g_hsLastUs[LocalIoConfig::kPulseCount];
+// Pulse inputs: one interrupt per rising edge (noise filter and runs in
+// PulseSample::edge). loop() copies them with interrupts off.
+PulseSample g_hsIsr[LocalIoConfig::kPulseCount];
 
 template <int N>
 void onPulse() {
-    const uint32_t us = micros();
-    if (g_hsIsr[N].edges) {
-        const uint32_t p = us - g_hsLastUs[N];
-        g_hsIsr[N].lastPeriodUs = p;
-        g_hsIsr[N].periodUs[(g_hsIsr[N].edges - 1) % PulseSample::kHistory] = p;
-    }
-    g_hsLastUs[N] = us;
-    g_hsIsr[N].lastEdgeMs = millis();
-    g_hsIsr[N].edges = g_hsIsr[N].edges + 1;
+    g_hsIsr[N].edge(micros(), millis());
 }
 
 TeensyCan<CAN1> g_can1;
@@ -185,12 +177,7 @@ void actuatorsFill(Snapshot& snap, uint32_t nowMs) {
 
     PulseSample hs[LocalIoConfig::kPulseCount];
     noInterrupts();
-    for (uint8_t i = 0; i < LocalIoConfig::kPulseCount; ++i) {
-        hs[i].lastPeriodUs = g_hsIsr[i].lastPeriodUs;
-        hs[i].lastEdgeMs = g_hsIsr[i].lastEdgeMs;
-        hs[i].edges = g_hsIsr[i].edges;
-        for (uint8_t k = 0; k < PulseSample::kHistory; ++k) hs[i].periodUs[k] = g_hsIsr[i].periodUs[k];
-    }
+    for (uint8_t i = 0; i < LocalIoConfig::kPulseCount; ++i) hs[i] = g_hsIsr[i];
     interrupts();
 
     const uint16_t inputs = g_in.read(nowMs);

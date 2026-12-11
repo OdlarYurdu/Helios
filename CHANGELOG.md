@@ -2,7 +2,37 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — 11 Dec — PCU simulator; HEL1-ELEC-002 Rev C.4; README
+## v0.9.7 — 11 Dec — PCU simulator, pulse noise filter, HEL1-ELEC-002 Rev C.4
+
+Protocol **v8**, SD log format **4** and the limits keys as in v0.9.6: the
+settings file on the SD card stays. Wiring Rev B.4. The Windows zip now
+also holds the PCU simulator (`helios1-pcu-sim.exe`).
+
+### Second outside look (11 Dec)
+
+- **Pulse inputs, noise on a stopped pump:** with the v0.9.6 median, two
+  noise edges on a stopped pump (a contactor closing, the igniter spark)
+  still gave one short period and so a speed (0.5 ms apart = 120 krpm),
+  held for 200 ms: enough for the 10 ms overspeed limit, which is active
+  in every state. And after a stop, one noise edge brought back the old
+  run's periods (a stopped pump read 26 krpm). Now: edges under 200 µs
+  apart are dropped; after 200 ms without an edge a new run starts and the
+  old periods are never used; no speed before 4 edges (3 periods). The
+  edge logic moved from the interrupt into `PulseSample::edge()`, so the
+  host tests drive the same code. 1 new test, the pulse tests now feed
+  real edges.
+- Console, **All channels**: the VESC channels showed "CAN 2" in *Wired to*
+  (CAN2 is reserved); now "VESC 1" / "VESC 2" (both on the CAN1 bus).
+- README: the diagram shows the pulse inputs going to Teensy timer pins
+  (not over I2C, like the switches); two sentences reworded.
+- Open item 16 / HANDOFF 17: the second option for CAN, one isolated
+  transceiver per VESC (CAN1 + CAN2), which also keeps the two motor
+  strings apart.
+- Checked and already done in v0.9.6 (the review read the v0.9.5 zip):
+  contactor watch, sliding RMS, OUT15 note, open load, InputStage, repeated
+  commands, the ambient check, ADS1220 scale, stale comments. Not taken:
+  TPS3431 SET0 (no such pin), current through CAN_GND (no second path).
+- 201 tests.
 
 ### README for an outside reader
 
