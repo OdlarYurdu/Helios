@@ -2,6 +2,23 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+- **HEL1-ELEC-001 Rev A and HEL1-ELEC-002 Rev A in the repository** (gap G4
+  closed): the first drafts as sent (`.docx`) in
+  [docs/electronics/original/](docs/electronics/original/), and a copy of
+  their text with a status note under each section (in force / partly /
+  superseded) and a link to what replaced it. Still in force: ELEC-001 §8
+  sequence, §9 safety layers and HOT ABORT, §10; ELEC-002 §4 battery and
+  pre-charge, §5.3–5.5, §7 cables. The pump is built in-house at 26 krpm, so
+  the motor sections (Lehner, 55 krpm) are superseded.
+- **Nine differences from Rev A** (D1–D9 in
+  [docs/TRACEABILITY.md](docs/TRACEABILITY.md#differences-from-rev-a),
+  OPEN_ITEMS 17–21) for the team to decide: pump outlet limit, VESC fault,
+  motor temperature, thrust limit, sensor vote, tank overpressure vents late
+  in a burn, purge valve, ignition confirmation, raw SD logging. No code
+  change.
+
 ## v0.9.9 — 11 Dec — SD card log rule (protocol v9), traceability, console replay
 
 **Protocol v9** (PCU firmware and console must come from the same release:

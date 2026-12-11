@@ -3,7 +3,9 @@
 Source of truth: [`common/src/sequencer.cpp`](../common/src/sequencer.cpp),
 [`common/src/redlines.cpp`](../common/src/redlines.cpp) and
 [`common/include/helios/config.h`](../common/include/helios/config.h).
-Based on HEL1-ELEC-001 Rev A §8–9, updated with the outputs of HEL1-ELEC-002 Rev A §6.
+Based on HEL1-ELEC-001 Rev A §8–9 ([archived copy](electronics/original/HEL1-ELEC-001_RevA_EN.md)),
+updated with the outputs of HEL1-ELEC-002 Rev C.4 §6.4. Where this sequence differs
+from Rev A without a team decision: D1–D9 in [TRACEABILITY.md](TRACEABILITY.md#differences-from-rev-a).
 
 The sequencer runs **1000 times a second**: read sensors → check switches and heartbeat →
 check abort limits → step the state machine → write outputs.
