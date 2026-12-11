@@ -12,6 +12,17 @@ Start
    click "More info", then "Run anyway". The programs are not signed.
 5. If the firewall asks about helios1-ground: allow "Private networks".
 
+Try it without the stand
+------------------------
+helios1-pcu-sim.exe runs the PCU's own code with a model of the stand, on
+this PC only (127.0.0.1). Double-click it (a text window opens), then start
+the console against it from a command prompt in this folder:
+    helios1-ground.exe --pcu 127.0.0.1
+Run a whole test (ARM, PRESSURIZE, FIRE, SAFE). In the simulator window type
+help for its commands: switches (switch estop off) and faults (fault
+overspeed on). It is a PC tool only, never part of the PCU firmware.
+More: docs/PCU_SIM.md on GitHub.
+
 Limits file
 -----------
 The PCU reads its abort limits, timings, pump speeds and hardware settings

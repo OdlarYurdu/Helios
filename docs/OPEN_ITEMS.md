@@ -1,0 +1,45 @@
+# Open items before a hot fire
+
+The working list of what is still open on the HELIOS 1 stand software and
+its electronics: numbers owed by other teams, parts to order, checks on the
+bench. The same items, with more detail, are in [HANDOFF.md](HANDOFF.md) §5
+and in HEL1-ELEC-002 Rev C.4 §11 ([electronics/](electronics/)).
+
+Owners: P1–P4 propulsion work packages, S3 structures (tanks, valves), EL
+electronics, TVC the thrust-vector team, pump team.
+
+**Do not run a hot fire until all of these are closed.**
+
+| # | Item | Owner |
+|---|---|---|
+| 1 | Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, tank level, vibration, wall temperatures …). See the **Abort limits** tab, [`common/src/redlines.cpp`](../common/src/redlines.cpp) and [docs/SEQUENCE.md](SEQUENCE.md). | P1–P4, S3 |
+| 2 | Pump speeds: **26 krpm for both pumps** (was 46; set points `pump.lox_krpm`, `pump.fuel_krpm` in the limits file). Speed limits are **PLACEHOLDER**: overspeed 30 krpm (26 × 1.15), underspeed in MAINSTAGE 22 krpm (26 × 0.85), VESC set point clamp 28 krpm (`pump.max_krpm`). | Pump team |
+| 3 | **A 10 s burn does not fit in the 6.6 L tanks.** In the stand model the LOX level limit (5 %) stops it about 8.5 s after T0 (7.5 s of mainstage). The console now warns before **Set** and in READY, but the tank still needs to be bigger, the chill-down shorter, or the burn shorter. The console's estimate uses placeholder tank volumes and flows (`tank.*`, `burn.*` in the limits file). | S3, P3/P4 |
+| 4 | **Pump team to confirm the outlet pressures at 26 krpm** (LOX ~27 bar, fuel ~32 bar, so Pc reaches 20 bar). The stand model assumes impellers redesigned for 26 krpm (`pump.design_krpm`); if the pumps miss their curve by 30 %, Pc settles near 16 bar(a), **under the 18.2 bar floor: every burn aborts** (test `pumps_with_30_percent_less_rise_cannot_reach_pc`). | Pump team |
+| 5 | **Pin map = wiring Rev B.4.** [`firmware/src/pins.h`](../firmware/src/pins.h) follows the schematic (decoded SPI1 chip selects U5/U6, DO_EN pin 6, WDT_KICK pin 5, CAN1 for both VESCs, A20/A21 on I2C). Check the board against the schematic, then bring each bus up with the bench firmware. Two bench checks are written in the code: the AD7606 SPI mode (3, else 2) and the CONVST rate (20 kHz). | EL |
+| 6 | Sensor scaling (pulse inputs, ZT-40, FT-21 K factor), servo centres and direction, VESC ids and pole pairs, and the TVC hold angle are placeholders. They are all in the settings file now (`pump.*`, `vesc.*`, `flow.*`, `tvc.*`): set them from the parts and measurements, no firmware change needed. | EL, TVC |
+| 7 | **ADS131M08**: Rev B.4 needs **5** (S1..S5) plus a spare. The *out of stock until June 2027* note (team report, 8 Dec) was not checked when it was copied here; on 10 Dec DigiKey US listed the TQFP **ADS131M08IPBS** in stock (4,223, lead time 18 weeks), the QFN (IRSNT) at 0 in some regions. Order 6–8 TQFP now. Plan B: **ADS131M04** (same family, frame and registers; 4 channels: 10 boards for 40 channels, U6 Y8–Y15 give the extra chip selects; firmware changes the channel count only). | EL |
+| 8 | **Pack temperatures TT-37-1..4** are 10 k NTCs on Teensy A0..A3 (`ntc.*`: 10 k, β 3950 are **PLACEHOLDER** until the part is chosen). `redline.TT-37-N.bypass = 1` still switches off one limit while a sensor is missing; the console, the event log and the SD log show it as **BYPASS** ([docs/LIMITS.md](LIMITS.md)). | EL |
+| 9 | **Nominal bands** in the settings file are placeholders (±10 % of the design point, pumps and Pc ±5 %), and the ranges of the 4-20 mA transmitters must match the parts that are fitted: the PCU scales with `range.TAG` (PT-28 is now 0 .. 40 bar(a)). | P1–P4, EL |
+| 10 | **Battery current IT-36: 300 A / 300 ms in START** (the pumps draw over 250 A while they spin up), 50 ms in every other state (`redline.IT-36-1.high.start_ms`). **PLACEHOLDER**: EL to confirm from the pack and contactor ratings. | EL |
+| 11 | **Gauge or absolute**: PT-28 is `absolute` (Keller PAA-21Y, schematic), every other transmitter `gauge` (built-in). Check each datasheet and set `range.TAG.reference`; PT-11 / PT-18 should be ordered absolute for NPSH. Set wrong, the value is 1 atm off: a gauge sensor set as `absolute` reads **low** (a low limit trips early, a high limit late: MEOP is checked too late), the reverse reads **high**. `ambient.bar_a` = 1.013 until a barometric sensor is fitted. | P1–P4, EL |
+| 12 | **Calibrate on the stand before a hot fire.** LT-06 / LT-09 read *not fitted* until their empty and full mV/V are measured (`loadcell.lt06_empty_mvv` …), so FIRE's *sensors OK* stays red until then. WT-34 needs its zero (`loadcell.wt34_zero_mvv`), the Hall sensors their zero (`hall.*`), ZT-40 its two end voltages (`tvc.fb*`), and A20 its current-sense factor (`io.is_amps_per_volt` = kILIS / 1.2 k). | EL, TVC |
+| 13 | **A20 / A21 are our own design** (schematic IO_OUT / IO_IN: TCA9555, ADS7828, 16 × BTT6050-1ERA). If A20 stops answering on I2C, the firmware drops DO_EN (every output off in hardware) and the PCU **aborts** (`Output stage lost`) and refuses ARM; open coils and IS faults are reported only. | EL |
+| 14 | **VT-33 crest factor.** The AD7606 full scale (±5 V) is a peak: 500 g pk for VT-33 (10 mV/g), 69 bar pk for PT-28D. Broadband vibration has a crest factor of 3–5, so VT-33 can clip at 100–165 g rms, near its 150 g rms redline: a clipped window reads *Short*, which also aborts (safe, but maybe early). Check the expected spectrum with the injector team; if needed, a lower-sensitivity sensor or an attenuator on A18. HEL1-ELEC-002 Rev C.4 §11. | EL |
+| 15 | **Pc check at T+1.0 s vs the MAINSTAGE floor.** `start.pc_check2_bar` is 16 bar(a) (ELEC-001), the floor 18.2 bar(a) with a 20 ms hold. In the stand model Pc is still rising at T+1.0 s (19.3 nominal, 18.1 with the fuel pump at 24 krpm, past 18.2 about 15 ms later), so the 20 ms hold works as a short grace; kept. P1 / P2 to confirm the rise time. HEL1-ELEC-002 Rev C.4 §11 item 16. | P1 / P2 |
+| 16 | **CAN power and small hardware items.** U2's bus side takes its 5 V from VESC 1 only: with channel 1 down, VESC 2 has no CAN either (option: isolated DC-DC on the PCU). DIO_INT needs an external pull-up on A5. A remote WDT RESET over W13 needs a filter at U9 /PRE. Rev C.4 §11 items 4, 17, 18. | EL |
+
+The PCU reads every setting from the SD card file ([docs/LIMITS.md](LIMITS.md)); the built-in
+values are in [`common/include/helios/config.h`](../common/include/helios/config.h),
+[`common/src/redlines.cpp`](../common/src/redlines.cpp), [`common/src/channels.cpp`](../common/src/channels.cpp)
+(ranges) and [`common/src/limits.cpp`](../common/src/limits.cpp) (nominal bands).
+
+## Next steps
+
+1. Build the PCU and A20 / A21 to the schematic, then the first power-on with the bench firmware
+   ([firmware/BENCH.md](../firmware/BENCH.md)): each bus one by one.
+2. Calibrate on the stand (open item 12) and write the values into the settings file.
+3. Close the other open items above.
+
+See [CHANGELOG.md](../CHANGELOG.md) for what changed and when.
+

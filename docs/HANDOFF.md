@@ -386,6 +386,9 @@ regenerate the example file.
 
 ## 5. Open items before a hot fire
 
+(For readers outside the team the same list is in `docs/OPEN_ITEMS.md`,
+linked from the README; keep both in step.)
+
 1. Many abort limits are **PLACEHOLDER** (tank MEOP, NPSH, pump speed, level, vibration, wall temps).
 2. Pump over/underspeed 30/22 krpm and clamp 28 krpm: pump team to confirm.
 3. A 10 s burn does not fit the 6.6 L tanks (LOX level abort ~7.5 s into mainstage).

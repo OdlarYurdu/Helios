@@ -61,7 +61,7 @@ with `--limits` to see its values before the link is up.
 | `status` | state, last abort, console heard or not, switches, main readings |
 | `switch estop off` / `on` | E-stop pressed / released (also `arm`, `valves`, `igniter`: the operator box switches) |
 | `fault NAME on` / `off` | inject a fault (`faults` lists them) |
-| `tanks 9` | tank size of the model in litres (6.6 built in; a 10 s burn needs about 9) |
+| `tanks 9` | tank size of the model in litres. At start it is `tank.lox_litres` of the settings file (6.6 built in) |
 | `refill` | fill the tanks and the helium bottle (done by itself after each run) |
 | `quit` | stop (the SD log is closed) |
 
@@ -70,7 +70,7 @@ with `--limits` to see its values before the link is up.
 | Try | Expect |
 |---|---|
 | A 3 s burn, no faults | MAINSTAGE with Pc about 20 bar(a), SHUTDOWN, PURGE, SAFING; then SAFE |
-| A 10 s burn with the 6.6 L tanks | the console warns before ARM; the LOX level limit stops the burn early. `tanks 9` makes it fit |
+| A 10 s burn with the 6.6 L tanks | the console warns before ARM; the LOX level limit stops the burn early. A settings file with `tank.lox_litres = 9` and `tank.fuel_litres = 9` (for both programs: `--limits`) makes it fit |
 | `switch estop off` in any state after ARM | abort *E-stop pressed* at once (hot abort in START / MAINSTAGE) |
 | `switch valves off` during PRESSURIZE … MAINSTAGE | abort *VALVES switch off* |
 | Close the console during MAINSTAGE | heartbeat lost after 250 ms → hot abort (open the console again to see it) |
