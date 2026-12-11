@@ -424,6 +424,15 @@ TEST(values_the_hardware_cannot_follow_are_refused) {
     const LimitsResult pc2 = parseWith("start.pc_check2_ms = 1500\n", l);
     CHECK(pc2.error == LimitsError::CrossCheck && std::strcmp(pc2.key, "start.pc_check2_ms <= 1000 (the 1 s stage)") == 0);
     CHECK(parseWith("start.pc_check2_ms = 1000\n", l).ok());
+    // The pumps must be at their set point when MAINSTAGE starts, or the
+    // underspeed limits abort the burn.
+    const LimitsResult ramp = parseWith("start.ramp_end_ms = 1200\n", l);
+    CHECK(ramp.error == LimitsError::CrossCheck && std::strcmp(ramp.key, "start.ramp_end_ms <= start.pc_check2_ms") == 0);
+    CHECK(parseWith("start.ramp_end_ms = 1000\n", l).ok());
+    // Grace for a go/no-go check lost in the count: 0 .. 200 ms.
+    CHECK(parseWith("count.check_hold_ms = 20\n", l).ok() && l.cfg.fireCheckHoldMs == 20);
+    CHECK(parseWith("count.check_hold_ms = 0\n", l).ok() && l.cfg.fireCheckHoldMs == 0);
+    CHECK(parseWith("count.check_hold_ms = 500\n", l).error == LimitsError::OutOfRange);
     // SAFING contactor wait: in the file, 1 .. 60 s.
     CHECK(parseWith("stop.contactor_open_ms = 2000\n", l).ok() && l.cfg.contactorOpenMaxMs == 2000);
     CHECK(parseWith("stop.contactor_open_ms = 0\n", l).error == LimitsError::OutOfRange);

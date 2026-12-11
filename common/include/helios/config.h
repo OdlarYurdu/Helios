@@ -55,6 +55,11 @@ struct SequencerConfig {
 
     // Terminal count and ignition (S5, S6)
     int32_t countdownMs = 10000;        // T-10 s
+    // A go/no-go check lost in TERMINAL aborts once it has stayed lost this
+    // long (a short dip, e.g. the fuel line filling when V13 opens, does not
+    // waste the chill-down). At spark-on every check must be good: no
+    // grace there. Switches and the heartbeat have their own aborts.
+    uint32_t fireCheckHoldMs = 50;
     int32_t ignitionAtMs = -1500;       // spark on
     int32_t igniterConfirmByMs = -500;
     float igniterConfirmA = 1.0f;       // PLACEHOLDER, owed by Deputy CE

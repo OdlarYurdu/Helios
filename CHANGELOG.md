@@ -2,6 +2,24 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased — PCU
+
+- **Grace for a go/no-go check in the count.** In TERMINAL a check that goes
+  red now aborts once it has stayed red for 50 ms (new key
+  `count.check_hold_ms`, 0 .. 200, 0 = at once as before); a short dip, such
+  as the fuel line filling when V13 opens, no longer wastes the chill-down.
+  At spark-on (T−1.5 s) every check must be green, so the grace never
+  reaches IGNITION. The operator switches and the heartbeat keep their own
+  immediate aborts. Like every new key, it moves the keys after it: install
+  console and PCU from the same release.
+- **Settings file:** refused when `start.ramp_end_ms` is later than
+  `start.pc_check2_ms` (the pumps would not be at speed when MAINSTAGE and its
+  underspeed limits start).
+- **SAFING stops an unfinished pre-charge.** An abort while a pre-charge was
+  still running opens KP at once; before, with no healthy speed sensor, the
+  pre-charge could go on and close K during the 5 s SAFING wait.
+- 230 tests.
+
 ## v0.9.12 — 11 Dec — steady console numbers
 
 Console and simulator only: the PCU firmware, protocol **v10**, SD log

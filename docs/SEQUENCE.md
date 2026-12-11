@@ -19,13 +19,13 @@ check abort limits → step the state machine → write outputs.
 | S2 | PRESSURIZE | + V1 He, V4/V6 vents closed | both tanks 3.5–4.0 bar for 5 s → S3 | 60 s → SAFING |
 | S3 | LOX CHILL-DOWN | + V8 LOX tank outlet, V11 chill-down | TT-10 ≤ −170 °C and PT-11 ≥ 3.0 bar(a) for 3 s → S4 | 300 s → SAFING |
 | S4 | READY / HOLD | same as S3 | operator **FIRE** (all checks green) | operator ABORT |
-| S5 | TERMINAL COUNT | + V13 fuel tank outlet, siren | T−1.5 s → S6 | any check goes red → SAFING; **HOLD** → S4 |
+| S5 | TERMINAL COUNT | + V13 fuel tank outlet, siren | T−1.5 s → S6, only with every check green | a check red for 50 ms (`count.check_hold_ms`) → SAFING; any check red at T−1.5 s → SAFING at once; **HOLD** → S4 |
 | S6 | IGNITION | spark E1 on, chill valve closes | T0 → S7 | IT-35 below 1 A at T−0.5 s → SAFING (mains never open) |
 | S7 | START | T0 fuel main V15; T+0.1 s LOX main V10; pumps ramp T+0.1 → T+0.8 s; spark off T+0.5 s | Pc ≥ 16 bar at T+1.0 s → S8 | Pc ≤ 2 bar at T+0.3 s, or < 16 bar at T+1.0 s → HOT ABORT |
 | S8 | MAINSTAGE | mains open, pumps 26 krpm, all limits active | burn time reached → S9 | any limit → HOT ABORT |
 | S9 | SHUTDOWN | pumps → 0 in 0.4 s; LOX main closes at once, fuel main 0.2 s later; He V1 stays open and the vents closed, **unless a tank is above its limit** (below) | both pumps < 1 krpm → S10 | 3 s → S10 anyway |
 | S10 | PURGE | vents still closed (open if a tank is above its limit) | 5 s → S11 | — |
-| S11 | SAFING | every valve off (mains closed, vents open, He closed); contactors open once pumps stop, at the latest after 5 s (`stop.contactor_open_ms`) | operator **SAFE** | — |
+| S11 | SAFING | every valve off (mains closed, vents open, He closed); contactors open once pumps stop, at the latest after 5 s (`stop.contactor_open_ms`); a pre-charge that had not finished stops at once (KP opens, K never closes) | operator **SAFE** | — |
 
 **HOT ABORT** = an abort in START or MAINSTAGE: the controlled shutdown (S9),
 which keeps the chamber fuel-rich. An abort in any other state goes straight to SAFING.

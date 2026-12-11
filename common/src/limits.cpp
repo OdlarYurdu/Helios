@@ -76,6 +76,8 @@ const Key kKeys[] = {
 
     {"Terminal count and ignition (S5, S6), times from T0", "count.countdown_ms", Kind::I32, OFF(countdownMs), 3000, 60000,
      "Length of the automatic count [ms]."},
+    {nullptr, "count.check_hold_ms", Kind::U32, OFF(fireCheckHoldMs), 0, 200,
+     "A go/no-go check lost in the count aborts after this long; at spark-on all must be good [ms]."},
     {nullptr, "ignition.spark_at_ms", Kind::I32, OFF(ignitionAtMs), -10000, -100, "Spark on [ms]."},
     {nullptr, "ignition.confirm_by_ms", Kind::I32, OFF(igniterConfirmByMs), -10000, 0,
      "Igniter current must be seen by [ms]."},
@@ -392,6 +394,9 @@ const char* crossCheck(const Limits& l) {
     if (!(c.ignitionAtMs < c.igniterConfirmByMs)) return "ignition.spark_at_ms < confirm_by_ms";
     if (!(c.rampStartMs < c.rampEndMs)) return "start.ramp_start_ms < ramp_end_ms";
     if (!(c.pcCheck1Ms < c.pcCheck2Ms)) return "start.pc_check1_ms < pc_check2_ms";
+    // The pumps must be at their set point when MAINSTAGE starts, or the
+    // underspeed limits (ST-12 / ST-19 low) abort the burn.
+    if (!(c.rampEndMs <= c.pcCheck2Ms)) return "start.ramp_end_ms <= start.pc_check2_ms";
     // MAINSTAGE starts at the second check and the burn ends at T + stage:
     // with the shortest stage (1 s) a later check would make the burn longer
     // than the stage the operator chose.

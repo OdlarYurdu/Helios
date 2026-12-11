@@ -800,6 +800,34 @@ TEST(gauge_sensor_set_as_absolute_reads_low) {
     CHECK(s.seq.abortReason() == AbortReason::PressurizeTimeout);
 }
 
+// An abort while the pre-charge is still running stops it in SAFING: KP
+// opens and K never closes, even when no speed sensor says the pumps are
+// stopped (which would otherwise keep the contactors for
+// stop.contactor_open_ms). SAFE is accepted at once.
+TEST(an_unfinished_precharge_stops_in_safing) {
+    Stand s;
+    s.tweakSeen = [](Snapshot& n, State st) {
+        if (st != State::Safing) return;
+        for (uint8_t c : {ch::ST12_1, ch::ST12_2, ch::ST19_1, ch::ST19_2})
+            n.status[c] = static_cast<uint8_t>(ChannelStatus::Stale);
+    };
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(50);
+    CHECK(s.seq.outputs() & bit(out::KP1_PRECHARGE));
+    CHECK(s.cmd(Cmd::Abort) == AckResult::Ok);
+    const uint16_t contactors = bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR) | bit(out::KP1_PRECHARGE) |
+                                bit(out::KP2_PRECHARGE);
+    uint16_t seen = 0;
+    for (int i = 0; i < 3000; ++i) {
+        s.step();
+        seen |= s.seq.outputs();
+    }
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(!(seen & contactors));
+    CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
+}
+
 TEST(slow_precharge_fails) {
     Stand s;
     s.plant.setFault(SimFault::SlowPrecharge, true);
@@ -958,6 +986,7 @@ TEST(igniter_switch_off_in_terminal_aborts_before_ignition) {
     CHECK(!(s.outputsEver & (bit(out::E1_IGNITER) | bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
 }
 
+// A check that stays red for count.check_hold_ms (50 ms) aborts the count.
 TEST(fire_check_going_red_in_the_count_aborts) {
     Stand s;
     CHECK(s.toReady());
@@ -965,10 +994,57 @@ TEST(fire_check_going_red_in_the_count_aborts) {
     s.run(1000);
     CHECK(s.seq.state() == State::Terminal);
     s.broken = ch::PT07_1;  // the group still works, SensorsOk goes red
-    s.run(5);
+    s.run(49);
+    CHECK(s.seq.state() == State::Terminal);
+    s.run(1);
     CHECK(s.seq.state() == State::Safing);
     CHECK(s.seq.abortReason() == AbortReason::FireCheckFailed);
     CHECK(!(s.outputsEver & (bit(out::E1_IGNITER) | bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+}
+
+// A dip shorter than count.check_hold_ms (e.g. the fuel line filling when
+// V13 opens) does not waste the chill-down: the count goes on to IGNITION.
+TEST(a_short_check_dip_in_the_count_does_not_abort) {
+    Stand s;
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    s.run(1000);
+    s.broken = ch::PT07_1;
+    s.run(30);
+    s.broken = kNoChannel;
+    CHECK(s.seq.state() == State::Terminal);
+    CHECK(s.runUntil(State::Ignition, 10000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+}
+
+// The grace never reaches IGNITION: a check red at spark-on aborts at once.
+TEST(a_check_red_at_spark_on_aborts_at_once) {
+    Stand s;
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    const int32_t spark = s.seq.config().ignitionAtMs;
+    while (s.seq.state() == State::Terminal && s.seq.tMs() < spark - 10) s.step();
+    s.broken = ch::PT07_1;
+    s.run(11);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::FireCheckFailed);
+    CHECK(!s.sawState[static_cast<int>(State::Ignition)]);
+    CHECK(!(s.outputsEver & bit(out::E1_IGNITER)));
+}
+
+// count.check_hold_ms = 0: no grace, a red check aborts on the next tick.
+TEST(check_hold_zero_aborts_the_count_at_once) {
+    SequencerConfig cfg;
+    cfg.fireCheckHoldMs = 0;
+    Stand s;
+    s.seq = Sequencer(cfg);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    s.run(1000);
+    s.broken = ch::PT07_1;
+    s.run(1);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::FireCheckFailed);
 }
 
 TEST(lox_pump_never_cold_is_chilldown_timeout) {
