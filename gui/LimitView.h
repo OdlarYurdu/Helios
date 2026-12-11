@@ -29,6 +29,8 @@ public:
     // The values the PCU sent (Link::limitsReceived).
     void setFromPcu(const helios::Limits& l);
     bool havePcu() const { return havePcu_; }
+    // Forget them (a replay starting again from the beginning).
+    void clearPcu() { havePcu_ = false; }
 
     // The limits the PCU uses, or nullptr if they are not known here.
     const helios::Limits* active(const helios::Telemetry& t) const;

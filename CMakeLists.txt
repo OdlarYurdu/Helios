@@ -68,6 +68,7 @@ if(HELIOS_BUILD_GUI)
   add_executable(helios1-ground
     gui/main.cpp
     gui/Link.cpp gui/Link.h
+    gui/Replay.cpp gui/Replay.h
     gui/Format.cpp gui/Format.h
     gui/History.h
     gui/PlotWidget.cpp gui/PlotWidget.h

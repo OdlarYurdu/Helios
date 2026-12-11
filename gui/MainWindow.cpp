@@ -1,10 +1,15 @@
 #include "MainWindow.h"
 
 #include <QDateTime>
+#include <QTimeZone>
 #include <QFontDatabase>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QFileInfo>
+#include <QPushButton>
+#include <QShortcut>
+#include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -17,6 +22,7 @@
 #include "Format.h"
 #include "Link.h"
 #include "PlotWidget.h"
+#include "Replay.h"
 #include "SchematicWidget.h"
 #include "helios/io.h"
 #include "helios/limits.h"
@@ -24,9 +30,10 @@
 
 using namespace helios;
 
-MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& limits, QWidget* parent)
-    : QMainWindow(parent), link_(link), limitView_(limits), recorder_(recordDir) {
-    setWindowTitle(QStringLiteral("HELIOS 1 — Ground Station"));
+MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, const LimitView& limits, QWidget* parent)
+    : QMainWindow(parent), link_(link), replay_(replay), limitView_(limits), recorder_(recordDir) {
+    setWindowTitle(replay_ ? QStringLiteral("HELIOS 1 — REPLAY — %1").arg(QFileInfo(replay_->path()).fileName())
+                           : QStringLiteral("HELIOS 1 — Ground Station"));
     clock_.start();
 
     schematic_ = new SchematicWidget;
@@ -34,6 +41,8 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& li
     channels_.setLevels(levels_);
     channels_.setNominal(nom_);
     panel_ = new CommandPanel;
+    if (replay_) panel_->setReplay();
+    if (replay_) schematic_->setLinkUp(true);  // no link to lose: the values are the log's
     abortPanel_ = new AbortPanel;
     connect(abortPanel_, &AbortPanel::acknowledgedNow, this, [this] {
         const int a = last_.abortChannel < kChannelCount ? last_.abortChannel : -1;
@@ -88,22 +97,12 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& li
     auto* rootLayout = new QVBoxLayout(root);
     rootLayout->setContentsMargins(4, 4, 4, 4);
     rootLayout->addWidget(buildHeader());
+    if (replay_) rootLayout->addWidget(buildReplayBar());
     rootLayout->addWidget(abortPanel_);
     rootLayout->addWidget(body, 1);
     setCentralWidget(root);
 
-    statusBar()->showMessage(QStringLiteral("PCU at %1   ·   recordings go to %2").arg(link_->pcuText(), recorder_.directory()));
-
-    connect(link_, &Link::telemetryReceived, this, &MainWindow::onTelemetry);
-    connect(link_, &Link::eventReceived, this, &MainWindow::onEvent);
-    connect(link_, &Link::ackReceived, this, &MainWindow::onAck);
-    connect(link_, &Link::linkChanged, this, &MainWindow::onLink);
-    connect(link_, &Link::commandUnanswered, this, [this](Cmd c, quint32) {
-        log(QStringLiteral("No answer from the PCU to %1").arg(cmdName(c)), QStringLiteral("#ff8a80"), Error);
-    });
-    connect(panel_, &CommandPanel::command, this, &MainWindow::sendCommand);
-    connect(panel_, &CommandPanel::note, this, [this](const QString& text) { log(text, QStringLiteral("#ffd54f"), Warning); });
-    connect(link_, &Link::limitsReceived, this, [this](const Limits& l) {
+    auto onLimits = [this](const Limits& l) {
         const bool firstTime = !limitView_.havePcu();
         limitView_.setFromPcu(l);
         knownSet_ = false;  // same storage, new values: redraw on the next packet
@@ -120,14 +119,41 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& li
                 QStringLiteral("#ffb74d"), Warning);
         }
         lastBypass_ = bypass;
-    });
-    connect(link_, &Link::versionMismatch, this, [this](int v) {
-        log(QStringLiteral("The PCU speaks protocol v%1, this ground station v%2: its packets are ignored. "
-                           "Flash the PCU and install the ground station from the same release.")
-                .arg(v)
-                .arg(kProtocolVersion),
-            QStringLiteral("#ff8a80"), Error);
-    });
+    };
+    connect(panel_, &CommandPanel::note, this, [this](const QString& text) { log(text, QStringLiteral("#ffd54f"), Warning); });
+    if (link_) {
+        statusBar()->showMessage(QStringLiteral("PCU at %1   ·   recordings go to %2").arg(link_->pcuText(), recorder_.directory()));
+        connect(link_, &Link::telemetryReceived, this, &MainWindow::onTelemetry);
+        connect(link_, &Link::eventReceived, this, &MainWindow::onEvent);
+        connect(link_, &Link::ackReceived, this, &MainWindow::onAck);
+        connect(link_, &Link::linkChanged, this, &MainWindow::onLink);
+        connect(link_, &Link::commandUnanswered, this, [this](Cmd c, quint32) {
+            log(QStringLiteral("No answer from the PCU to %1").arg(cmdName(c)), QStringLiteral("#ff8a80"), Error);
+        });
+        connect(panel_, &CommandPanel::command, this, &MainWindow::sendCommand);
+        connect(link_, &Link::limitsReceived, this, onLimits);
+        connect(link_, &Link::versionMismatch, this, [this](int v) {
+            log(QStringLiteral("The PCU speaks protocol v%1, this ground station v%2: its packets are ignored. "
+                               "Flash the PCU and install the ground station from the same release.")
+                    .arg(v)
+                    .arg(kProtocolVersion),
+                QStringLiteral("#ff8a80"), Error);
+        });
+    } else {
+        // Replay: the same screens, fed from the file. No command connection
+        // at all: the panel's buttons are off and there is no socket.
+        statusBar()->showMessage(QStringLiteral("REPLAY of %1   ·   %2").arg(replay_->path(), replay_->summary()));
+        connect(replay_, &Replay::telemetryReceived, this, &MainWindow::onTelemetry);
+        connect(replay_, &Replay::eventReceived, this, &MainWindow::onEvent);
+        connect(replay_, &Replay::limitsReceived, this, onLimits);
+        connect(replay_, &Replay::commandLogged, this, [this](const QString& text, bool accepted) {
+            log(text, accepted ? QStringLiteral("#90caf9") : QStringLiteral("#ffd54f"), accepted ? Command : Warning);
+        });
+        connect(replay_, &Replay::pcuText, this, [this](const QString& text) { log(text, QStringLiteral("#b0b8c0")); });
+        connect(replay_, &Replay::rewound, this, &MainWindow::resetView);
+        connect(replay_, &Replay::positionChanged, this, [this] { updateReplayBar(); });
+        connect(replay_, &Replay::playingChanged, this, [this] { updateReplayBar(); });
+    }
 
     repaint_.setInterval(40);  // 25 fps
     connect(&repaint_, &QTimer::timeout, this, [this] {
@@ -136,8 +162,113 @@ MainWindow::MainWindow(Link* link, const QString& recordDir, const LimitView& li
     });
     repaint_.start();
 
-    log(QStringLiteral("Ground station started. Waiting for the PCU at %1.").arg(link_->pcuText()));
+    if (link_) log(QStringLiteral("Ground station started. Waiting for the PCU at %1.").arg(link_->pcuText()));
+    else log(QStringLiteral("REPLAY: %1 (%2). Nothing is sent to any PCU.").arg(replay_->path(), replay_->summary()),
+             QStringLiteral("#80cbc4"));
     refreshHeader();
+}
+
+qint64 MainWindow::nowMs() const { return replay_ ? replay_->positionMs() : clock_.elapsed(); }
+
+namespace {
+QString logSeconds(qint64 ms) { return QStringLiteral("%1 s").arg(static_cast<double>(ms) / 1000.0, 0, 'f', 3); }
+}  // namespace
+
+QWidget* MainWindow::buildReplayBar() {
+    auto* w = new QWidget;
+    w->setStyleSheet(QStringLiteral("QWidget#replayBar { background:#263238; border-radius:4px; }"));
+    w->setObjectName(QStringLiteral("replayBar"));
+    auto* l = new QHBoxLayout(w);
+    l->setContentsMargins(6, 3, 6, 3);
+    auto* tag = new QLabel(QStringLiteral("<b style='color:#80cbc4'>REPLAY</b>"));
+    tag->setToolTip(replay_->summary());
+    l->addWidget(tag);
+
+    auto* start = new QPushButton(QStringLiteral("⏮"));
+    start->setToolTip(QStringLiteral("Back to the start of the log"));
+    connect(start, &QPushButton::clicked, replay_, [this] { replay_->seek(0); });
+    l->addWidget(start);
+    playButton_ = new QPushButton;
+    playButton_->setMinimumWidth(80);
+    connect(playButton_, &QPushButton::clicked, replay_, [this] { replay_->playing() ? replay_->pause() : replay_->play(); });
+    l->addWidget(playButton_);
+    auto* space = new QShortcut(QKeySequence(Qt::Key_Space), this);
+    connect(space, &QShortcut::activated, playButton_, &QPushButton::click);
+
+    auto* speed = new QComboBox;
+    for (double x : {0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0}) speed->addItem(QStringLiteral("%1×").arg(x), x);
+    speed->setCurrentIndex(2);
+    speed->setToolTip(QStringLiteral("Playing speed"));
+    connect(speed, &QComboBox::currentIndexChanged, replay_, [this, speed](int i) { replay_->setSpeed(speed->itemData(i).toDouble()); });
+    l->addWidget(speed);
+
+    replaySlider_ = new QSlider(Qt::Horizontal);
+    replaySlider_->setRange(0, static_cast<int>(replay_->durationMs()));
+    replaySlider_->setPageStep(5000);
+    // Dragging moves only the handle; the jump happens on release (a jump
+    // back replays the log from its start).
+    connect(replaySlider_, &QSlider::sliderReleased, replay_, [this] { replay_->seek(replaySlider_->value()); });
+    connect(replaySlider_, &QSlider::valueChanged, replay_, [this](int v) {
+        if (!replaySlider_->isSliderDown()) replay_->seek(v);
+    });
+    l->addWidget(replaySlider_, 1);
+    replayTime_ = new QLabel;
+    replayTime_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+    l->addWidget(replayTime_);
+
+    if (replay_->t0Ms() >= 0) {
+        auto* t0 = new QPushButton(QStringLiteral("T0 − 10 s"));
+        t0->setToolTip(QStringLiteral("Jump to 10 s before the first START (T0)"));
+        connect(t0, &QPushButton::clicked, replay_, [this] { replay_->seek(replay_->t0Ms() - 10000); });
+        l->addWidget(t0);
+    }
+    if (replay_->abortMs() >= 0) {
+        auto* ab = new QPushButton(QStringLiteral("Abort − 5 s"));
+        ab->setStyleSheet(QStringLiteral("color:#ff8a80;"));
+        ab->setToolTip(QStringLiteral("Jump to 5 s before the first abort"));
+        connect(ab, &QPushButton::clicked, replay_, [this] { replay_->seek(replay_->abortMs() - 5000); });
+        l->addWidget(ab);
+    }
+    updateReplayBar();
+    return w;
+}
+
+void MainWindow::updateReplayBar() {
+    if (!replay_ || !playButton_) return;
+    playButton_->setText(replay_->playing() ? QStringLiteral("⏸ Pause") : QStringLiteral("▶ Play"));
+    {
+        const QSignalBlocker block(replaySlider_);
+        if (!replaySlider_->isSliderDown()) replaySlider_->setValue(static_cast<int>(replay_->positionMs()));
+    }
+    replayTime_->setText(QStringLiteral("%1 / %2").arg(logSeconds(replay_->positionMs()), logSeconds(replay_->durationMs())));
+}
+
+void MainWindow::resetView() {
+    history_.clear();
+    last_ = Telemetry{};
+    have_ = false;
+    known_ = nullptr;
+    knownSet_ = false;
+    limitView_.clearPcu();
+    for (int c = 0; c < kChannelCount; ++c) {
+        levels_[c] = 0;
+        nom_[c] = 0;
+        nomOutSinceMs_[c] = 0;
+    }
+    nomStateSet_ = false;
+    offNominal_.clear();
+    abortEventSeen_ = false;
+    clearAbort();
+    contactorOnSince_[0] = contactorOnSince_[1] = -1;
+    actShown_ = 0;
+    vescFaultShown_[0] = vescFaultShown_[1] = 0;
+    lastBypass_.clear();
+    logLines_.clear();
+    log_->clear();
+    unread_ = 0;
+    tabs_->setTabText(0, QStringLiteral("Event log"));
+    tabs_->tabBar()->setTabTextColor(0, QColor());
+    log(QStringLiteral("REPLAY from the start of %1").arg(QFileInfo(replay_->path()).fileName()), QStringLiteral("#80cbc4"));
 }
 
 QWidget* MainWindow::buildHeader() {
@@ -262,6 +393,10 @@ QString MainWindow::limitsText(const Telemetry& t) const {
     // The values of an unknown file are not shown anywhere (no limit lines,
     // no near-limit colours): say so instead of guessing. Since protocol v4
     // the PCU sends them within a second of the link coming up.
+    if (!known_ && replay_ && replay_->kind() == Replay::Kind::ConsoleCsv) {
+        return QStringLiteral("<span style='color:#b0b8c0'>Limits: not in a console recording (--limits FILE shows them)</span>%1  %2")
+            .arg(bypass, sd);
+    }
     const QString unknown = known_ ? QString()
                                    : QStringLiteral(" <span style='color:#ffd54f'>· values not received yet</span>");
     return QStringLiteral("<span style='color:#b0b8c0'>Limits: file v%1 · CRC %2</span>%3%4  %5")
@@ -382,7 +517,7 @@ void MainWindow::fillRedlineTable(const Limits* l) {
 // unpowered or still booting then).
 uint16_t MainWindow::actProblems(const Telemetry& t) const {
     uint16_t bits = t.actHealth;
-    const qint64 now = clock_.elapsed();
+    const qint64 now = nowMs();
     const uint16_t offline[2] = {act::Vesc1Offline, act::Vesc2Offline};
     for (int i = 0; i < 2; ++i) {
         if (contactorOnSince_[i] < 0 || now - contactorOnSince_[i] < 2000) bits &= static_cast<uint16_t>(~offline[i]);
@@ -391,7 +526,7 @@ uint16_t MainWindow::actProblems(const Telemetry& t) const {
 }
 
 void MainWindow::checkActuators(const Telemetry& t, bool first) {
-    const qint64 now = clock_.elapsed();
+    const qint64 now = nowMs();
     const uint8_t k[2] = {out::K1_CONTACTOR, out::K2_CONTACTOR};
     for (int i = 0; i < 2; ++i) {
         const bool on = t.outputs & bit(k[i]);
@@ -450,7 +585,7 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     const Telemetry last = last_;
     last_ = t;
     have_ = true;
-    const double now = static_cast<double>(clock_.elapsed()) / 1000.0;
+    const double now = static_cast<double>(nowMs()) / 1000.0;
     history_.add(now, t.value);
 
     // Limits the PCU uses (if known here) -> limit lines and near-limit colours.
@@ -478,6 +613,8 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     panel_->setTelemetry(t);
 
     // Record from the moment the stand leaves SAFE until it is SAFE again.
+    // Not in a replay: the file is the record.
+    if (replay_) return;
     if (t.state != State::Safe && !recorder_.isRecording()) {
         QString err;
         if (recorder_.start(&err)) log(QStringLiteral("Recording to %1").arg(recorder_.fileName()), QStringLiteral("#80cbc4"));
@@ -491,7 +628,7 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
 }
 
 void MainWindow::checkNominal(const Telemetry& t, const Limits* l) {
-    const qint64 now = clock_.elapsed();
+    const qint64 now = nowMs();
     if (!nomStateSet_ || t.state != nomState_) {
         nomState_ = t.state;
         nomStateSet_ = true;
@@ -585,13 +722,16 @@ void MainWindow::onLink(bool up) {
 }
 
 void MainWindow::sendCommand(Cmd cmd, quint32 arg) {
+    if (!link_) return;  // replay: never connected, kept as a second guard
     link_->sendCommand(cmd, arg);
     log(QStringLiteral("> %1%2").arg(cmdName(cmd), arg && cmd != Cmd::Abort ? QStringLiteral(" (%1)").arg(arg) : QString()),
         QStringLiteral("#90caf9"), Command);
 }
 
 void MainWindow::log(const QString& text, const QString& color, Level level) {
-    const QString time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
+    // Replay: the log time instead of the clock on the wall.
+    const QString time = replay_ ? QStringLiteral("log %1").arg(logSeconds(replay_->positionMs()), 11)
+                                 : QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss.zzz"));
     // Aborts stand out: white on red, bold.
     const QString body = level == Abort
                              ? QStringLiteral("<span style='background:#b71c1c; color:white; font-weight:bold;'>&nbsp;%1&nbsp;</span>")
@@ -659,7 +799,11 @@ void MainWindow::newAbort(const Telemetry& t, State before, double now) {
     a.after = t.state;
     a.tMs = t.tMs;
     a.countdown = t.flags & flag::CountdownActive;
-    a.wall = QDateTime::currentDateTime();
+    // Replay: the PCU's clock at the log start plus the log time (from
+    // 00:00:00 if its clock was not set).
+    a.wall = replay_ ? QDateTime::fromMSecsSinceEpoch(replay_->startUnixMs() + replay_->positionMs(),
+                                                      replay_->startUnixMs() ? QTimeZone::systemTimeZone() : QTimeZone::utc())
+                     : QDateTime::currentDateTime();
 
     if (a.channel < kChannelCount) {
         const int c = a.channel;
@@ -736,6 +880,12 @@ void MainWindow::refreshHeader() {
     }
     rec_->setText(recorder_.isRecording() ? QStringLiteral("<span style='color:#ef5350'>● REC</span>") : QString());
 
+    if (replay_) {
+        linkLabel_->setStyleSheet(QStringLiteral("background:#00695c; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"));
+        linkLabel_->setText(QStringLiteral("REPLAY %1 %2×").arg(replay_->playing() ? QStringLiteral("▶") : QStringLiteral("⏸"))
+                                .arg(replay_->speed()));
+        return;
+    }
     const qint64 age = link_->msSinceTelemetry();
     if (link_->isUp()) {
         linkLabel_->setStyleSheet(QString());

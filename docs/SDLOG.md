@@ -105,6 +105,9 @@ The SD log gives the most: every 1 ms, with the events, commands and limits
 is 50 per second and has no events or limits, so its report has no limit
 margins, commands or heartbeat gaps.
 
+To watch the test again in the console instead: `helios1-ground --replay
+LOG0007.H1L` ([CONSOLE.md](CONSOLE.md#replay-of-a-recorded-test)).
+
 The script only reads files; nothing that runs the stand uses it. CI runs it
 on two simulator tests each time (`tools/ci/sim_toolchain.sh`, see
 [TESTS.md](TESTS.md)).

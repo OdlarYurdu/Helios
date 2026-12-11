@@ -7,10 +7,13 @@
 #include <QPalette>
 #include <QScreen>
 #include <QStyleFactory>
+#include <QTimer>
+#include <cstdio>
 
 #include "LimitView.h"
 #include "Link.h"
 #include "MainWindow.h"
+#include "Replay.h"
 
 namespace {
 
@@ -57,7 +60,17 @@ int main(int argc, char** argv) {
                               QStringLiteral("The limits file on the PCU's SD card, to show its values (limit lines, abort "
                                              "panel). Not needed for the built-in values or config/helios1-limits.txt."),
                               QStringLiteral("file"));
-    parser.addOptions({pcu, pcuPort, localPort, recordDir, limits});
+    QCommandLineOption replay(QStringLiteral("replay"),
+                              QStringLiteral("Replay a recorded test instead of connecting: the PCU's SD log (LOGnnnn.H1L) "
+                                             "or a console recording (helios1_*.csv). Opens no network port and sends "
+                                             "nothing."),
+                              QStringLiteral("file"));
+    QCommandLineOption at(QStringLiteral("at"), QStringLiteral("With --replay: start at this log time in seconds."),
+                          QStringLiteral("seconds"));
+    QCommandLineOption screenshot(QStringLiteral("screenshot"),
+                                  QStringLiteral("With --replay: save the window as a PNG (at --at) and quit."),
+                                  QStringLiteral("png"));
+    parser.addOptions({pcu, pcuPort, localPort, recordDir, limits, replay, at, screenshot});
     parser.process(app);
 
     LimitView limitView;
@@ -68,6 +81,44 @@ int main(int argc, char** argv) {
                                  QStringLiteral("Cannot use the limits file %1: %2\n\nThe console runs without it.")
                                      .arg(parser.value(limits), why));
         }
+    }
+
+    // A replay: no Link, so no socket and nothing sent.
+    if (parser.isSet(replay)) {
+        Replay r;
+        QString why;
+        const helios::Limits* f = limitView.fileLimits();
+        if (!r.load(parser.value(replay), f ? f->info.crc : 0, &why)) {
+            std::fprintf(stderr, "cannot replay %s: %s\n", qPrintable(parser.value(replay)), qPrintable(why));
+            if (!parser.isSet(screenshot))
+                QMessageBox::critical(nullptr, QStringLiteral("HELIOS 1"),
+                                      QStringLiteral("Cannot replay %1: %2").arg(parser.value(replay), why));
+            return 1;
+        }
+        std::printf("replay: %s\n", qPrintable(r.summary()));
+        if (r.t0Ms() >= 0) std::printf("T0 (first START) at %.3f s\n", static_cast<double>(r.t0Ms()) / 1000.0);
+        if (r.abortMs() >= 0) std::printf("abort at %.3f s\n", static_cast<double>(r.abortMs()) / 1000.0);
+        std::fflush(stdout);
+        MainWindow w(nullptr, &r, QString(), limitView);
+        r.seek(parser.isSet(at) ? static_cast<qint64>(parser.value(at).toDouble() * 1000.0) : 0);
+        if (parser.isSet(screenshot)) {
+            w.resize(1600, 980);
+            w.show();
+            const QString png = parser.value(screenshot);
+            QTimer::singleShot(800, &w, [&w, png] {
+                const bool ok = w.grab().save(png);
+                std::printf("%s %s\n", ok ? "wrote" : "cannot write", qPrintable(png));
+                QApplication::exit(ok ? 0 : 1);
+            });
+            return app.exec();
+        }
+        const QRect avail = app.primaryScreen() ? app.primaryScreen()->availableGeometry() : QRect(0, 0, 1600, 980);
+        if (avail.width() < 1600 || avail.height() < 980) w.showMaximized();
+        else {
+            w.resize(1600, 980);
+            w.show();
+        }
+        return app.exec();
     }
 
     // Where the PCU is: --pcu, else the address in the limits file, else the
@@ -96,7 +147,7 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    MainWindow w(&link, parser.value(recordDir), limitView);
+    MainWindow w(&link, nullptr, parser.value(recordDir), limitView);
     // A laptop screen (1366 x 768, 1536 x 864 at 125 %) is smaller than the
     // default size: fill it instead of hanging over the edges.
     const QRect avail = app.primaryScreen() ? app.primaryScreen()->availableGeometry() : QRect(0, 0, 1600, 980);

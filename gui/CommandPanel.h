@@ -38,6 +38,9 @@ public:
     explicit CommandPanel(QWidget* parent = nullptr);
     void setTelemetry(const helios::Telemetry& t);
     void setLinkUp(bool up);
+    // Replay of a recorded test: every button off, ABORT too (there is no
+    // PCU to send to). Cannot be undone: a replay window stays one.
+    void setReplay();
     // The limits the PCU uses (nullptr = not known here): for the burn-time
     // warning (tank.* and burn.* keys, LT-06 / LT-09 limits).
     void setLimits(const helios::Limits* l);
@@ -62,6 +65,7 @@ private:
     helios::Telemetry t_;
     bool have_ = false;
     bool linkUp_ = false;
+    bool replay_ = false;
 
     QComboBox* stage_ = nullptr;
     QPushButton* setStage_ = nullptr;

@@ -38,6 +38,7 @@ jobs:
             sim-runs/*/*_analysis/
             sim-runs/compare/
             sim-runs/*/sim.txt
+            sim-runs/hbloss/replay*
 
   core-only:
     # The shared core must build without Qt, as it will on the Teensy.
