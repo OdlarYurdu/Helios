@@ -444,6 +444,7 @@ linked from the README; keep both in step.)
 16. **Pc check at T+1.0 s vs the MAINSTAGE floor (P1/P2):** `start.pc_check2_bar` is 16 bar(a) (ELEC-001), the PT-28 floor 18.2 bar(a) with 20 ms. Between 16 and 18.2 the stand enters MAINSTAGE and must cross 18.2 within the 20 ms hold. In the stand model Pc is still rising at T+1.0 s (19.3 nominal; 18.1 with the fuel pump at 24 krpm, past 18.2 about 15 ms later), so the hold works as a short grace: raising the check to 18.2 aborted that burn (tried, tests failed). Kept; P1/P2 to confirm the Pc rise time (Rev C.4 §11 item 16).
 17. **CAN bus side power (EL):** U2's bus side takes its 5 V from VESC 1 only (A2 CAN_5V not connected), and both VESCs' CAN grounds are their B- (the two motor strings share a reference through CAN_GND; no current flows, there is no second path). With channel 1 down (LK1 pulled, FU1 blown) VESC 2 has no CAN either. Option: feed U2's bus side from an isolated DC-DC on the PCU, or one isolated transceiver per VESC (CAN1 + CAN2; CAN2 is reserved for the S1 team today), which also keeps the two motor strings apart.
 18. **Small hardware items (EL):** external 4.7–10 k pull-up on DIO_INT on A5 (today the Teensy's internal one; A21 is also polled every 10 ms); if the remote WDT RESET over W13 core 7 is built, add a series resistor and an RC filter at U9 /PRE; OUT15 is on 24V_AUX (not cut by the E-stop): no valve on it.
+19. **Differences from Rev A (D1–D9, team decision):** reading HEL1-ELEC-001 / -002 Rev A against the code found nine places where the code differs from a section still in force: no pump outlet limit (D1), VESC fault only a warning (D2), no motor temperature (D3), no thrust limit (D4), sensor vote instead of abort (D5), tank overpressure vents only after SHUTDOWN and PURGE (D6), no purge valve (D7), ignition confirmed by spark-unit current (D8), SD log at 1 kHz instead of every raw sample (D9). Table in `docs/TRACEABILITY.md`, OPEN_ITEMS 17–21. The code is not changed until the team decides.
 
 ---
 
@@ -468,5 +469,7 @@ linked from the README; keep both in step.)
 
 Source documents the numbers come from: Sensor list Rev A (11 Dec 2026, `docs/sensors/`),
 HEL1-ELEC-002 Rev C.4 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
-and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
+and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026) and HEL1-ELEC-001 Rev A (5 Nov 2026), both
+first drafts kept in `docs/electronics/original/` with a status note per section
+(ELEC-001 §8–§9 and ELEC-002 §4 are still in force), pump team
 (26 krpm, Dec 2026), wiring schematic Rev B.4 (11 Dec 2026).

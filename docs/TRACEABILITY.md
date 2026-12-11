@@ -5,8 +5,11 @@ where the code is, which PC tests show it, and which bench or stand check
 shows it on real hardware. For an independent reviewer: start here, then
 read the code and the tests named.
 
-* **Source**: ELEC-001 = HEL1-ELEC-001 Rev A (sequence), ELEC-002 = HEL1-ELEC-002
-  (Rev A, and Rev C.4 in [electronics/](electronics/) for the sections it
+* **Source**: ELEC-001 = HEL1-ELEC-001 Rev A
+  ([archived copy](electronics/original/HEL1-ELEC-001_RevA_EN.md): §8 sequence
+  and §9 safety layers are still in force), ELEC-002 = HEL1-ELEC-002
+  ([Rev A](electronics/original/HEL1-ELEC-002_RevA_EN.md), and
+  [Rev C.4](electronics/HEL1-ELEC-002_RevC4_EN.md) for the sections it
   replaces), Memo = "Electronics: sensors and communication" (15 Nov,
   [sensors/original/](sensors/original/)). Where the documents say nothing
   the code made a choice: those are listed in [SEQUENCE.md](SEQUENCE.md)
@@ -76,4 +79,27 @@ does what the sources say, but no test or no source shows it.
 | G1 | **Closed.** R-07: the START check at T+0.3 s had no test that made it happen | `start_check_at_0_3_s_aborts_when_the_chamber_does_not_light` (Pc 1.0 and exactly 2.0 bar: StartPcLow at T+0.300 s, controlled shutdown), `start_check_at_1_0_s_aborts_when_pc_stays_low` (2.5 and 15.9 bar: StartPcLow at T+1.000 s), `start_checks_follow_the_limits_file_times` |
 | G2 | **Closed.** R-09: no test checked the times of SHUTDOWN and PURGE | `shutdown_ramps_pumps_down_then_purges_once_they_stop` (half speed at 0.2 s, zero at 0.4 s, PURGE once the pumps read stopped, vents only, 5.000 s), `shutdown_times_out_when_the_pump_speed_never_falls` (PURGE at 3.000 s, contactors open 5.000 s into SAFING), `shutdown_and_purge_follow_the_limits_file_times` |
 | G3 | **Closed** (team decision, option 1): see R-24. Before, an SD card that failed after ARM only cleared the SdOk flag | No ARM without the log; cold abort if it stops before ignition; the burn goes on after ignition |
-| G4 | ELEC-001 Rev A and ELEC-002 Rev A are cited above but are not in the repository (only ELEC-002 Rev C original and Rev C.4) | Add both to `docs/electronics/original/`, so a reviewer can check each source |
+| G4 | **Closed** (11 Dec). ELEC-001 Rev A and ELEC-002 Rev A were cited above but were not in the repository | Both are in [electronics/original/](electronics/original/): the Word files as sent, and a copy of the text with a status note under each section (in force, partly, superseded) that links to what replaced it. Reading them against the code gave D1–D9 below |
+
+## Differences from Rev A
+
+Found when the two Rev A documents were added (G4). Here the code differs
+from a section of HEL1-ELEC-001 Rev A or HEL1-ELEC-002 Rev A that is still in
+force, and no team decision says why. The code does what today's settings
+file and [SEQUENCE.md](SEQUENCE.md) say; what is open is whether the team
+keeps that (the row then closes as a recorded decision) or wants the Rev A
+behaviour back (a code change with a test). **Weight** is the software
+side's view, only to order the discussion. The same items are in
+[OPEN_ITEMS.md](OPEN_ITEMS.md) 17–21.
+
+| # | Rev A says | The code does | Weight | Proposal | Owner |
+|---|---|---|---|---|---|
+| D1 | ELEC-001 §9 row 11: pump outlet PT-13 / PT-20 above 42 / 36 bar (≈ 1.3 × nominal) for 10 ms → HOT ABORT | No limit on PT-13 / PT-20 (monitor channels). A blocked injector or a main valve that does not open drives the pump towards its shut-off head; the Pc floor (18.2 bar(a)) catches the low chamber pressure only in MAINSTAGE | High | Add both limits (new limit keys: code change and test); values from the pump team at 26 krpm | P3/P4, EL |
+| D2 | ELEC-001 §9 row 13: controller fault code or > 180 A → HOT ABORT | A VESC fault code is a warning (`Vesc1Fault`, `Vesc2Fault`); current is limited by IT-36 (300 A). A faulted VESC stops its motor, so the underspeed limit aborts 100 ms later in MAINSTAGE, and in START the Pc check at T+1.0 s does | Medium | A VESC fault in START or MAINSTAGE becomes a hot abort (new reason), or the warning is recorded as the decision | EL |
+| D3 | ELEC-001 §9 row 14: motor temperature above 90 °C → HOT ABORT | No motor temperature channel: TT-38 / TT-39 are the VESC MOSFET temperatures. The firmware already reads the motor temperature from VESC status 4 (`tempMotorC`) but it is not a channel, and it is only real if a motor NTC is wired to the VESC | Medium | Motor NTC to the VESC; a channel per motor with a FIRE check (motor cool before a run) and a limit | EL, pump team |
+| D4 | ELEC-001 §9 row 17: thrust above 3.0 kN → HOT ABORT | WT-34 is monitor only | Low: thrust follows Pc, which has an upper limit (26 bar(a)) | Record that the Pc limit covers it, or add a WT-34 limit once it is calibrated | S1 |
+| D5 | ELEC-001 §9 row 18: a redline sensor faulty → hot: ABORT, cold: HOLD | Redundant groups vote (R-19): a failed unit is dropped and the burn goes on with the others; abort only when no healthy unit is left. Before FIRE a failed unit keeps FIRE blocked (R-05) | Low: a deliberate later design (Memo §5) | Record as decided; S&O to confirm | EL, S&O |
+| D6 | ELEC-001 §9 row 16: tank overpressure → **vent** and abort | Before ignition the abort is cold and the vents open at once. In a burn it runs SHUTDOWN: He valve V1 stays open and the vents closed until the pumps stop (0.4–3 s), PURGE keeps the vents closed 5 s more; the vents open in SAFING, 5.4–8 s after the limit tripped | High: a regulator failing open keeps filling a tank that is already above MEOP | On a tank-pressure abort close V1 at once and open the vents once the mains are closed (code change and test) | S3, EL |
+| D7 | ELEC-001 §8 S10 and HOT ABORT step 4: N₂ purge of injector and chamber for 5 s | No purge valve in the output list; PURGE only waits (A3) | Medium | S3: is there a purge valve (He)? If yes it needs an output on the 24V_VALVE supply, not OUT15 (24V_AUX) | S3 |
+| D8 | ELEC-001 §8 S6: igniter valves open at T−1.3 s; ignition confirmed by igniter pressure, plume light or igniter temperature | Spark unit E1 only; confirmation is the spark-unit current IT-35 ≥ 1 A (A2), which shows that the unit draws current, not that a flame is burning. An unlit chamber is caught by the Pc check at T+0.3 s, after 0.3 s of propellant flow | High | Deputy CE: igniter type and how a flame is confirmed (ion probe, photodiode, igniter pressure); add that channel to the confirmation | Deputy CE, EL |
+| D9 | ELEC-001 §6, ELEC-002 §6.1: every raw sample to the SD card at full rate (PT-28 and VT at 32 kSPS) | The SD log holds 1 kHz values (VT as RMS); `LogWriter::rawAdc()` exists but the firmware does not call it | Medium: no safety effect, but combustion instability cannot be studied after a test | Log the fast ADC (AD7606) raw in START and MAINSTAGE; check the SD write rate on the bench | P2, EL |
