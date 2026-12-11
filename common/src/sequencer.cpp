@@ -16,6 +16,9 @@ bool inRange(State s, State from, State to) { return u8(s) >= u8(from) && u8(s) 
 
 bool has(uint16_t inputs, uint8_t i) { return (inputs & bit(i)) != 0; }
 
+// Saturating add of milliseconds.
+uint32_t addMs(uint32_t a, uint32_t dt, uint32_t max = 0xFFFFFFFFu) { return a > max - dt ? max : a + dt; }
+
 // NaN -> 0: a bad division must never reach a pump command.
 float clamp01(float x) { return x > 0 ? (x < 1 ? x : 1) : 0; }
 
@@ -122,6 +125,10 @@ void Sequencer::condition(Snapshot& s, uint32_t nowMs) {
 
 void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
     now_ = nowMs;
+    const uint32_t dt = stepped_ ? nowMs - lastStepMs_ : 1;
+    stepMs_ = dt < 1 ? 1 : (dt > kMaxStepMs ? kMaxStepMs : dt);
+    lastStepMs_ = nowMs;
+    stepped_ = true;
 
     if (heartbeatOk != heartbeatOk_) {
         push(heartbeatOk ? EventCode::HeartbeatBack : EventCode::HeartbeatLost, kNoChannel, 0, 0);
@@ -143,10 +150,10 @@ void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
         abort(AbortReason::SdLogLost, kNoChannel, nowMs);
     }
 
-    // A pump controller reports a fault (see setVescFault). The channel names
-    // the pump: ST-12-1 LOX, ST-19-1 fuel.
-    if ((vescFault_[0] != 0 || vescFault_[1] != 0) && inRange(state_, State::Terminal, State::Mainstage)) {
-        abort(AbortReason::VescFault, vescFault_[0] != 0 ? ch::ST12_1 : ch::ST19_1, nowMs);
+    // A pump controller reports a fault or is offline (see setVescFault,
+    // setVescOffline). The channel names the pump: ST-12-1 LOX, ST-19-1 fuel.
+    if (!vescOk() && inRange(state_, State::Terminal, State::Mainstage)) {
+        abort(AbortReason::VescFault, vescBad(0) ? ch::ST12_1 : ch::ST19_1, nowMs);
     }
 
     watchSwitches(s, nowMs);
@@ -368,12 +375,12 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
         const Reading rd = readGroup(s.value, s.status, g, true, tol);
         if (!rd.disagree) {
             groupApartMs_[g] = 0;
-            if (groupAgreeMs_[g] < 0xFFFFFFFFu) ++groupAgreeMs_[g];
+            groupAgreeMs_[g] = addMs(groupAgreeMs_[g], stepMs_);
             if (groupAgreeMs_[g] >= cfg_.voteWarnMs) groupWarn_ &= ~bit;
             continue;
         }
         groupAgreeMs_[g] = 0;
-        if (groupApartMs_[g] < 0xFFFFFFFFu) ++groupApartMs_[g];
+        groupApartMs_[g] = addMs(groupApartMs_[g], stepMs_);
         if (!(groupWarn_ & bit) && groupApartMs_[g] >= cfg_.voteWarnMs) {
             groupWarn_ |= bit;
             push(EventCode::PairDisagree, kGroups[g].member[0], g, rd.spread);
@@ -403,7 +410,7 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
             persist_[i] = 0;
             continue;
         }
-        if (persist_[i] < 0xFFFF) ++persist_[i];
+        persist_[i] = static_cast<uint16_t>(addMs(persist_[i], stepMs_, 0xFFFF));  // ms over the limit
         const uint16_t need = state_ == State::Start && r.persistStartMs ? r.persistStartMs : r.persistMs;
         if (persist_[i] >= need) {
             persist_[i] = 0;
@@ -644,9 +651,10 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             break;
     }
 
-    // Contactors: open in SAFING once the pumps have stopped (or after 5 s
-    // if a speed sensor has failed: the pump command is already zero).
-    if (state_ == State::Safing && (pumpsStopped(s) || now - enteredAt_ >= 5000)) {
+    // Contactors: open in SAFING once the pumps have stopped (or after
+    // stop.contactor_open_ms if a speed sensor has failed: the pump command
+    // is already zero).
+    if (state_ == State::Safing && (pumpsStopped(s) || now - enteredAt_ >= cfg_.contactorOpenMaxMs)) {
         for (auto& p : precharge_) p = Precharge{};
     }
     contactorsOn_ = false;
@@ -689,7 +697,7 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
     if (pumpsStopped(s)) c |= check::PumpsStopped;
     if (tvcInPosition(s)) c |= check::TvcInPosition;
     if (sdLogOk_) c |= check::SdLog;
-    if (vescFault_[0] == 0 && vescFault_[1] == 0) c |= check::VescOk;
+    if (vescOk()) c |= check::VescOk;
 
     bool sensorsOk = true;
     for (uint8_t i = 0; i < kChannelCount; ++i) {

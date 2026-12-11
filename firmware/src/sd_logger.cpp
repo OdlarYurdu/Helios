@@ -12,8 +12,9 @@ namespace helios::fw {
 namespace {
 
 // 1 GiB per file: about 55 min at 1 kHz, ~15 h at the 50 Hz SAFE rate.
-// A new file is opened when it is full.
+// A new file is opened in SAFE once this one is half full (kRolloverBytes).
 constexpr uint64_t kPreallocateBytes = 1ull << 30;
+constexpr uint64_t kRolloverBytes = kPreallocateBytes / 2;  // in SAFE: start the next file
 // Ring in RAM2 (DMAMEM): 128 kB = ~0.4 s of 1 kHz samples. Covers the usual
 // SD write pauses (tens to a few hundred ms on a good card).
 constexpr size_t kRingBytes = 256 * kLogSector;
@@ -117,7 +118,13 @@ void sdLogService(State state) {
         g_dirty = true;
     }
 
-    if (g_written + kLogSector * 2 >= kPreallocateBytes && quiet(state)) {
+    // The next file only in SAFE, and already once this one is half full.
+    // Closing a file and pre-allocating the next waits for the card, maybe
+    // longer than the 57 ms watchdog (main.cpp logs the worst time): in ARMED
+    // or READY that would drop the outputs and end the test. Half a file is
+    // ~27 min at 1 kHz, more than one test from ARM to SAFE; a longer one
+    // writes on past the 1 GiB (the file grows a cluster at a time).
+    if (g_written >= kRolloverBytes && state == State::Safe) {
         finishFile();
         if (!openNext()) {
             Serial.println("SD: cannot open the next file, logging stopped");

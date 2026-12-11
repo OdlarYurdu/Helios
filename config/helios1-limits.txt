@@ -103,6 +103,8 @@ stop.fuel_main_lag_ms = 200
 stop.timeout_ms = 3000
 # Purge time [ms]. Allowed 0 .. 60000.
 stop.purge_ms = 5000
+# SAFING: contactors open once the pumps read stopped, or after this long at the latest [ms]. Allowed 1000 .. 60000.
+stop.contactor_open_ms = 5000
 
 # --- Propellant use (console burn-time warning only), PLACEHOLDER: owed by S3 and P3/P4 ---
 # LOX tank volume at 100 % on LT-06 [L]. Allowed 1 .. 100.

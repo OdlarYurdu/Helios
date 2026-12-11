@@ -2,6 +2,39 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased — fixes from the full check of 11 Dec
+
+Protocol **v10** and SD log format **4** as in v0.9.10. Copy the new
+`config/helios1-limits.txt` to the SD card (one new key,
+`stop.contactor_open_ms`; an older file still loads and gets the built-in
+5 s). A file with `start.pc_check2_ms` above 1000 is now refused.
+
+- **VESC offline blocks FIRE and aborts.** A VESC with no STATUS frame on
+  CAN1 for 100 ms counts like a fault code: *Pump controllers OK* red, FIRE
+  refused, from TERMINAL on abort *pump controller (VESC) fault or offline*
+  (cold before T0, hot in START / MAINSTAGE). Before, only the console
+  showed it, and START would have opened the mains onto a pump that never
+  turns (the VESC releases its motor after its own 100 ms timeout; with
+  OPEN_ITEMS 16 VESC 2 loses CAN together with VESC 1). Same check bit and
+  abort reason, so the protocol stays v10.
+- **Abort limit hold times count milliseconds, not loop passes.** A late
+  loop pass no longer stretches a 10 ms or 50 ms hold time; the vote
+  warning (`vote.warn_ms`) too.
+- **SD log and the watchdog.** A new log file is started only in SAFE, once
+  the file is half full: closing one and pre-allocating the next waits for
+  the card, maybe longer than the 57 ms watchdog, and in ARMED or READY
+  that would have dropped the outputs and ended the test. Every 10 s the
+  log gets a `timing:` line (worst 1 ms tick, worst SD service call, late
+  ticks and the longest kick gap since boot): a bench check (OPEN_ITEMS 5).
+- **`start.pc_check2_ms` at most 1000:** MAINSTAGE starts at the second
+  chamber check, so a later one made a 1 s stage burn longer than chosen.
+- **`stop.contactor_open_ms`** (5000): the SAFING wait for the contactors
+  when a pump speed sensor has failed was a constant in the code.
+- `vesc_can.h` comment brought up to date (the sequencer aborts on VESC
+  faults since v0.9.10).
+- 226 tests (new: VESC offline, hold time in ms with a late loop, loop
+  timing line; limits and SAFING contactor checks extended).
+
 ## v0.9.10 — 11 Dec — VESC fault abort, tank overpressure vents, Rev A archive
 
 **Protocol v10** (PCU firmware and console must come from the same release:

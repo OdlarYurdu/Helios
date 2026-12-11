@@ -11,6 +11,7 @@
 
 #include "helios/limits.h"
 #include "helios/sequencer.h"
+#include "loop_timing.h"
 #include "actuators_teensy.h"
 #include "sensors_teensy.h"
 #include "eth_link.h"
@@ -21,6 +22,7 @@ namespace {
 helios::Snapshot g_snap;
 helios::Sequencer g_seq;  // stepped by [link]; read by [can] [servo] [io]
 uint32_t g_lastTickMs = 0;
+helios::fw::LoopTiming g_timing;  // [wdt] worst tick and SD times, to the log every 10 s
 
 // [limits] Once, at power-on. Locked from then on: to change a limit, edit
 // helios1-limits.txt on the card and restart the PCU. Anything but a good
@@ -80,12 +82,17 @@ void loop() {
     helios::fw::sensorsPoll();  // [sensors] read every chip that has new data
     // [can] poll
     helios::fw::linkPoll(millis(), micros());  // [link] commands + heartbeats
-    helios::fw::sdLogService(g_seq.state());   // [sd] at most a few sectors, never waits
+    {
+        const uint32_t t0 = micros();
+        helios::fw::sdLogService(g_seq.state());  // [sd] at most a few sectors; waits only to sync or start a file
+        g_timing.sd(micros() - t0);
+    }
     helios::fw::linkSetSdOk(helios::fw::sdLogOk());  // [sd] SdOk flag; no log: no ARM, cold abort before ignition
 
     const uint32_t now = millis();
     if (now == g_lastTickMs) return;
     g_lastTickMs = now;
+    const uint32_t tickStartUs = micros();
 
     helios::fw::sensorsRead(g_snap, now);  // [sensors] fills S/F/R/T channels
     helios::fw::actuatorsFill(g_snap, now);  // [can] [io] VESC channels, pulse, Teensy ADC, inputs
@@ -100,4 +107,11 @@ void loop() {
     helios::fw::linkTick(now, micros(), g_snap);  // [link] [sd] sequencer step, telemetry, logging
     helios::fw::actuatorsApply(now, g_seq, g_snap);  // [can] [servo] [io] apply outputs
     helios::fw::watchdogKick(now);  // [wdt] only here, at the end of a complete tick
+    g_timing.tick(micros() - tickStartUs);
+    {
+        char msg[128];
+        if (g_timing.report(now, helios::fw::watchdogLateTicks(), helios::fw::watchdogWorstGapMs(), msg, sizeof msg)) {
+            if (helios::LogWriter* log = helios::fw::sdLogWriter()) log->text(micros(), msg);  // [wdt] [sd]
+        }
+    }
 }

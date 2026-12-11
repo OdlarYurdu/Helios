@@ -1061,7 +1061,7 @@ TEST(start_checks_follow_the_limits_file_times) {
     }
     SequencerConfig cfg;
     cfg.pcCheck1Ms = 500;
-    cfg.pcCheck2Ms = 1500;
+    cfg.pcCheck2Ms = 800;  // at most 1000: the limits file refuses more (the 1 s stage)
     {
         Stand s;  // not lit: the first check, now at T+0.5 s
         s.seq = Sequencer(cfg);
@@ -1071,11 +1071,11 @@ TEST(start_checks_follow_the_limits_file_times) {
         CHECK(s.enteredAt[kShutdown] - s.enteredAt[kStart] == 500);
     }
     {
-        Stand s;  // a good start: MAINSTAGE at T+1.5 s
+        Stand s;  // a good start: MAINSTAGE at T+0.8 s
         s.seq = Sequencer(cfg);
         CHECK(fireUntil(s, State::Mainstage));
         CHECK(s.seq.abortReason() == AbortReason::None);
-        CHECK(s.enteredAt[kMainstage] - s.enteredAt[kStart] == 1500);
+        CHECK(s.enteredAt[kMainstage] - s.enteredAt[kStart] == 800);
     }
 }
 
@@ -1112,25 +1112,30 @@ TEST(shutdown_ramps_pumps_down_then_purges_once_they_stop) {
 
 // A pump speed sensor stuck at full speed: SHUTDOWN still ends at
 // stop.timeout_ms (3 s) with both pump commands at zero, and SAFING opens the
-// contactors 5 s later without waiting for the pumps.
+// contactors stop.contactor_open_ms (5 s) later without waiting for the pumps.
 TEST(shutdown_times_out_when_the_pump_speed_never_falls) {
-    Stand s;
-    s.tweakSeen = [](Snapshot& n, State st) {
-        if (st == State::Shutdown || st == State::Purge || st == State::Safing)
-            n.value[ch::ST12_1] = n.value[ch::ST12_2] = n.value[ch::ST19_1] = n.value[ch::ST19_2] = 26.0f;
-    };
-    CHECK(fireUntil(s, State::Shutdown));
-    CHECK(s.runUntil(State::Purge, 10000));
-    CHECK(s.enteredAt[kPurge] - s.enteredAt[kShutdown] == s.seq.config().shutdownTimeoutMs);
-    CHECK(s.seq.pumpCommandKrpm(0) == 0.0f && s.seq.pumpCommandKrpm(1) == 0.0f);
-    CHECK(s.runUntil(State::Safing, 10000));
-    const uint16_t k = bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR);
-    uint32_t openedAt = 0;
-    for (int i = 0; i < 6000 && !openedAt; ++i) {
-        s.step();
-        if (!(s.seq.outputs() & k)) openedAt = s.ms;
+    for (uint32_t openMs : {5000u, 2000u}) {
+        Stand s;
+        SequencerConfig cfg;
+        cfg.contactorOpenMaxMs = openMs;
+        s.seq = Sequencer(cfg);
+        s.tweakSeen = [](Snapshot& n, State st) {
+            if (st == State::Shutdown || st == State::Purge || st == State::Safing)
+                n.value[ch::ST12_1] = n.value[ch::ST12_2] = n.value[ch::ST19_1] = n.value[ch::ST19_2] = 26.0f;
+        };
+        CHECK(fireUntil(s, State::Shutdown));
+        CHECK(s.runUntil(State::Purge, 10000));
+        CHECK(s.enteredAt[kPurge] - s.enteredAt[kShutdown] == s.seq.config().shutdownTimeoutMs);
+        CHECK(s.seq.pumpCommandKrpm(0) == 0.0f && s.seq.pumpCommandKrpm(1) == 0.0f);
+        CHECK(s.runUntil(State::Safing, 10000));
+        const uint16_t k = bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR);
+        uint32_t openedAt = 0;
+        for (int i = 0; i < 6000 && !openedAt; ++i) {
+            s.step();
+            if (!(s.seq.outputs() & k)) openedAt = s.ms;
+        }
+        CHECK(openedAt - s.enteredAt[kSafing] == openMs);
     }
-    CHECK(openedAt - s.enteredAt[kSafing] == 5000);
 }
 
 // The three times come from the limits file: stop.pump_ramp_down_ms = 0
@@ -1267,6 +1272,62 @@ TEST(vesc_fault_in_a_burn_is_hot_abort) {
         CHECK(s.seq.abortChannel() == ch::ST12_1);
         CHECK(s.runUntil(State::Purge, 5000));
         CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);
+    }
+}
+
+// A redline's persistence is time, not loop passes: with the PCU loop late
+// (one pass every 5 ms), the PT-04 limit (50 ms) still trips after 50 ms,
+// not after 50 passes (250 ms). The same for the vote warning.
+TEST(redline_persistence_counts_milliseconds_not_steps) {
+    Stand s;
+    CHECK(s.toReady());
+    s.tweakSeen = [](Snapshot& n, State) { n.value[ch::PT04] = 6.0f; };  // limit 5.0 bar
+    auto late = [&s] {
+        s.ms += 5;
+        s.read();
+        s.seq.step(s.ms, s.snap, true);
+    };
+    for (int i = 0; i < 9; ++i) late();
+    CHECK(s.seq.state() == State::Ready);  // 45 ms
+    late();
+    CHECK(s.seq.state() == State::Safing);  // 50 ms
+    CHECK(s.seq.abortReason() == AbortReason::Redline);
+    CHECK(s.seq.abortChannel() == ch::PT04);
+}
+
+// A pump controller silent on CAN (no STATUS frame for 100 ms) is treated as
+// a fault: FIRE refused in READY, cold abort in the count, hot in a burn.
+// Without it START would open the mains onto a pump that never turns (the
+// VESC releases its motor after its own 100 ms timeout).
+TEST(vesc_offline_blocks_fire_and_aborts) {
+    {
+        Stand s;
+        CHECK(s.toReady());
+        s.seq.setVescOffline(false, true);
+        s.run(10);
+        CHECK(s.seq.state() == State::Ready);
+        CHECK(!(s.seq.checks() & check::VescOk));
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Interlock);
+        s.seq.setVescOffline(false, false);
+        s.run(10);
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+        CHECK(s.runUntil(State::Ignition, 20000));
+        s.seq.setVescOffline(true, false);
+        s.step();
+        CHECK(s.seq.state() == State::Safing);
+        CHECK(s.seq.abortReason() == AbortReason::VescFault);
+        CHECK(s.seq.abortChannel() == ch::ST12_1);
+        CHECK(!(s.outputsEver & (bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+    }
+    {
+        Stand s;
+        CHECK(fireUntil(s, State::Mainstage));
+        s.run(500);
+        s.seq.setVescOffline(false, true);
+        s.step();
+        CHECK(s.seq.state() == State::Shutdown);
+        CHECK(s.seq.abortReason() == AbortReason::VescFault);
+        CHECK(s.seq.abortChannel() == ch::ST19_1);
     }
 }
 

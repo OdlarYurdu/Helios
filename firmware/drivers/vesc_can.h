@@ -18,9 +18,10 @@
 //   CAN status message rate >= 50 Hz with STATUS 1, 4 and 5 on,
 //   "Timeout" 100 ms (motor releases if the Teensy goes quiet).
 //
-// The driver only reports VESC faults and lost frames; it does not abort.
-// Pump speed redlines use ST-12 / ST-19 (pulse inputs), and a new abort
-// limit on VESC data would need team sign-off.
+// The driver only reports VESC faults and lost frames (act:: bits, fault
+// codes); the sequencer decides: since protocol v10 a fault code, and a VESC
+// offline, blocks FIRE and aborts from TERMINAL on (Sequencer::setVescFault,
+// setVescOffline). Pump speed redlines use ST-12 / ST-19 (pulse inputs).
 #pragma once
 
 #include <cstdint>

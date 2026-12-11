@@ -31,7 +31,9 @@ LogWriter* sdLogWriter();
 
 // Call from every loop() pass. state: the sequencer state. The file is only
 // synced (directory entry and size written) in quiet states, never during
-// the count, the burn or the shutdown, because a sync can block for ms.
+// the count, the burn or the shutdown, because a sync can block for ms. A
+// new file is started only in SAFE, once the file is half full (it can
+// block for longer than the watchdog allows).
 void sdLogService(State state);
 
 // Pads, writes and truncates the file. For a clean stop (not needed for a

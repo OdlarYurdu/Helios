@@ -25,7 +25,7 @@ check abort limits → step the state machine → write outputs.
 | S8 | MAINSTAGE | mains open, pumps 26 krpm, all limits active | burn time reached → S9 | any limit → HOT ABORT |
 | S9 | SHUTDOWN | pumps → 0 in 0.4 s; LOX main closes at once, fuel main 0.2 s later; He V1 stays open and the vents closed, **unless a tank is above its limit** (below) | both pumps < 1 krpm → S10 | 3 s → S10 anyway |
 | S10 | PURGE | vents still closed (open if a tank is above its limit) | 5 s → S11 | — |
-| S11 | SAFING | every valve off (mains closed, vents open, He closed); contactors open once pumps stop | operator **SAFE** | — |
+| S11 | SAFING | every valve off (mains closed, vents open, He closed); contactors open once pumps stop, at the latest after 5 s (`stop.contactor_open_ms`) | operator **SAFE** | — |
 
 **HOT ABORT** = an abort in START or MAINSTAGE: the controlled shutdown (S9),
 which keeps the chamber fuel-rich. An abort in any other state goes straight to SAFING.
@@ -60,17 +60,23 @@ coils and switch faults on single outputs are reports only.
 
 ### Pump controller fault (protocol v10)
 
-Each VESC reports a fault code (polled over CAN1). Any code other than 0:
+Each VESC reports a fault code (polled over CAN1). Any code other than 0,
+or a VESC that sends no STATUS frame for 100 ms (*offline*: a VESC that
+hears nothing releases its motor after its own 100 ms timeout, so START
+would open the mains onto a pump that never turns):
 
 | In states | Result |
 |---|---|
-| SAFE … READY | shown; the go/no-go check *Pump controllers OK* is red, so FIRE is refused |
-| TERMINAL, IGNITION | cold abort **pump controller (VESC) fault**: the mains never open |
+| SAFE … READY | shown; the go/no-go check *Pump controllers OK* is red, so FIRE is refused (before the pre-charge the VESCs are unpowered and read offline) |
+| TERMINAL, IGNITION | cold abort **pump controller (VESC) fault or offline**: the mains never open |
 | START, MAINSTAGE | hot abort, the same reason: the controlled shutdown |
 
 The abort channel names the pump: ST-12-1 = LOX pump (VESC 1), ST-19-1 =
 fuel pump (VESC 2). HEL1-ELEC-001 Rev A §9 row 13; electronics decision of
 11 Dec (D2 in [TRACEABILITY.md](TRACEABILITY.md#differences-from-rev-a)).
+The telemetry's actuator bits (`act::Vesc1Offline` … `Vesc2Fault`) and the
+fault codes say which it was. Offline counts since v0.9.11 (protocol v10
+unchanged: same check bit, same abort reason).
 
 ### Tank above its limit in a burn
 

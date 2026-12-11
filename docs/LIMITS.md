@@ -76,7 +76,9 @@ net.pcu_ip = 10.10.0.10
 ### Abort limits
 
 - `redline.TAG.low` / `.high`: the limit, inside the sensor's range (`range.TAG`).
-- `.ms`: how long the value must be out of limits (1 .. 5000 ms).
+- `.ms`: how long the value must be out of limits (1 .. 5000 ms). Counted in
+  milliseconds of PCU time, not loop passes, so a late loop pass does not
+  make it longer (since v0.9.11).
 - `.start_ms`: the same, but only in START (0 = use `.ms`; 0 .. 5000 ms).
   Built in for the battery current IT-36: 300 A, 300 ms in START (the pumps
   draw over 250 A while they spin up), 50 ms in every other state.

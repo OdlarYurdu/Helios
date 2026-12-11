@@ -102,6 +102,8 @@ const Key kKeys[] = {
     {nullptr, "stop.fuel_main_lag_ms", Kind::U32, OFF(fuelMainLagMs), 0, 2000, "Fuel main closes this long after LOX main [ms]."},
     {nullptr, "stop.timeout_ms", Kind::U32, OFF(shutdownTimeoutMs), 500, 20000, "Shutdown time-out [ms]."},
     {nullptr, "stop.purge_ms", Kind::U32, OFF(purgeMs), 0, 60000, "Purge time [ms]."},
+    {nullptr, "stop.contactor_open_ms", Kind::U32, OFF(contactorOpenMaxMs), 1000, 60000,
+     "SAFING: contactors open once the pumps read stopped, or after this long at the latest [ms]."},
 
     // Only for the console's burn-time warning: the sequencer does not use them.
     {"Propellant use (console burn-time warning only), PLACEHOLDER: owed by S3 and P3/P4",
@@ -390,6 +392,10 @@ const char* crossCheck(const Limits& l) {
     if (!(c.ignitionAtMs < c.igniterConfirmByMs)) return "ignition.spark_at_ms < confirm_by_ms";
     if (!(c.rampStartMs < c.rampEndMs)) return "start.ramp_start_ms < ramp_end_ms";
     if (!(c.pcCheck1Ms < c.pcCheck2Ms)) return "start.pc_check1_ms < pc_check2_ms";
+    // MAINSTAGE starts at the second check and the burn ends at T + stage:
+    // with the shortest stage (1 s) a later check would make the burn longer
+    // than the stage the operator chose.
+    if (!(c.pcCheck2Ms <= 1000)) return "start.pc_check2_ms <= 1000 (the 1 s stage)";
     if (!(c.pcCheck1Bar < c.pcCheck2Bar)) return "start.pc_check1_bar < pc_check2_bar";
     const Redline* tooWarm = redlineFor(l, ch::TT10_1, true);
     if (tooWarm && !(c.chillTempC < tooWarm->high)) return "chill.temp_c < redline.TT-10.high";
