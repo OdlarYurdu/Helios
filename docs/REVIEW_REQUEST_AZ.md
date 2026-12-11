@@ -42,6 +42,7 @@ Testlər PC-də, saxta (fake) çiplərlə və sadə stend modeli ilə işləyir.
 | Sınaq ardıcıllığı və abort məntiqi | `docs/SEQUENCE.md`, `common/src/sequencer.cpp`, `common/src/redlines.cpp` |
 | Ayar faylının oxunması və yoxlanması | `common/src/limits.cpp` |
 | Kanal siyahısı (78 kanal) | `common/src/channels.cpp` |
+| Sensor siyahısı Rev A (hissələr, təchizatçılar, qiymətlər, büdcə) | `docs/sensors/` (`HELIOS1_SensorList_RevA.xlsx`, `SENSOR_LIST.md`; orijinallar `original/`-da) |
 | Link protokolu, SD log | `common/src/protocol.cpp`, `common/src/sdlog.cpp`, `docs/PROTOCOL.md`, `docs/SDLOG.md` |
 | Firmware giriş nöqtəsi, pin xəritəsi | `firmware/src/main.cpp`, `firmware/src/pins.h` |
 | Çip drayverləri (ADS131M08, AD7606, ADS1220, MAX31865/31856, TCA9555, ADS7828, VESC) | `firmware/drivers/` |

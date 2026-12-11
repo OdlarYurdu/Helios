@@ -8,7 +8,7 @@
   (company "HELIOS 1 - Electronics team")
   (comment 1 "HELIOS 1 - system wiring schematic (block level)")
   (comment 2 "Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)")
-  (comment 3 "Pin map final: HEL1-ELEC-002 Rev C.3 sec. 6.3 = firmware/src/pins.h")
+  (comment 3 "Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h")
 )
 (lib_symbols
 (symbol "helios:ADS131M08_AFE_3W" (pin_numbers hide) (pin_names (offset 0.508)) (in_bom yes) (on_board yes)
