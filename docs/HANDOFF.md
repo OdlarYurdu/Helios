@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.12 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.13 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -279,7 +279,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.12)
+## 4. Software state (v0.9.13)
 
 ### 4.1 Firmware architecture
 
@@ -313,6 +313,8 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 ### 4.2 Main behaviours to keep
 
 - No valid limits file on SD → ARM refused (console says why).
+- A go/no-go check red in TERMINAL aborts after `count.check_hold_ms`
+  (50 ms); at spark-on (T−1.5 s) every check must be green, no grace.
 - Abort limits checked at 1 kHz with time filters (hold times in ms of PCU
   time, not loop passes); most numbers are
   **PLACEHOLDER** (see the Abort limits tab, `common/src/redlines.cpp`).
@@ -421,6 +423,11 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   plot lines, limit colours, abort detection and recording stay raw.
   Simulator: a stopped pump reads 0 krpm. Firmware, protocol v10, log
   format 4 and settings keys as in v0.9.11.
+- **v0.9.13:** a go/no-go check red in TERMINAL aborts after
+  `count.check_hold_ms` (new key, 50 ms), and every check must be green at
+  spark-on; the settings file is refused when `start.ramp_end_ms` is later
+  than `start.pc_check2_ms`; SAFING stops an unfinished pre-charge. 230
+  tests. Protocol v10, log format 4, pins and channels unchanged.
 
 ### 4.4 Build and test
 
