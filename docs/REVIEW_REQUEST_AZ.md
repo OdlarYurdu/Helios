@@ -24,7 +24,7 @@ partlayış və ya yanğın ola bilər.
 
 | Hissə | Versiya |
 |---|---|
-| Proqram | v0.9.5 (+ `claude/full-check` düzəlişləri) |
+| Proqram | v0.9.6 |
 | Sxem | Rev B.4 |
 | Sənəd | HEL1-ELEC-002 Rev C.3 |
 | Protokol | v8 |
@@ -46,7 +46,7 @@ Testlər PC-də, saxta (fake) çiplərlə və sadə stend modeli ilə işləyir.
 | Firmware giriş nöqtəsi, pin xəritəsi | `firmware/src/main.cpp`, `firmware/src/pins.h` |
 | Çip drayverləri (ADS131M08, AD7606, ADS1220, MAX31865/31856, TCA9555, ADS7828, VESC) | `firmware/drivers/` |
 | Sensor və aktuator qeydləri | `firmware/SENSORS.md`, `firmware/ACTUATORS.md`, `firmware/BENCH.md` |
-| Testlər | `tests/`, `firmware/test/` (193 test, 9 proqram) |
+| Testlər | `tests/`, `firmware/test/` (200 test, 9 proqram) |
 | Naqil sxemi (KiCad, 11 vərəq) | `hardware/wiring/*.kicad_sch`, PDF: `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
 | ERC hesabatı | `hardware/wiring/erc/erc_B4.rpt` |
 | Elektronika sənədi (EN + AZ) | `docs/electronics/HEL1-ELEC-002_RevC3_EN.md` / `_AZ.md` (+ .docx, .pdf) |
@@ -66,7 +66,7 @@ ctest --test-dir build
 | Yoxlama | Nəticə |
 |---|---|
 | Təmiz build: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` | 0 xəbərdarlıq |
-| 9 test proqramı (193 test), adi rejimdə və AddressSanitizer + UBSan ilə | hamısı keçdi |
+| 9 test proqramı (200 test), adi rejimdə və AddressSanitizer + UBSan ilə | hamısı keçdi |
 | clang-tidy (`clang-analyzer-*`, `bugprone-*`) | real problem yoxdur (aşağıya bax) |
 | KiCad 10 ERC, `--severity-all` | 0 xəta, 0 xəbərdarlıq |
 | Sxem netlist-i ↔ `pins.h` ↔ sənəd §6.3 | 42 pinin hamısı uyğundur |
@@ -91,6 +91,9 @@ ERC tutmur. Belə səhvləri gözlə yoxlamaq lazımdır.
 - **Kalibrləmə hələ edilməyib:** LT-06/09, WT-34, Hall sıfırları, ZT-40, `io.is_amps_per_volt`, IEPE bölücüsü 0.162.
 - **Digər komandalardan gözlənilən məlumat:** klapan tipləri, spark unit, nasos əyrisi, TVC.
 - **Bench-də yoxlanacaq:** AD7606 SPI rejimi, pin 28-də CONVST 20 kHz, +5V_REF.
+
+* **Birinci xarici yoxlamanın nəticəsi (v0.9.6-da düzəldilib, CHANGELOG):** kontaktor aux izlənməsi, sürüşən RMS, impuls medianı, təkrar əmr paketi, open-load, ambient yoxlaması. Rədd edilənlər: TPS3431-də SET0 pini yoxdur; CAN_GND-dən cərəyan axmır (ikinci yol yoxdur).
+* **Komanda qərarı gözləyir:** `start.pc_check2_bar` 16 bar və Pc döşəməsi 18.2 bar(a) (P1/P2); U2-nin CAN bus tərəfi yalnız VESC 1-dən qidalanır (EL); DIO_INT pull-up, uzaq WDT RESET filtri, OUT15 E-stop-dan kənardadır (EL). HANDOFF §5, 16–18.
 
 Tam siyahı `docs/HANDOFF.md` §5-də və sənəd Rev C.3 §11-dədir.
 

@@ -2,7 +2,15 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — 11 Dec — ERC report for wiring Rev B.4
+## v0.9.6 — 11 Dec — outside review: contactor watch, sliding RMS; ERC on Rev B.4
+
+Protocol **v8**, SD log format **4** and the limits keys as before: a v0.9.5
+console works with a v0.9.6 PCU and the other way round, and the
+`config/helios1-limits.txt` on the SD card stays (unless it has a pressure
+limit the new ambient check refuses: the PCU then says which line). Wiring
+Rev B.4 and HEL1-ELEC-002 Rev C.3 are unchanged.
+
+### ERC report for wiring Rev B.4
 
 - KiCad 10.0.8 ERC (`kicad-cli sch erc --severity-all`) on Rev B.4:
   **0 errors, 0 warnings**, all 11 sheets. Reports committed in
@@ -26,7 +34,7 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   The original Azerbaijani Rev C is no longer asked for: Rev C.3 AZ is the
   one to use.
 
-### Outside review (11 Dec)
+### Full check, outside review (11 Dec)
 
 Another AI checked the repo with `docs/REVIEW_REQUEST_AZ.md`. Each finding
 was checked against the code, the netlist and the datasheets. Protocol **v8**,
