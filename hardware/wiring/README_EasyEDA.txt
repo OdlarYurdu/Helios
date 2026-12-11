@@ -46,4 +46,15 @@ Rev B.2 (10 Dec 2026, Rev B.1-in ikinci yoxlaması) — dəyişikliklər:
 - KiCad 9 ERC (10 Dec): 0 xəta. PCU sheet-dəki 16 xəbərdarlıq (eyni adlı
   local və global label) düzəldildi: hamısı global label oldu, bağlantılar
   dəyişmədi.
-PDF: ../HELIOS1_wiring_schematic_RevB2.pdf
+Rev B.3 (10 Dec 2026, HEL1-ELEC-002 Rev C.1 yoxlaması) — dəyişikliklər:
+- IEPE bias oxunuşu: A18-in IEPE çıxışı AC-coupled-dir, kəsik və ya qısa
+  qapanmış PT-28D / VT-33 kabeli 0 g rms göstərirdi və "OK" görünürdü.
+  R70 / R71 (470k / 100k 1 % + 100 nF, ~1/6) A18 terminalındakı DC bias-ı
+  (W17-PT-28D, W17-VT-33) AD7606-nın boş V7 / V8 girişlərinə (D.6 / D.7)
+  verir. AD7606-nın ~1 MOhm girişi ilə nisbət ~0.162 olur (24 V -> 3.9 V,
+  +/-5 V daxilində); real nisbət stenddə ölçülür: dyn.iepe_bias_divider.
+- Hədlər (PLACEHOLDER, sensor datasheet-ləri gələnə qədər): bias < 3 V =
+  qısa qapanma, > 20 V = açıq dövrə (24 V compliance, açıq ~22-23 V).
+  Tipik bias 8-12 V. AD7606-da boş giriş qalmadı (8/8).
+- AD7606 RANGE = +/-5 V (HANDOFF-dakı "+/-10 V" səhv idi, düzəldildi).
+PDF: ../HELIOS1_wiring_schematic_RevB3.pdf
