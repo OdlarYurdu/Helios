@@ -70,6 +70,12 @@ struct Stand {
     int events[32] = {};          // per EventCode
     // Raw sensor readings changed by a test before Sequencer::condition().
     std::function<void(Snapshot&, State)> tweak;
+    // Values changed after Sequencer::condition(): what the PCU itself sees
+    // (e.g. the chamber pressure in bar(a), whatever each sensor's reference).
+    std::function<void(Snapshot&, State)> tweakSeen;
+    // Tick (ms) at which each state was last entered by step(), 0 = never.
+    uint32_t enteredAt[static_cast<int>(State::COUNT)] = {};
+    State lastState = State::Safe;
     void read() {
         plant.read(snap);
         if (tweak) tweak(snap, seq.state());
@@ -78,6 +84,7 @@ struct Stand {
             snap.status[broken] = static_cast<uint8_t>(ChannelStatus::WireBroken);
         }
         seq.condition(snap, ms);
+        if (tweakSeen) tweakSeen(snap, seq.state());
     }
     void step() {
         ++ms;
@@ -91,6 +98,10 @@ struct Stand {
         const float tvc[2] = {seq.tvcCommandDeg(0), seq.tvcCommandDeg(1)};
         plant.step(1, now, pumps, tvc);
         sawState[static_cast<int>(seq.state())] = true;
+        if (seq.state() != lastState) {
+            lastState = seq.state();
+            enteredAt[static_cast<int>(lastState)] = ms;
+        }
         outputsEver |= now;
         if (seq.state() == State::Mainstage) {
             maxPc = std::fmax(maxPc, snap.value[ch::PT28]);
@@ -981,6 +992,166 @@ TEST(lox_pump_never_cold_is_chilldown_timeout) {
 
 }  // namespace
 
+
+// ------------------------------------------- START checks (TRACEABILITY G1) --
+
+namespace {
+constexpr int kStart = static_cast<int>(State::Start);
+constexpr int kMainstage = static_cast<int>(State::Mainstage);
+constexpr int kShutdown = static_cast<int>(State::Shutdown);
+constexpr int kPurge = static_cast<int>(State::Purge);
+constexpr int kSafing = static_cast<int>(State::Safing);
+
+// The chamber pressure the PCU sees (PT-28, PT-29-1, PT-29-2, bar(a)) held
+// at pc from T0 on, as if the chamber did not light or burned weakly.
+void holdChamberInStart(Stand& s, float pc) {
+    s.tweakSeen = [pc](Snapshot& n, State st) {
+        if (st == State::Start) n.value[ch::PT28] = n.value[ch::PT29_1] = n.value[ch::PT29_2] = pc;
+    };
+}
+
+bool fireUntil(Stand& s, State st, uint32_t maxMs = 20000) {
+    return s.cmd(Cmd::SetStage, 5) == AckResult::Ok && s.toReady() && s.cmd(Cmd::Fire) == AckResult::Ok &&
+           s.runUntil(st, maxMs);
+}
+}  // namespace
+
+// The chamber does not light: Pc stays at ambient. The first check
+// (start.pc_check1_ms = 300, Pc must be above start.pc_check1_bar = 2) stops
+// the test at T+0.3 s exactly, with the controlled shutdown (the mains are
+// open in START). At exactly 2.0 bar it aborts too: "above" is strict.
+TEST(start_check_at_0_3_s_aborts_when_the_chamber_does_not_light) {
+    for (float pc : {1.0f, 2.0f}) {
+        Stand s;
+        holdChamberInStart(s, pc);
+        CHECK(fireUntil(s, State::Shutdown));
+        CHECK(s.seq.abortReason() == AbortReason::StartPcLow);
+        CHECK(s.seq.abortChannel() == ch::PT28);
+        CHECK(s.enteredAt[kStart] > 0);
+        CHECK(s.enteredAt[kShutdown] - s.enteredAt[kStart] == 300);
+        CHECK(!s.sawState[kMainstage]);
+        s.run(300);
+        CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);  // LOX first, as in every hot abort
+    }
+}
+
+// Pc above the first check but under the second (start.pc_check2_bar = 16 at
+// start.pc_check2_ms = 1000): no abort at T+0.3 s, abort at T+1.0 s exactly,
+// never MAINSTAGE.
+TEST(start_check_at_1_0_s_aborts_when_pc_stays_low) {
+    for (float pc : {2.5f, 15.9f}) {
+        Stand s;
+        holdChamberInStart(s, pc);
+        CHECK(fireUntil(s, State::Shutdown));
+        CHECK(s.seq.abortReason() == AbortReason::StartPcLow);
+        CHECK(s.seq.abortChannel() == ch::PT28);
+        CHECK(s.enteredAt[kShutdown] - s.enteredAt[kStart] == 1000);
+        CHECK(!s.sawState[kMainstage]);
+    }
+}
+
+// A good start passes both checks and enters MAINSTAGE at T+1.0 s; the check
+// times are read from the limits file (start.pc_check1_ms / _check2_ms).
+TEST(start_checks_follow_the_limits_file_times) {
+    {
+        Stand s;
+        CHECK(fireUntil(s, State::Mainstage));
+        CHECK(s.seq.abortReason() == AbortReason::None);
+        CHECK(s.enteredAt[kMainstage] - s.enteredAt[kStart] == 1000);
+    }
+    SequencerConfig cfg;
+    cfg.pcCheck1Ms = 500;
+    cfg.pcCheck2Ms = 1500;
+    {
+        Stand s;  // not lit: the first check, now at T+0.5 s
+        s.seq = Sequencer(cfg);
+        holdChamberInStart(s, 1.0f);
+        CHECK(fireUntil(s, State::Shutdown));
+        CHECK(s.seq.abortReason() == AbortReason::StartPcLow);
+        CHECK(s.enteredAt[kShutdown] - s.enteredAt[kStart] == 500);
+    }
+    {
+        Stand s;  // a good start: MAINSTAGE at T+1.5 s
+        s.seq = Sequencer(cfg);
+        CHECK(fireUntil(s, State::Mainstage));
+        CHECK(s.seq.abortReason() == AbortReason::None);
+        CHECK(s.enteredAt[kMainstage] - s.enteredAt[kStart] == 1500);
+    }
+}
+
+// --------------------------------- SHUTDOWN and PURGE timing (TRACEABILITY G2) --
+
+// Normal end of a burn: the pump commands fall in a straight line to zero in
+// stop.pump_ramp_down_ms (400 ms); SHUTDOWN ends once both pumps read stopped
+// (pumps.stopped_krpm), not before the ramp; PURGE opens both vents with
+// every main and tank outlet shut for stop.purge_ms (5 s); then SAFING.
+TEST(shutdown_ramps_pumps_down_then_purges_once_they_stop) {
+    Stand s;
+    CHECK(fireUntil(s, State::Shutdown));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    const float full = s.seq.config().pumpSetpointKrpm[0];
+    s.run(200);
+    CHECK(std::fabs(s.seq.pumpCommandKrpm(0) - full / 2) < 0.2f);
+    CHECK(std::fabs(s.seq.pumpCommandKrpm(1) - s.seq.config().pumpSetpointKrpm[1] / 2) < 0.2f);
+    s.run(200);
+    CHECK(s.seq.pumpCommandKrpm(0) == 0.0f && s.seq.pumpCommandKrpm(1) == 0.0f);
+    CHECK(s.runUntil(State::Purge, 5000));
+    const uint32_t shutdownMs = s.enteredAt[kPurge] - s.enteredAt[kShutdown];
+    CHECK(shutdownMs >= 400 && shutdownMs < s.seq.config().shutdownTimeoutMs);  // the pumps, not the time-out
+    // The PCU's own reading of both pump groups (the go/no-go bit) says stopped.
+    CHECK(s.seq.checks() & check::PumpsStopped);
+
+    const uint16_t o = s.seq.outputs();
+    CHECK((o & bit(out::V4_LOX_VENT)) && (o & bit(out::V6_FUEL_VENT)));
+    CHECK(!(o & (bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN) | bit(out::V8_LOX_TANK_OUTLET) |
+                 bit(out::V13_FUEL_TANK_OUTLET))));
+    CHECK(s.runUntil(State::Safing, 10000));
+    CHECK(s.enteredAt[kSafing] - s.enteredAt[kPurge] == 5000);
+    std::printf("    (pumps read stopped %.3f s after the shutdown began)\n", shutdownMs / 1000.0);
+}
+
+// A pump speed sensor stuck at full speed: SHUTDOWN still ends at
+// stop.timeout_ms (3 s) with both pump commands at zero, and SAFING opens the
+// contactors 5 s later without waiting for the pumps.
+TEST(shutdown_times_out_when_the_pump_speed_never_falls) {
+    Stand s;
+    s.tweakSeen = [](Snapshot& n, State st) {
+        if (st == State::Shutdown || st == State::Purge || st == State::Safing)
+            n.value[ch::ST12_1] = n.value[ch::ST12_2] = n.value[ch::ST19_1] = n.value[ch::ST19_2] = 26.0f;
+    };
+    CHECK(fireUntil(s, State::Shutdown));
+    CHECK(s.runUntil(State::Purge, 10000));
+    CHECK(s.enteredAt[kPurge] - s.enteredAt[kShutdown] == s.seq.config().shutdownTimeoutMs);
+    CHECK(s.seq.pumpCommandKrpm(0) == 0.0f && s.seq.pumpCommandKrpm(1) == 0.0f);
+    CHECK(s.runUntil(State::Safing, 10000));
+    const uint16_t k = bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR);
+    uint32_t openedAt = 0;
+    for (int i = 0; i < 6000 && !openedAt; ++i) {
+        s.step();
+        if (!(s.seq.outputs() & k)) openedAt = s.ms;
+    }
+    CHECK(openedAt - s.enteredAt[kSafing] == 5000);
+}
+
+// The three times come from the limits file: stop.pump_ramp_down_ms = 0
+// stops the pump commands on the first tick, stop.timeout_ms and
+// stop.purge_ms set the lengths of SHUTDOWN and PURGE.
+TEST(shutdown_and_purge_follow_the_limits_file_times) {
+    SequencerConfig cfg;
+    cfg.pumpRampDownMs = 0;
+    cfg.shutdownTimeoutMs = 1000;
+    cfg.purgeMs = 2000;
+    Stand s;
+    s.seq = Sequencer(cfg);
+    s.tweakSeen = [](Snapshot& n, State st) {
+        if (st == State::Shutdown) n.value[ch::ST12_1] = n.value[ch::ST12_2] = n.value[ch::ST19_1] = n.value[ch::ST19_2] = 26.0f;
+    };
+    CHECK(fireUntil(s, State::Shutdown));
+    CHECK(s.seq.pumpCommandKrpm(0) == 0.0f && s.seq.pumpCommandKrpm(1) == 0.0f);
+    CHECK(s.runUntil(State::Safing, 10000));
+    CHECK(s.enteredAt[kPurge] - s.enteredAt[kShutdown] == 1000);
+    CHECK(s.enteredAt[kSafing] - s.enteredAt[kPurge] == 2000);
+}
 
 int main() {
     for (const auto& t : registry()) {

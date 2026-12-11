@@ -48,7 +48,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Test report | `tools/analysis/` | `helios1_analyze.py` (Python): report, limit margins and plots of a test from the decoder's CSV or a console recording ([SDLOG.md](SDLOG.md#report-after-a-test)) |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 208 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests |
+| Tests | `tests/`, `firmware/test/` | 214 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -445,7 +445,7 @@ linked from the README; keep both in step.)
 | Channel list, DAQ map, ranges | `common/src/channels.cpp`, `common/include/helios/channels.h` |
 | Sensor parts, suppliers, prices, budget | `docs/sensors/` (sensor list Rev A: workbook, `SENSOR_LIST.md`, originals) |
 | What the tests cover, abort reason → test | `docs/TESTS.md` (generated part: `tools/docgen/test_map.py`) |
-| Safety requirement → source → code → test → bench step, gaps G1–G4 | `docs/TRACEABILITY.md` (CI checks the test names) |
+| Safety requirement → source → code → test → bench step, open gaps G3, G4 (G1, G2 closed) | `docs/TRACEABILITY.md` (CI checks the test names) |
 | Abort limits | `common/src/redlines.cpp`, `docs/SEQUENCE.md` |
 | Settings keys and checks | `common/src/limits.cpp`, `docs/LIMITS.md`, `config/helios1-limits.txt` |
 | Built-in hardware constants | `common/include/helios/config.h` |
