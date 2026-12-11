@@ -42,7 +42,7 @@ const char* abortReasonText(AbortReason r) {
         case AbortReason::IgniterSwitchOff: return "IGNITER switch turned off";
         case AbortReason::OutputStageLost: return "valve output stage (A20) lost or watchdog latched: every output switched off";
         case AbortReason::SdLogLost: return "SD card log stopped before ignition";
-        case AbortReason::VescFault: return "pump controller (VESC) fault";
+        case AbortReason::VescFault: return "pump controller (VESC) fault or offline";
     }
     return "?";
 }

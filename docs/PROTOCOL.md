@@ -60,7 +60,7 @@ a new sequence number, so a command typed again always runs.
 | outputs | u16 | bit per output OUT0–OUT15 (commanded) |
 | inputs | u16 | bit per input IN0–IN9; version 8: bit 10 WDT_OK (watchdog latch armed) |
 | flags | u16 | bit 0 reserved (was SIM, always 0 since version 7), 1 link alive, 2 config locked, 3 pair warning (a redundant group disagrees), 4 countdown, 5 SD OK, 6 limits OK (version 3), 7 a limit is bypassed (version 4) |
-| checks | u16 | go/no-go bits (`check::`); version 9: bit 11 SD card log written; version 10: bit 12 no VESC fault code |
+| checks | u16 | go/no-go bits (`check::`); version 9: bit 11 SD card log written; version 10: bit 12 no VESC fault code (v0.9.11: and both VESCs on CAN) |
 | pump commands | 2 × f32 | krpm |
 | TVC commands | 2 × f32 | degrees, 0 in SAFE (added in protocol version 2) |
 | limits source | u8 | 0 built-in, 1 file on the SD card (added in version 3) |

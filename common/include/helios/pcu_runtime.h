@@ -87,13 +87,15 @@ public:
     }
     // Actuator health for the telemetry and the log (act:: bits, VESC fault
     // codes). The firmware updates it every tick. The act:: bits are only
-    // shown; the VESC fault codes also go to the sequencer
-    // (Sequencer::setVescFault: FIRE blocked, abort from TERMINAL on).
+    // shown, except VESC offline; the VESC fault codes and offline bits also
+    // go to the sequencer (Sequencer::setVescFault, setVescOffline: FIRE
+    // blocked, abort from TERMINAL on).
     void setActuatorHealth(uint16_t bits, uint8_t vescFault1, uint8_t vescFault2) {
         actHealth_ = bits;
         vescFault_[0] = vescFault1;
         vescFault_[1] = vescFault2;
         seq_.setVescFault(vescFault1, vescFault2);
+        seq_.setVescOffline((bits & act::Vesc1Offline) != 0, (bits & act::Vesc2Offline) != 0);
     }
 
     bool heartbeatOk(uint32_t nowMs) const;

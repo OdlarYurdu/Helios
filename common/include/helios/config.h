@@ -80,6 +80,10 @@ struct SequencerConfig {
     uint32_t fuelMainLagMs = 200;       // LOX main first, fuel 0.2 s later
     uint32_t shutdownTimeoutMs = 3000;
     uint32_t purgeMs = 5000;
+    // SAFING: the contactors open once both pumps read stopped, or after
+    // this long at the latest (a failed speed sensor; the pump command is
+    // already zero).
+    uint32_t contactorOpenMaxMs = 5000;
 
     // Propellant use. NOT used by the sequencer: the console uses them to warn
     // when the burn time set does not fit the propellant left above the

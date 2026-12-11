@@ -796,6 +796,14 @@ TEST(actuator_health_reaches_telemetry_and_log) {
     // The fault codes also reach the sequencer: FIRE blocked (protocol v10).
     CHECK(!(p.ground.lastTelemetry.checks & check::VescOk));
     CHECK(!(p.seq.checks() & check::VescOk));
+    // A VESC offline bit reaches the sequencer too (FIRE blocked), and
+    // clears with the bit.
+    p.rt.setActuatorHealth(act::Vesc2Offline, 0, 0);
+    p.run(10);
+    CHECK(!(p.seq.checks() & check::VescOk));
+    p.rt.setActuatorHealth(0, 0, 0);
+    p.run(10);
+    CHECK(p.seq.checks() & check::VescOk);
     CHECK(std::strcmp(actuatorBitText(act::Tvc2NoFeedback), "TVC servo 2 no feedback") == 0);
 }
 

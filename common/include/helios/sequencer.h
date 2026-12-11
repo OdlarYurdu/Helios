@@ -87,6 +87,17 @@ public:
         vescFault_[0] = lox;
         vescFault_[1] = fuel;
     }
+    // A pump controller that sends no STATUS frame (act::Vesc1Offline,
+    // Vesc2Offline: 100 ms on CAN1) counts as a fault: FIRE blocked, abort
+    // (AbortReason::VescFault) from TERMINAL on. A VESC that hears nothing
+    // releases its motor after its own 100 ms timeout, so a count started
+    // without it would open the mains onto pumps that never turn. Before
+    // the pre-charge the VESCs are unpowered and offline: only shown.
+    void setVescOffline(bool lox, bool fuel) {
+        vescOffline_[0] = lox;
+        vescOffline_[1] = fuel;
+    }
+    bool vescOk() const { return !vescBad(0) && !vescBad(1); }
 
     // A tank pressure above its high limit (PT-04, PT-07) in a burn or in
     // SHUTDOWN: He valve V1 closes at once and both vents open as soon as the
@@ -156,6 +167,13 @@ private:
     State state_ = State::Safe;
     uint32_t enteredAt_ = 0;
     uint32_t now_ = 0;
+    // Time since the previous step [ms], 1 .. kMaxStepMs: the redline
+    // persistence and the vote warning count milliseconds, not steps, so a
+    // late loop pass (an SD write, a slow bus) does not stretch an abort time.
+    static constexpr uint32_t kMaxStepMs = 100;
+    uint32_t stepMs_ = 1;
+    uint32_t lastStepMs_ = 0;
+    bool stepped_ = false;
     int32_t t0_ = 0;  // time of T0 in ms
     int32_t tMs_ = 0;
     bool countdown_ = false;
@@ -165,6 +183,8 @@ private:
     bool outputStageOk_ = true;
     bool sdLogOk_ = true;  // PcuRuntime sets it; the Sequencer alone (tests) has a log
     uint8_t vescFault_[2] = {0, 0};
+    bool vescOffline_[2] = {false, false};
+    bool vescBad(int i) const { return vescFault_[i] != 0 || vescOffline_[i]; }
     bool tankVent_ = false;  // tank above its high limit: He closed, vents open (see tankVent())
     float pump_[2] = {0, 0};
     float pumpAtShutdown_[2] = {0, 0};

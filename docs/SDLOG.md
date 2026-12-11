@@ -27,8 +27,14 @@ changed, so the decoder reads **only format 4**: decode older logs with the
 ## How it is written (Teensy 4.1)
 
 - Built-in SD slot, **SDIO** (4-bit, `SdioConfig(FIFO_SDIO)`), not SPI.
-- One file per boot: `LOG0001.H1L`, `LOG0002.H1L` …, pre-allocated to 1 GiB
-  (a new file is opened when it is full).
+- One file per boot: `LOG0001.H1L`, `LOG0002.H1L` …, pre-allocated to 1 GiB.
+  The next file is started **only in SAFE**, once the file is half full
+  (~27 min at 1 kHz, more than one test from ARM to SAFE): closing a file and
+  pre-allocating the next waits for the card, maybe longer than the 57 ms
+  watchdog, and in ARMED or READY that would drop the outputs and end the
+  test. A longer run writes on past the 1 GiB. In SAFE a watchdog trip only
+  latches the outputs off: press S2 WDT RESET (the timing line below shows
+  whether the card is that slow).
 - Records go into a 128 kB ring in RAM2. `loop()` writes finished 512-byte
   sectors **only when the card is not busy**, at most 4 per pass, so the 1 kHz
   sequencer tick never waits for the card. If the card stalls longer than
@@ -36,6 +42,12 @@ changed, so the decoder reads **only format 4**: decode older logs with the
 - The file is synced once a second, but **only in quiet states** (SAFE, ARMED,
   READY, SAFING): a sync can block for milliseconds, so it never happens during
   the count, the burn or the shutdown.
+- Every 10 s a text record gives the loop timing (since v0.9.11), e.g.
+  `timing: tick max 412 us, sd max 1830 us; since boot 0 late ticks, worst gap 1 ms`:
+  the longest 1 ms tick and the longest SD service call of the last 10 s,
+  and from the watchdog kick the ticks more than 3 ms apart and the longest
+  gap since boot. An *sd max* near 50 000 us is close to the watchdog
+  (57 ms): try another card. Bench check (OPEN_ITEMS 5).
 
 ## When the card fails (protocol v9)
 

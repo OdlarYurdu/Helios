@@ -1,8 +1,10 @@
 // Host tests for the external watchdog kick (safety layer L4).
 
 #include <cstdint>
+#include <cstring>
 
 #include "fw_test.h"
+#include "loop_timing.h"
 #include "watchdog.h"
 
 using namespace helios::fw;
@@ -167,6 +169,27 @@ TEST(millis_wrap_is_not_a_gap) {
     runLoop(u3, wd, 0xFFFFFF01u, 0x00000100u);  // 49.7 days after boot, millis() wraps
     CHECK(!u3.tripped);
     CHECK(wd.lateTicks() == 0 && wd.worstGapMs() == 1);
+}
+
+// The loop timing line for the SD log (main.cpp): the worst tick and SD
+// service time of each 10 s, then cleared; the first call only starts the period.
+TEST(loop_timing_reports_the_worst_times_once_per_period) {
+    LoopTiming lt;
+    char buf[128] = {};
+    CHECK(!lt.report(1000, 0, 0, buf, sizeof buf));  // starts the period
+    lt.tick(300);
+    lt.tick(850);
+    lt.tick(400);
+    lt.sd(12000);
+    lt.sd(90);
+    CHECK(lt.tickWorstUs() == 850 && lt.sdWorstUs() == 12000);
+    CHECK(!lt.report(10999, 0, 0, buf, sizeof buf));
+    CHECK(lt.report(11000, 2, 4, buf, sizeof buf));
+    CHECK(std::strcmp(buf, "timing: tick max 850 us, sd max 12000 us; since boot 2 late ticks, worst gap 4 ms") == 0);
+    CHECK(lt.tickWorstUs() == 0 && lt.sdWorstUs() == 0);
+    CHECK(!lt.report(20999, 2, 4, buf, sizeof buf));
+    CHECK(lt.report(21000, 2, 4, buf, sizeof buf));
+    CHECK(std::strlen(buf) < 255);  // fits one SD text record
 }
 
 TEST_MAIN()

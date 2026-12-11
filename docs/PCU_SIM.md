@@ -87,7 +87,7 @@ with `--limits` to see its values before the link is up.
 | `fault pc-low on` or `fault pump-rise on`, then FIRE | Pc under the 18.2 bar(a) floor → abort at the start or in MAINSTAGE |
 | `fault overspeed on`, then FIRE | LOX pump over 30 krpm in MAINSTAGE → abort |
 | `fault drift on` | PT-20-2 drifts away from PT-20-1: group warning, the safe value is used |
-| `fault vesc1 on` | VESC 1 fault code 5: shown, the go/no-go "Pump controllers OK" is red and FIRE is refused; switched on in TERMINAL or IGNITION → cold abort, in START or MAINSTAGE → hot abort "pump controller (VESC) fault" |
+| `fault vesc1 on` | VESC 1 fault code 5: shown, the go/no-go "Pump controllers OK" is red and FIRE is refused; switched on in TERMINAL or IGNITION → cold abort, in START or MAINSTAGE → hot abort "pump controller (VESC) fault or offline". With the contactors open the VESCs read offline, as on the stand |
 
 ## Logs
 

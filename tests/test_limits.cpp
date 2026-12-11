@@ -419,6 +419,14 @@ TEST(values_the_hardware_cannot_follow_are_refused) {
     CHECK(iepe.error == LimitsError::CrossCheck && std::strstr(iepe.key, "dyn.iepe_short_below_v") != nullptr);
     CHECK(parseWith("dyn.iepe_short_below_v = 21\ndyn.iepe_open_above_v = 0\n", l).ok());  // open check off
     CHECK(parseWith("dyn.iepe_bias_divider = 0\n", l).error == LimitsError::OutOfRange);
+    // MAINSTAGE starts at the second chamber check: later than 1 s, a 1 s
+    // stage would burn longer than chosen.
+    const LimitsResult pc2 = parseWith("start.pc_check2_ms = 1500\n", l);
+    CHECK(pc2.error == LimitsError::CrossCheck && std::strcmp(pc2.key, "start.pc_check2_ms <= 1000 (the 1 s stage)") == 0);
+    CHECK(parseWith("start.pc_check2_ms = 1000\n", l).ok());
+    // SAFING contactor wait: in the file, 1 .. 60 s.
+    CHECK(parseWith("stop.contactor_open_ms = 2000\n", l).ok() && l.cfg.contactorOpenMaxMs == 2000);
+    CHECK(parseWith("stop.contactor_open_ms = 0\n", l).error == LimitsError::OutOfRange);
 }
 
 // A gauge sensor on a bar(a) channel never reads under ambient.bar_a (the
