@@ -42,7 +42,7 @@ jobs:
         run: |
           $out = "HELIOS1-windows"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item build/Release/helios1-ground.exe, build/Release/helios1-logdecode.exe $out
+          Copy-Item build/Release/helios1-ground.exe, build/Release/helios1-logdecode.exe, build/Release/helios1-pcu-sim.exe $out
           windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw `
             "$out/helios1-ground.exe"
           Copy-Item packaging/windows/* $out

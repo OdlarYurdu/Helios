@@ -146,6 +146,10 @@ public:
           log_(ring_.data(), ring_.size()), rt_(seq_, sink_, logDir.isEmpty() ? nullptr : &log_), sock_(sock) {
         plant_.setReferences(limits);
         plant_.setPumpDesignKrpm(limits.cfg.pumpDesignKrpm);
+        // The model's tanks are the size the settings file says (tank.lox_litres),
+        // so the console's burn-time estimate and the FT-14 / LT-06 check agree with it.
+        plant_.setTankLitres(limits.cfg.tankLitres[0]);
+        plant_.refill();
         rt_.setObserver(&printer_);
         if (!logDir.isEmpty()) openLog(logDir);
         clock_.start();
@@ -190,7 +194,9 @@ public:
             if (l >= 1 && l <= 100) {
                 plant_.setTankLitres(l);
                 plant_.refill();
-                std::printf("tanks %.1f L each, filled\n", static_cast<double>(l));
+                std::printf("model tanks %.1f L each, filled. The console's burn-time estimate and the FT-14 check use\n"
+                            "tank.lox_litres / tank.fuel_litres of the settings file: give it the same (--limits).\n",
+                            static_cast<double>(l));
             } else {
                 std::printf("usage: tanks LITRES (1 .. 100; built-in model 6.6)\n");
             }
@@ -282,7 +288,7 @@ private:
             "  status                 state, switches, main readings\n"
             "  switch NAME on|off     estop, arm, valves, igniter (the operator box)\n"
             "  fault NAME on|off      inject a fault; 'faults' lists them\n"
-            "  tanks LITRES           tank size of the model (6.6 L; a 10 s burn needs ~9)\n"
+            "  tanks LITRES           tank size of the model (from tank.lox_litres, 6.6 L built in)\n"
             "  refill                 fill the tanks and the He bottle\n"
             "  quit\n"
             "Close the console during a test to see the heartbeat-loss abort.\n");

@@ -2,7 +2,26 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — 11 Dec — PCU simulator; HEL1-ELEC-002 Rev C.4
+## Unreleased — 11 Dec — PCU simulator; HEL1-ELEC-002 Rev C.4; README
+
+### README for an outside reader
+
+- README shortened (248 → 176 lines) after an outside reading: status in
+  plain words, a **Try it without hardware** block (simulator + console),
+  a Mermaid **system overview** (PCU, buses, VESCs, watchdog, operator box)
+  with the bus table, the safety layers, an MIT badge.
+- The 16 open items moved to [docs/OPEN_ITEMS.md](docs/OPEN_ITEMS.md)
+  (README keeps a 3-line summary); the step-by-step test and "how the
+  console shows a problem" moved to [docs/CONSOLE.md](docs/CONSOLE.md).
+- New screenshots, taken with the console against `helios1-pcu-sim`: a
+  10 s burn in MAINSTAGE and the Pc floor abort (the old ones were from the
+  v0.8 desk model).
+- The Windows zip also holds `helios1-pcu-sim.exe`; README-Windows says
+  how to try it.
+- Simulator: the model's tanks take `tank.lox_litres` from the settings
+  file, so the console's burn-time estimate and the FT-14 / LT-06 check
+  agree with the model (with `tanks 9` alone the console still assumed
+  6.6 L and warned).
 
 ### PCU simulator
 
