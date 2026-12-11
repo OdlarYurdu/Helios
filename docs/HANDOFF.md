@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.10 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.11 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -279,7 +279,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.10)
+## 4. Software state (v0.9.11)
 
 ### 4.1 Firmware architecture
 
@@ -313,13 +313,18 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 ### 4.2 Main behaviours to keep
 
 - No valid limits file on SD → ARM refused (console says why).
-- Abort limits checked at 1 kHz with time filters; most numbers are
+- Abort limits checked at 1 kHz with time filters (hold times in ms of PCU
+  time, not loop passes); most numbers are
   **PLACEHOLDER** (see the Abort limits tab, `common/src/redlines.cpp`).
 - Actuator health bits are **reports**, except `OutputsLost` which aborts.
-  A VESC fault code blocks FIRE and aborts from TERMINAL on (protocol v10).
+  A VESC fault code, or a VESC offline on CAN, blocks FIRE and aborts from
+  TERMINAL on (protocol v10).
   A new abort limit needs team sign-off.
 - A tank above its high limit in a burn or in SHUTDOWN: He V1 closes at once,
   the vents open once the mains are closed (also through PURGE).
+- Nothing that waits for the SD card outside SAFE but the 1 s sync in ARMED /
+  READY / SAFING: a new log file only in SAFE (the watchdog is 57 ms). The
+  `timing:` line in the log every 10 s shows how close the loop comes.
 - Pressure reference per transmitter (`range.TAG.reference`): **PT-28
   absolute** by default, others gauge; the PCU converts with `ambient.bar_a`.
 - Only TT-37-1..4 limits can be bypassed (`redline.TT-37-N.bypass = 1`).
@@ -404,6 +409,12 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   burn or in SHUTDOWN closes He V1 at once and vents once the mains are
   closed; D4, D5 kept. 223 tests. Log format 4, pins, channels and settings
   keys unchanged.
+- **v0.9.11:** fixes from a full check: a VESC offline on CAN blocks FIRE
+  and aborts like a fault code (protocol v10 unchanged); abort hold times
+  count milliseconds, not loop passes; a new SD log file only in SAFE, and a
+  `timing:` line every 10 s; `start.pc_check2_ms` at most 1000; new key
+  `stop.contactor_open_ms`. 226 tests. Log format 4, pins and channels
+  unchanged.
 
 ### 4.4 Build and test
 

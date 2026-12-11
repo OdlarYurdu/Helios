@@ -2,9 +2,14 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — fixes from the full check of 11 Dec
+## v0.9.11 — 11 Dec — VESC offline abort, hold times in ms, SD log and the watchdog
 
-Protocol **v10** and SD log format **4** as in v0.9.10. Copy the new
+Protocol **v10** and SD log format **4** as in v0.9.10. Still flash the
+Teensy and install the console from this release together: the PCU sends
+its settings to the console by position in the key list, and the new key
+moves the ones after it (a v0.9.10 console would show the propellant
+settings shifted). Wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+226 tests. Copy the new
 `config/helios1-limits.txt` to the SD card (one new key,
 `stop.contactor_open_ms`; an older file still loads and gets the built-in
 5 s). A file with `start.pc_check2_ms` above 1000 is now refused.
