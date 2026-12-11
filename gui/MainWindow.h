@@ -19,6 +19,10 @@
 #include "helios/protocol.h"
 
 class Link;
+class Replay;
+class QLabel;
+class QPushButton;
+class QSlider;
 class SchematicWidget;
 class PlotWidget;
 class CommandPanel;
@@ -26,7 +30,9 @@ class CommandPanel;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    MainWindow(Link* link, const QString& recordDir, const LimitView& limits, QWidget* parent = nullptr);
+    // Live: link set, replay null. Replay of a recorded test: replay set,
+    // link null (no socket, nothing is sent, nothing recorded).
+    MainWindow(Link* link, Replay* replay, const QString& recordDir, const LimitView& limits, QWidget* parent = nullptr);
 
 private:
     // Event log severity: what the filter keeps.
@@ -55,8 +61,18 @@ private:
     void checkNominal(const helios::Telemetry& t, const helios::Limits* l);
     void newAbort(const helios::Telemetry& t, helios::State before, double now);
     void clearAbort();
+    // Live: ms since the console started. Replay: the log time shown now.
+    qint64 nowMs() const;
+    QWidget* buildReplayBar();
+    void updateReplayBar();
+    // Replay starts again from the beginning: forget everything shown.
+    void resetView();
 
     Link* link_;
+    Replay* replay_;
+    QPushButton* playButton_ = nullptr;
+    QSlider* replaySlider_ = nullptr;
+    QLabel* replayTime_ = nullptr;
     LimitView limitView_;
     History history_;
     ChannelModel channels_;

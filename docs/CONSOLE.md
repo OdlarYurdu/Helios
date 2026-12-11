@@ -112,3 +112,35 @@ abort with *heartbeat lost*. Then on Windows run
 `helios1-ground.exe --pcu 10.10.0.2`: it must show SHUTDOWN / SAFING with
 that reason and the limits, and **SAFE** must work from it. If it shows LINK
 DOWN, fix the firewall (step 3).
+
+## Replay of a recorded test
+
+After a test, the console can play the record back through the same
+screens: flow diagram, plots with the limit lines, abort panel, go/no-go
+list, event log.
+
+```bash
+./build/helios1-ground --replay LOG0007.H1L                 # the PCU's SD log
+./build/helios1-ground --replay ~/helios1-recordings/helios1_20261211_101500.csv   # the console's own recording
+./build/helios1-ground --replay LOG0007.H1L --at 52.5       # start 52.5 s into the log
+```
+
+- **A replay sends nothing.** It opens no network port, every command button
+  is off (ABORT too), and it records nothing. It can run next to the live
+  console on the same laptop.
+- The bar under the header: back to the start, Play / Pause (space bar),
+  speed 0.25× to 50×, the slider, the log time, and **T0 − 10 s** and
+  **Abort − 5 s** when the log has a START or an abort. Going back plays the
+  log again from its start (the plots hold the last 60 s, as live).
+- The event log shows the log time instead of the clock, and from the SD
+  log also every command the PCU received (who sent it, accepted or
+  refused) and the PCU's own texts.
+- The SD log is the better source: every 1 ms (shown at 50 Hz plus every
+  state change), with events, commands and the limits in use. The console's
+  CSV has 50 samples a second and no events or limits: give the PCU's file
+  with `--limits` to see the limit lines.
+- `--screenshot FILE.png` saves the window at `--at` and quits (pictures for
+  a test report; CI uses it).
+
+For numbers and plots of the whole test: `tools/analysis/helios1_analyze.py`
+([SDLOG.md](SDLOG.md#report-after-a-test)).

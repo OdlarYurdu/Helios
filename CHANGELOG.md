@@ -45,6 +45,14 @@ file are as in v0.9.8.
   console. **CI `linux`** now runs two (nominal; heartbeat lost in
   MAINSTAGE) through SD log, decoder and report, and checks the report: no
   abort / heartbeat abort, hot, fuel main 200 ms after the LOX main.
+- **Console replay**: `helios1-ground --replay LOG0007.H1L` (or a console
+  CSV) plays a recorded test back through the same screens: schematic,
+  plots with limit lines, abort panel, go/no-go, event log with the
+  commands the PCU received. Play / pause, 0.25× to 50×, slider, jump to
+  T0 − 10 s or abort − 5 s. Opens no network port, every command button
+  off, nothing recorded. `--at S --screenshot F.png` for report pictures;
+  CI replays the heartbeat-loss log and keeps the picture.
+  [docs/CONSOLE.md](docs/CONSOLE.md#replay-of-a-recorded-test).
 - **PROTOCOL.md said "Protocol version (now 7)"**; it is 8 since v0.9.1.
   `test_map.py --check` now compares PROTOCOL.md, SDLOG.md and
   `scripted_run.py` with `kProtocolVersion` and `kLogFormatVersion`.

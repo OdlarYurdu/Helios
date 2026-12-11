@@ -6,7 +6,7 @@ Every push runs all the tests on GitHub Actions
 
 | Job | What it runs |
 |---|---|
-| `linux` | Core, console, simulator and tests (Release); results kept as `test-results-linux` (JUnit XML). Then the tool chain: two scripted tests on the simulator (nominal; heartbeat lost in MAINSTAGE), SD log → decoder → report, and the report must say what happened (`tools/ci/sim_toolchain.sh`); reports kept as `sim-reports` |
+| `linux` | Core, console, simulator and tests (Release); results kept as `test-results-linux` (JUnit XML). Then the tool chain: two scripted tests on the simulator (nominal; heartbeat lost in MAINSTAGE), SD log → decoder → report, and the report must say what happened; the console replays the second SD log, must find the abort, and saves a picture after it (`tools/ci/sim_toolchain.sh`); reports and pictures kept as `sim-reports` |
 | `core-only` | Core and tests without Qt, as the Teensy builds it |
 | `sanitizers` | Every test again with AddressSanitizer + UndefinedBehaviorSanitizer (out of bounds, use after free, leaks, overflow); any finding fails the job. Results: `test-results-sanitizers` |
 | `firmware` | The Teensy 4.1 firmware and the bench firmware (PlatformIO). Built, not run. Memory table in the job summary (`tools/ci/teensy_memory.py`); fails when less than 32 KB of RAM1 is left for the stack |

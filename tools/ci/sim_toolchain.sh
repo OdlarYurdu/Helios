@@ -3,7 +3,8 @@
 # tools/pcu-sim/scripted_run.py runs a test, helios1-logdecode turns the log into
 # CSV, tools/analysis/helios1_analyze.py writes the report, and the report must
 # say what really happened. Two runs: nominal (no abort) and heartbeat loss in
-# MAINSTAGE (hot abort, fuel main 200 ms after the LOX main). About 2 minutes.
+# MAINSTAGE (hot abort, fuel main 200 ms after the LOX main). Then the console
+# replays the second log and saves a picture after the abort. About 2 minutes.
 #
 #   tools/ci/sim_toolchain.sh [build-dir] [work-dir]      # defaults: build, sim-runs
 set -euo pipefail
@@ -33,6 +34,19 @@ run nominal nominal
 run hbloss heartbeat-loss
 python3 "$here/tools/analysis/helios1_analyze.py" --compare \
     "$work/nominal/nominal_samples.csv" "$work/hbloss/hbloss_samples.csv" --out "$work/compare"
+
+# The console replays the heartbeat-loss SD log (no network port opened) and
+# saves the window 0.5 s after the abort it finds.
+if [ -x "$build/helios1-ground" ]; then
+    hlog=$(ls "$work/hbloss/logs"/LOG*.H1L | tail -1)
+    QT_QPA_PLATFORM=offscreen "$build/helios1-ground" --replay "$hlog" --screenshot "$work/hbloss/replay_start.png" > "$work/hbloss/replay.txt"
+    cat "$work/hbloss/replay.txt"
+    abort_s=$(sed -n 's/^abort at \([0-9.]*\) s$/\1/p' "$work/hbloss/replay.txt")
+    [ -n "$abort_s" ] || { echo "FAILED  replay: the console found no abort in the log"; exit 1; }
+    at=$(python3 -c "print($abort_s + 0.5)")
+    QT_QPA_PLATFORM=offscreen "$build/helios1-ground" --replay "$hlog" --at "$at" \
+        --screenshot "$work/hbloss/replay_after_abort.png"
+fi
 
 python3 - "$work" <<'EOF'
 import json, sys

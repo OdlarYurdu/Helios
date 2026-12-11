@@ -243,6 +243,11 @@ void CommandPanel::setLinkUp(bool up) {
     updateEnabled();
 }
 
+void CommandPanel::setReplay() {
+    replay_ = true;
+    updateEnabled();
+}
+
 void CommandPanel::setTelemetry(const Telemetry& t) {
     const bool stateChanged = !have_ || t.state != t_.state;
     t_ = t;
@@ -341,11 +346,12 @@ void CommandPanel::updateBurnWarning() {
 }
 
 void CommandPanel::updateEnabled() {
-    const bool ok = linkUp_ && have_;
+    const bool ok = !replay_ && linkUp_ && have_;
     const State s = t_.state;
     // ABORT is never greyed out. "LINK DOWN" only means no telemetry reaches
     // us: the PCU may still hear our heartbeat and keep running the test.
-    abort_->setEnabled(true);
+    // In a replay there is no PCU at all.
+    abort_->setEnabled(!replay_);
     stage_->setEnabled(ok && s == State::Safe);
     setStage_->setEnabled(ok && s == State::Safe);
     // The PCU refuses ARM without a good limits file (AckResult::NoLimits);
@@ -371,6 +377,7 @@ void CommandPanel::updateHint() {
                            .arg(blocked ? QStringLiteral("#ffd54f") : QStringLiteral("#9aa4ae"),
                                 blocked ? QStringLiteral("⚠") : QStringLiteral("ⓘ"), text.toHtmlEscaped()));
     };
+    if (replay_) return show(QStringLiteral("REPLAY of a recorded test: no PCU, nothing is sent."), false);
     if (!have_) return show(QStringLiteral("Waiting for the PCU. Commands are off until telemetry arrives."), true);
     if (!linkUp_) return show(QStringLiteral("LINK DOWN: commands are off. ABORT still works."), true);
     const uint16_t in = t_.inputs;
