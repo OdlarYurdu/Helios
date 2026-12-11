@@ -35,6 +35,19 @@ file are as in v0.9.8.
 - **[firmware/BENCH_LOG.md](firmware/BENCH_LOG.md)**: the record for each
   bench session (firmware, boards, instruments, each BENCH.md step with its
   expected value and what was measured).
+- **Test report** `tools/analysis/helios1_analyze.py` (Python, matplotlib):
+  from the decoder's `_samples.csv` or a console recording, a `report.md`
+  (result and abort reason, T+, hot or cold, fuel main delay after the LOX
+  main, states, MAINSTAGE statistics, margin to every abort limit, valve
+  times, sensor health, commands, longest heartbeat gap), `summary.json` and
+  plots; `--compare` for several tests. [docs/SDLOG.md](docs/SDLOG.md#report-after-a-test).
+- `tools/pcu-sim/scripted_run.py` runs a test on the simulator without the
+  console. **CI `linux`** now runs two (nominal; heartbeat lost in
+  MAINSTAGE) through SD log, decoder and report, and checks the report: no
+  abort / heartbeat abort, hot, fuel main 200 ms after the LOX main.
+- **PROTOCOL.md said "Protocol version (now 7)"**; it is 8 since v0.9.1.
+  `test_map.py --check` now compares PROTOCOL.md, SDLOG.md and
+  `scripted_run.py` with `kProtocolVersion` and `kLogFormatVersion`.
 
 ## v0.9.8 — 11 Dec — abort-reason tests, sanitizer CI, sensor list Rev A
 

@@ -96,4 +96,20 @@ The simulator writes the SD log the PCU would write, in `helios1-sim-logs/`
 ./build/helios1-logdecode helios1-sim-logs/LOG0001.H1L run1
 ```
 
-The console also records CSV (50 Hz) in `~/helios1-recordings`.
+The console also records CSV (50 Hz) in `~/helios1-recordings`. Either file
+gives a report with plots: `python3 tools/analysis/helios1_analyze.py
+run1_samples.csv` ([SDLOG.md](SDLOG.md#report-after-a-test)).
+
+## A test without the console
+
+`tools/pcu-sim/scripted_run.py` plays the console's part: heartbeats, SET
+STAGE, ARM, PRESSURIZE, FIRE, SAFE, and checks what the PCU did. CI runs it
+through `tools/ci/sim_toolchain.sh` (simulator, SD log, decoder, report).
+
+```bash
+./build/helios1-pcu-sim --log-dir logs &
+python3 tools/pcu-sim/scripted_run.py                            # nominal, SHUTDOWN at T+3 s
+python3 tools/pcu-sim/scripted_run.py --scenario heartbeat-loss  # 1 s without heartbeat in MAINSTAGE
+```
+
+It takes the console's port (5006), so close the console first.

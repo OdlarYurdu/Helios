@@ -70,3 +70,41 @@ of limits (`t_s, limits_crc, channel, unit, reference, range_min, range_max,
 nominal_low, nominal_high, nominal_states`; `reference` is `gauge` or
 `absolute` for pressure channels).
 `_raw.csv` is only written if raw ADC records exist.
+
+## Report after a test
+
+```bash
+python3 tools/analysis/helios1_analyze.py LOG0007_samples.csv          # -> LOG0007_analysis/
+python3 tools/analysis/helios1_analyze.py helios1_20261211_101500.csv  # a console recording
+python3 tools/analysis/helios1_analyze.py --compare run6_samples.csv run7_samples.csv --out cmp
+```
+
+Needs Python 3 with matplotlib (`pip install matplotlib`, or the
+`python-matplotlib` package). It writes, in a folder next to the input:
+
+- `report.md`: the result (no abort, or the abort reason, the channel, the
+  state, T+ and whether it was a hot abort), how long after the LOX main the
+  fuel main closed, the states with their times, mean / min / max / std of
+  the chamber pressure (median of PT-28, PT-29-1, PT-29-2, as the PCU votes)
+  and the pump speeds in MAINSTAGE (from 0.5 s in), the margin to every
+  abort limit in the states where it is checked, closest first, each valve
+  and switch with its on / off times from T0, channels that were not
+  healthy, warnings, commands (with the sender) and the longest gap between
+  console heartbeats;
+- `summary.json`: the same numbers for scripts;
+- plots: the whole session, then from T-2 s to the end of PURGE: chamber
+  pressure with its abort limits, pump speeds and commands, feed pressures,
+  temperatures, tank levels, battery. Each has the states shaded and the
+  abort marked.
+
+`--compare` draws the chamber pressure and both pump speeds of several tests
+against the time from T0, with a table.
+
+The SD log gives the most: every 1 ms, with the events, commands and limits
+(`_events.csv`, `_limits.csv` next to `_samples.csv`). A console recording
+is 50 per second and has no events or limits, so its report has no limit
+margins, commands or heartbeat gaps.
+
+The script only reads files; nothing that runs the stand uses it. CI runs it
+on two simulator tests each time (`tools/ci/sim_toolchain.sh`, see
+[TESTS.md](TESTS.md)).

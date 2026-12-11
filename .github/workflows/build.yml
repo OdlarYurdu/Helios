@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install Qt 6
-        run: sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev locales
+      - name: Install Qt 6 and matplotlib (analysis report)
+        run: sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev locales python3-matplotlib
       - name: Install a comma-decimal locale (limits file test)
         run: sudo locale-gen az_AZ.UTF-8 de_DE.UTF-8
       - name: Configure
@@ -27,6 +27,17 @@ jobs:
         with:
           name: test-results-linux
           path: build/test-results.xml
+      - name: Tool chain on the simulator (scripted test, SD log, decoder, analysis report)
+        run: tools/ci/sim_toolchain.sh build sim-runs
+      - name: Keep the simulator reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-reports
+          path: |
+            sim-runs/*/*_analysis/
+            sim-runs/compare/
+            sim-runs/*/sim.txt
 
   core-only:
     # The shared core must build without Qt, as it will on the Teensy.
