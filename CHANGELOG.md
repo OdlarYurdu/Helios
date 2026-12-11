@@ -21,6 +21,10 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   NTC to 0.1 °C. A number moves only once the mean is a whole step from what
   is shown. Against the simulator in SAFE the numbers change ~100 times a
   minute in all, instead of ~9600.
+- **Plot legends** show the same steady number as the rest of the screen
+  (were the newest raw sample, so at rest a pump outlet or chamber pressure
+  flipped between two values, e.g. 0.0 / 0.1 bar). The plot lines are still
+  drawn from every raw sample.
 - **Pump speed plot** 0–35 krpm (was 0–70, from the 46 krpm pumps).
 - **Simulator:** a stopped pump reads 0 krpm on ST-12 / ST-19, as the pulse
   inputs do (no edges, no speed); before, noise around 0 gave readings down

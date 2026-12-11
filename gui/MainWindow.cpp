@@ -1,6 +1,8 @@
 #include "MainWindow.h"
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include <QDateTime>
 #include <QTimeZone>
@@ -331,6 +333,7 @@ QWidget* MainWindow::buildPlots() {
     // Limit lines come from the limits the PCU uses (updateLimitLines).
     auto add = [&](PlotWidget* p, int row, int col) {
         p->setLevels(levels_);
+        p->setShown(legend_);
         plots_.push_back(p);
         g->addWidget(p, row, col);
     };
@@ -893,6 +896,7 @@ void MainWindow::pushDisplay() {
         sum_[c] = 0;
         count_[c] = 0;
     }
+    std::copy(std::begin(shown.value), std::end(shown.value), std::begin(legend_));
     channels_.setTelemetry(shown);
     schematic_->setTelemetry(shown);
     panel_->setTelemetry(shown);

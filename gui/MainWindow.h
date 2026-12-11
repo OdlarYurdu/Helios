@@ -98,6 +98,8 @@ private:
     // wander with the noise. A sensor coming back healthy shows at once.
     float shownValue_[helios::kChannelCount] = {};
     bool shownValid_[helios::kChannelCount] = {};
+    // Every number as last pushed to the screen, for the plot legends.
+    float legend_[helios::kChannelCount] = {};
 
     helios::Telemetry last_;
     bool have_ = false;

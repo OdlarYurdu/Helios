@@ -39,6 +39,10 @@ public:
     void setStale(const QString& text) { stale_ = text; }
     // Per channel 0 clear, 1 near a limit, 2 over it (LimitView::Level); may be null.
     void setLevels(const uint8_t* levels) { levels_ = levels; }
+    // The numbers in the legend: the same steady values as the rest of the
+    // screen (MainWindow::pushDisplay), not the newest raw sample. The line
+    // itself is drawn from the raw history. May be null: then the raw value.
+    void setShown(const float* values) { shown_ = values; }
     void setRange(double lo, double hi) { lo_ = lo; hi_ = hi; }
     void setWindowSeconds(double s) { window_ = s; }
 
@@ -60,4 +64,5 @@ private:
     bool haveMarker_ = false;
     QString stale_;
     const uint8_t* levels_ = nullptr;
+    const float* shown_ = nullptr;
 };

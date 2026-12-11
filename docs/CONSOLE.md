@@ -23,7 +23,8 @@ matters: abort detection, limit colours, warnings, the event log, the plots
 **All channels** table, go/no-go lamps) are redrawn 5 times a second, each
 the **mean of the healthy readings since the last redraw** (about 10), so a
 noisy reading stays steady and the 78-row table does not slow the console
-down; a value that rounds to zero shows as 0, not -0.0. The plots, the limit
+down; a value that rounds to zero shows as 0, not -0.0. The number beside
+each tag in a plot legend is the same steady number. The plot lines, the limit
 colours and the recording use the raw values.
 
 Each number has only the digits its sensor can tell: pressures of a 0–10 bar
