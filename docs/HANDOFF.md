@@ -443,6 +443,7 @@ linked from the README; keep both in step.)
 | Channel list, DAQ map, ranges | `common/src/channels.cpp`, `common/include/helios/channels.h` |
 | Sensor parts, suppliers, prices, budget | `docs/sensors/` (sensor list Rev A: workbook, `SENSOR_LIST.md`, originals) |
 | What the tests cover, abort reason → test | `docs/TESTS.md` (generated part: `tools/docgen/test_map.py`) |
+| Safety requirement → source → code → test → bench step, gaps G1–G4 | `docs/TRACEABILITY.md` (CI checks the test names) |
 | Abort limits | `common/src/redlines.cpp`, `docs/SEQUENCE.md` |
 | Settings keys and checks | `common/src/limits.cpp`, `docs/LIMITS.md`, `config/helios1-limits.txt` |
 | Built-in hardware constants | `common/include/helios/config.h` |
