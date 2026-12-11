@@ -47,7 +47,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 201 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
+| Tests | `tests/`, `firmware/test/` | 208 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **There is no simulator program any more** (removed in v0.9.0). The stand
@@ -381,9 +381,12 @@ cd firmware && pio run -e teensy41 && pio run -e bench     # Teensy builds (CI d
 ./build/helios1-logdecode --write-limits config/helios1-limits.txt   # after changing built-in values (a test checks it)
 ```
 
-CI (`.github/workflows/`): `build.yml` (Linux + Qt, no-Qt build, both
-PlatformIO envs), `windows.yml` (MSVC, tests, zip; attaches the zip on a
-`v*` tag).
+CI (`.github/workflows/`): `build.yml` (Linux + Qt, no-Qt build, ASan +
+UBSan build, both PlatformIO envs, `tools/docgen/test_map.py --check`),
+`windows.yml` (MSVC, tests, zip; attaches the zip on a `v*` tag). What each
+test program covers, every abort reason with its tests, and what the tests
+cannot show: [TESTS.md](TESTS.md). A new abort reason needs a test that
+checks it, or CI fails.
 
 New settings keys go in the key table in `common/src/limits.cpp`
 (`kLimitsMaxKeys` = 128 in `protocol.h`); document them in `docs/LIMITS.md` and
@@ -425,6 +428,7 @@ linked from the README; keep both in step.)
 | Pin numbers | `firmware/src/pins.h`, sheet PCU |
 | Channel list, DAQ map, ranges | `common/src/channels.cpp`, `common/include/helios/channels.h` |
 | Sensor parts, suppliers, prices, budget | `docs/sensors/` (sensor list Rev A: workbook, `SENSOR_LIST.md`, originals) |
+| What the tests cover, abort reason → test | `docs/TESTS.md` (generated part: `tools/docgen/test_map.py`) |
 | Abort limits | `common/src/redlines.cpp`, `docs/SEQUENCE.md` |
 | Settings keys and checks | `common/src/limits.cpp`, `docs/LIMITS.md`, `config/helios1-limits.txt` |
 | Built-in hardware constants | `common/include/helios/config.h` |

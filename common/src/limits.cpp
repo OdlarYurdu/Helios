@@ -1090,12 +1090,15 @@ size_t writeLimits(const Limits& l, uint16_t version, char* buf, size_t cap) {
         const bool high = hasHigh(r);
         char members[64] = "";
         if (g != kNoGroup) {
+            // snprintf returns the length it wanted, not what fitted: stop at
+            // the end of the buffer so n never passes it (the tags fit today).
             size_t n = 0;
-            for (uint8_t m = 0; m < kGroups[g].count; ++m) {
+            for (uint8_t m = 0; m < kGroups[g].count && n + 1 < sizeof members; ++m) {
                 const int w = std::snprintf(members + n, sizeof members - n, "%s%s", m ? ", " : " (", kChannels[kGroups[g].member[m]].tag);
-                if (w > 0) n += static_cast<size_t>(w);
+                if (w < 0) break;
+                n += static_cast<size_t>(w);
             }
-            if (n + 2 < sizeof members) std::strcat(members, ")");
+            if (n + 1 < sizeof members) std::snprintf(members + n, sizeof members - n, ")");
         }
         o.printf("\n# %s%s: %s, %s. Sensor range %s .. %s %s.\n", tag, members, r.owner ? r.owner : "",
                  r.placeholder ? "PLACEHOLDER" : "set", Num(l.chan[r.channel].min).s, Num(l.chan[r.channel].max).s,

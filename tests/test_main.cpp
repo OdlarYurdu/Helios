@@ -877,7 +877,110 @@ TEST(no_heartbeat_blocks_arm) {
     CHECK(s.cmd(Cmd::Arm) == AckResult::Interlock);
 }
 
+// --- Abort reasons that had no test of their own (outside review, 11 Dec) ---
+
+// ABORT from the console arrives between two 1 ms ticks (as in PcuRuntime:
+// packet, then tick): the LOX main closes on the next tick, the fuel main
+// 200 ms after the abort, so 199 ms after the LOX main.
+TEST(operator_abort_in_mainstage_is_hot_abort) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(500);
+    const int32_t abortAt = static_cast<int32_t>(s.ms);
+    CHECK(s.cmd(Cmd::Abort) == AckResult::Ok);
+    CHECK(s.seq.state() == State::Shutdown);
+    CHECK(s.seq.abortReason() == AbortReason::Operator);
+    s.run(300);
+    CHECK(s.loxMainClosedAt == abortAt + 1);   // LOX first, on the next tick
+    CHECK(s.fuelMainClosedAt == abortAt + 200);
+}
+
+TEST(operator_abort_in_safe_changes_nothing) {
+    Stand s;
+    s.run(10);
+    CHECK(s.cmd(Cmd::Abort) == AckResult::Ok);  // always accepted
+    s.run(10);
+    CHECK(s.seq.state() == State::Safe);
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);  // nothing latched
+}
+
+TEST(arm_key_off_aborts_cold) {
+    Stand s;
+    CHECK(s.toReady());
+    s.plant.setSwitch(in::ARM_KEY, false);
+    s.run(5);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::ArmKeyOff);
+    CHECK(!(s.outputsEver & (bit(out::E1_IGNITER) | bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+}
+
+TEST(valves_switch_off_aborts_only_once_valves_are_in_use) {
+    Stand s;
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.plant.setSwitch(in::VALVES_SW, false);
+    s.run(1000);
+    CHECK(s.seq.state() == State::Armed);  // ARMED: no valve moves yet
+    s.plant.setSwitch(in::VALVES_SW, true);
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+    s.run(2000);
+    s.plant.setSwitch(in::VALVES_SW, false);
+    s.run(5);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::ValvesSwitchOff);
+}
+
+TEST(igniter_switch_off_in_terminal_aborts_before_ignition) {
+    Stand s;
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.seq.state() == State::Terminal);
+    s.plant.setSwitch(in::IGNITER_SW, false);
+    s.run(5);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::IgniterSwitchOff);
+    CHECK(!(s.outputsEver & (bit(out::E1_IGNITER) | bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+}
+
+TEST(fire_check_going_red_in_the_count_aborts) {
+    Stand s;
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.seq.state() == State::Terminal);
+    s.broken = ch::PT07_1;  // the group still works, SensorsOk goes red
+    s.run(5);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::FireCheckFailed);
+    CHECK(!(s.outputsEver & (bit(out::E1_IGNITER) | bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+}
+
+TEST(lox_pump_never_cold_is_chilldown_timeout) {
+    Stand s;
+    // TT-10 stays warm: the chill valve flows but the pump never gets cold.
+    s.tweak = [](Snapshot& snap, State) {
+        snap.value[ch::TT10_1] = 20.0f;
+        snap.value[ch::TT10_2] = 20.0f;
+    };
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(1000);
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+    CHECK(s.runUntil(State::Chilldown, 120000));
+    const uint32_t start = s.ms;
+    CHECK(s.runUntil(State::Safing, s.seq.config().chilldownTimeoutMs + 1000));
+    CHECK(s.seq.abortReason() == AbortReason::ChilldownTimeout);
+    CHECK(s.ms - start >= s.seq.config().chilldownTimeoutMs);
+    CHECK(!s.sawState[static_cast<int>(State::Ready)]);
+}
+
 }  // namespace
+
 
 int main() {
     for (const auto& t : registry()) {
