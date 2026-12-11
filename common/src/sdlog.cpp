@@ -342,7 +342,7 @@ bool logDecodeSample(const LogRecord& r, uint32_t& tickMs, Telemetry& t) {
 bool logDecodeEvent(const LogRecord& r, Event& e) {
     if (r.type != LogType::Event) return false;
     In in(r.payload, r.len);
-    e.code = static_cast<EventCode>(in.u8());
+    e.code = static_cast<EventCode>(in.u8());  // uint8_t-based enum: any byte is a valid value
     e.channel = in.u8();
     e.arg = in.u16();
     e.value = in.f32();

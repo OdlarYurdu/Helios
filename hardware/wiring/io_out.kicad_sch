@@ -8,7 +8,7 @@
   (company "HELIOS 1 - Electronics team")
   (comment 1 "HELIOS 1 - system wiring schematic (block level)")
   (comment 2 "Pairs with HEL1-ELEC-002 Rev A and Sensor list Rev B (1 Dec 2026)")
-  (comment 3 "Pins marked PROPOSED change the Rev A pin map: confirm in ELEC-002 Rev B")
+  (comment 3 "Pin map final: HEL1-ELEC-002 Rev C.3 sec. 6.3 = firmware/src/pins.h")
 )
 (lib_symbols
 (symbol "helios:OUTPUT_BOARD_16" (pin_numbers hide) (pin_names (offset 0.508)) (in_bom yes) (on_board yes)
@@ -332,7 +332,7 @@
 
 (text "A20 parts (software team proposal, Dec 2026):" (at 271.78 85.344 0) (effects (font (size 1.27 1.27) bold) (justify left bottom)) (uuid 5b7889d8-ca7e-44ce-8fe0-a405cd20ab59))
 (text "- U1 TCA9555 I2C 16-bit expander, 0x20 -> U2/U3 74HC541 buffers;" (at 271.78 87.376 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid e5aa0f4f-574b-43fc-9cab-9bdcb5de9095))
-(text "  /OE of U2/U3 from DO_EN_HW: low = every switch input low = all off." (at 271.78 89.408 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 2ff7fe64-612a-44f9-a9af-d208610ba818))
+(text "  /OE of U2/U3 = NOT DO_EN_HW through U4 74LVC1G04 (/OE is active low)." (at 271.78 89.408 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 2ff7fe64-612a-44f9-a9af-d208610ba818))
 (text "- 16x BTT6050-1ERA (PROFET+ 24 V, single 50 mOhm, own IS pin each)." (at 271.78 91.44 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 7be2036d-5ff0-460f-a4e8-3d76aa51e04d))
 (text "  10k pull-down on every IN: off at power-on and while U1 resets." (at 271.78 93.472 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 4c91803b-eb0e-4d3f-b4e0-37c95edeca68))
 (text "- IS per channel: 1.2k 0.1% to 0V, BZT52C5V6 zener to 0V (caps IS" (at 271.78 95.504 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 454a51b6-9e67-4b09-b19e-42cd501f2b38))
@@ -347,4 +347,8 @@
 (text "  DEN tied to +5V via 10k: IS always on, no DSEL multiplexing." (at 271.78 113.792 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 997126f9-c1c6-40c2-9f94-2def9e838143))
 (text "  Zener in SOD-123 (BZT52C5V6, 370-500 mW; alt. MMSZ5232B), not SOT-23:" (at 271.78 115.824 0) (effects (font (size 1.27 1.27) bold) (justify left bottom)) (uuid 59f20a0a-4d52-4ee9-9487-96883f6ed439))
 (text "  a fault puts ~35 mA x 5.6 V = 0.20 W into it, continuously." (at 271.78 117.856 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid a47b9916-f741-468b-b1ca-2a6c17b39a3e))
+(text "- U4 74LVC1G04 on A20 +3V3: DO_EN_HW high -> /OE low -> U2/U3 drive." (at 271.78 119.888 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 500b995b-e72f-4fb8-a4bc-b24e83368194))
+(text "  DO_EN_HW low (watchdog trip, U9 latched, DO_EN low, PCU off) ->" (at 271.78 121.92 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 74680021-3e46-460a-aec9-43feb687ed4b))
+(text "  /OE high -> U2/U3 Hi-Z -> 10k pull-downs: every IN low = all off." (at 271.78 123.952 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid 86afcc59-bf8a-4a30-99fc-d0566d989ece))
+(text "  10k pull-up /OE to A20 +3V3: U4 missing or its output open = all off." (at 271.78 125.984 0) (effects (font (size 1.27 1.27)) (justify left bottom)) (uuid da847bec-5f9d-4118-a6ff-135824d8933b))
 )

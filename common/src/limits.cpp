@@ -137,7 +137,7 @@ const Key kKeys[] = {
     {nullptr, "tvc.fb2_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10) + kF, 0, 5, "ZT-40-2 feedback wiper at +10 deg [V]."},
 
     // ADS131M08 inputs (+-1.2 V). Divider = volts at the ADC per volt at the sensor.
-    {"Signal conditioning (wiring schematic Rev B.3): the parts on the AFE boards, measure on the bench",
+    {"Signal conditioning (wiring schematic Rev B.4): the parts on the AFE boards, measure on the bench",
      "adc.loop_shunt_ohms", Kind::F32, OFF(loopShuntOhms), 10, 100,
      "4-20 mA transmitters: shunt [ohm] (56: 20 mA -> 1.12 V)."},
     {nullptr, "adc.ratio_divider", Kind::F32, OFF(ratioDivider), 0.05f, 1,
@@ -539,7 +539,7 @@ ChannelSetup builtInChannel(uint8_t channel) {
         c.nomHigh = kNominalBands[i].high;
         c.nomStates = kNominalBands[i].states;
     }
-    // PT-28 is the absolute Keller PAA-21Y (wiring Rev B.2, SENS_PRESS
+    // PT-28 is the absolute Keller PAA-21Y (wiring Rev B.4, SENS_PRESS
     // note 6). Every other transmitter: gauge until its datasheet says not.
     if (channel == ch::PT28) c.reference = PressureRef::Absolute;
     return c;

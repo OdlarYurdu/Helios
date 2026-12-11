@@ -1,4 +1,4 @@
-# HELIOS 1 PCU — SPI sensor layer (wiring Rev B.3)
+# HELIOS 1 PCU — SPI sensor layer (wiring Rev B.4)
 
 Code: `firmware/drivers/{ads131m08,adc_scheduler,ad7606,ads1220,max31865,max31856,sensor_frontend}.*`,
 Teensy glue `firmware/src/sensors_teensy.cpp`, pins `firmware/src/pins.h`,
@@ -12,7 +12,7 @@ SENS_MIXED, SENS_TEMP, SENS_FAST, PCU).
 | SPI1 (4 MHz, mode 1), decoder U6 Y5..Y7 | 3 × ADS1220 (bridge, gain 128, ratiometric to AVDD) | L.0 LT-06, L.1 LT-09, L.2 WT-34 | 20 SPS |
 | SPI1 (4 MHz, mode 1), decoder U5 Y0..Y6 | 7 × MAX31865 (PT100, 430 Ω; R.0, R.2, R.6 3-wire) | R.0..R.6 | one chip every 4 ms |
 | SPI1 (4 MHz, mode 1), decoder U5 Y7..Y14 | 8 × MAX31856 (type K) | T.0..T.7 | one chip every 4 ms |
-| SPI0 (15 MHz, mode 3), CS_F, BUSY on DRDY_F | AD7606 (8 ch, ±5 V (RANGE pin low), simultaneous) | D.0 PT-28D, D.1 VT-33, D.2..D.5 VT-12/19, D.6 / D.7 IEPE bias of PT-28D / VT-33 | 20 kSPS (CONVST PWM on pin 30) |
+| SPI0 (15 MHz, mode 3), CS_F, BUSY on DRDY_F | AD7606 (8 ch, ±5 V (RANGE pin low), simultaneous) | D.0 PT-28D, D.1 VT-33, D.2..D.5 VT-12/19, D.6 / D.7 IEPE bias of PT-28D / VT-33 | 20 kSPS (CONVST: hardware PWM on pin 28, FlexPWM3_1_B) |
 | Teensy ADC | pack NTCs | A0..A3 TT-37 | see [ACTUATORS.md](ACTUATORS.md) |
 
 **IEPE bias read-back (wiring Rev B.3).** A18 feeds PT-28D and VT-33 with
@@ -92,7 +92,7 @@ slow transfer starts its burst as soon as the bus is free. If both DRDY
 lines are dead (no edge for 2 ms), `service()` from `loop()` reads a burst
 every 250 µs instead.
 
-The AD7606 runs on its own SPI0: CONVST at 20 kHz from a PWM pin, the BUSY
+The AD7606 runs on its own SPI0: CONVST at 20 kHz from a PWM pin (28), the BUSY
 falling edge (pin 9) reads the 8 channels.
 
 DMA buffers live in normal globals (DTCM on the Teensy 4.1, not cached), so no

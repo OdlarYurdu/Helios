@@ -154,7 +154,7 @@ TEST(pump_speed_and_time_limits) {
     const ActuatorCommand c = b.shell.command();
     CHECK(c.state == State::Armed && c.pumpKrpm[1] == 2.5f && c.pumpKrpm[0] == 0.0f);
     b.run(20);
-    CHECK(b.act.vesc(1).commandKrpm == 2.5f);  // set point really sent on CAN2
+    CHECK(b.act.vesc(1).commandKrpm == 2.5f);  // set point really sent to VESC 2 (second bus of this test rig)
     CHECK(!b.can2.tx.empty());
     b.run(3000);
     CHECK(b.shell.command().pumpKrpm[1] == 0.0f);

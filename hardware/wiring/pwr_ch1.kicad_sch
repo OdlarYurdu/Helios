@@ -8,7 +8,7 @@
   (company "HELIOS 1 - Electronics team")
   (comment 1 "HELIOS 1 - system wiring schematic (block level)")
   (comment 2 "Pairs with HEL1-ELEC-002 Rev A and Sensor list Rev B (1 Dec 2026)")
-  (comment 3 "Pins marked PROPOSED change the Rev A pin map: confirm in ELEC-002 Rev B")
+  (comment 3 "Pin map final: HEL1-ELEC-002 Rev C.3 sec. 6.3 = firmware/src/pins.h")
 )
 (lib_symbols
 (symbol "helios:BATTERY_PACK" (pin_numbers hide) (pin_names (offset 0.508)) (in_bom yes) (on_board yes)

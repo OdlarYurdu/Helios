@@ -4,7 +4,7 @@
 // Which chip and pin a channel uses comes from kChannels[].daq in the core
 // (e.g. "S1.2" = ADS131M08 AFE-S1 input 2, "R.3" = MAX31865 #4, "T.0" =
 // MAX31856 #1), so the channel table stays the single source of truth.
-// Wiring schematic Rev B.3 (hardware/wiring):
+// Wiring schematic Rev B.4 (hardware/wiring):
 //
 //   SPI1  S1..S5   5 x ADS131M08 (A11, A12, A13, A16, A17), 4 kSPS, synced,
 //                  read as one burst per DRDY (AdcScheduler)
@@ -30,7 +30,8 @@
 //   0.5-4.5 V ratiometric < 0.25 V -> WireBroken, > 4.75 V -> Short (at the sensor)
 //   IT-36 HASS 400-S (differential) ADC at full scale either way -> WireBroken
 //   IT-35 ACS724 < 0.1 V -> WireBroken, > 4.9 V or ADC full scale -> Short
-//   ET-36 (AMC1311B) negative -> WireBroken (no high-side supply), full scale -> Short
+//   ET-36 (AMC1311B) < batt.broken_below_v (30 V: live zero, wire / pack / fuse) or
+//     negative at the ADC (no high-side supply) -> WireBroken, full scale -> Short
 //   NTC open (node at the load / excitation) -> WireBroken, shorted -> Short
 //   LP-06 diode open (source at its rail, ADC full scale) -> WireBroken, shorted -> Short
 //   ZT-40 pot wiper < 0.1 V -> WireBroken, > 4.9 V -> Short
@@ -129,7 +130,7 @@ struct FrontendConfig {
     uint8_t rtdThreeWire = 0x45;   // bit n: R.n is 3-wire (R.0 TT-02, R.2 TT-08, R.6 TT-17)
     Max31856::Config tc{};
     uint32_t clkinHz = 8192000;
-    // +5V_REF read-back: AFE-S3 input 6, through the 4:1 divider.
+    // +5V_REF read-back: AFE-S3 input 6, through the 5:1 divider.
     uint8_t refChip = 2;
     uint8_t refInput = 6;
     float refNominalV = 5.0f;

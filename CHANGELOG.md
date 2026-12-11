@@ -2,6 +2,39 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## v0.9.5 — 11 Dec — AD7606 CONVST on a PWM pin (wiring Rev B.4)
+
+Protocol **v8**, SD log format **4** and the limits keys as before (the
+committed `config/helios1-limits.txt` changed in its comments only).
+
+- **Critical fix: the AD7606 never converted.** FAST_CONVST was on Teensy
+  pin 30, which has no PWM on the Teensy 4.1 (`pwm_pin_info[]` in the
+  Teensy core is empty for pins 30–32), so `analogWrite()` did nothing and
+  every D channel — VT-33 (abort), PT-28D, VT-12/19 and the IEPE bias —
+  would have stayed *stale*. Host tests use fake chips and the Teensy build
+  compiles, so only the bench would have shown it. Wiring Rev B.4 swaps
+  pins: **FAST_CONVST → 28** (FlexPWM3_1_B), **CS_A0 → 30** (plain GPIO).
+  Pin 29 (CS_A1) shares FlexPWM3 submodule 1 and must stay a GPIO.
+- `pins.h`: `isPwmPin()` from the Teensy core table and `static_assert`s on
+  CONVST and the servo pins, so this cannot come back silently. A new test
+  includes `pins.h` and checks that pins 0–41 are each used exactly once.
+- **Wiring Rev B.4, A20:** the 74HC541 /OE is active low; DO_EN_HW went
+  straight to it, so the outputs would have been off in normal work and
+  live after a watchdog trip. Now /OE = NOT DO_EN_HW (U4 74LVC1G04, 10 k
+  pull-up on /OE). Firmware unchanged; `ACTUATORS.md` updated.
+- PT-28D / VT-33 names now say the full scale is a peak (69 bar pk,
+  500 g pk); values stay rms. New open item: VT-33 crest factor.
+- Stale comments fixed: "CAN2 = VESC 2", the bus plan in `channels.h`,
+  ET-36 live zero and the 5:1 +5V_REF divider in `sensor_frontend.h`,
+  "Rev B.2" in driver headers. The enum casts flagged by clang-analyzer are
+  well defined (uint8_t-based enums; unknown values are answered or shown);
+  commented.
+- **HEL1-ELEC-002 Rev C.3** (EN + AZ, md / docx / pdf): §6.3 pins 28 / 30
+  and CAN2 RX / TX (pin 0 = CRX2, pin 1 = CTX2; the document had them the
+  wrong way round), §6.4.1 the A20 buffer enable, decisions 12 and 13, open
+  items 14 (VT-33 crest factor) and 15 (bench check of CONVST on pin 28).
+- 193 tests.
+
 ## v0.9.4 — 11 Dec — IEPE bias read-back (wiring Rev B.3)
 
 Protocol **v8** and SD log format **4** as before. Copy the new

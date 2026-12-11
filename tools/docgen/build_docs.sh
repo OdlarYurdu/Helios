@@ -6,7 +6,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 d="$root/docs/electronics"
-rev=RevC2   # file names HEL1-ELEC-002_${rev}_EN/AZ; the header text comes from the name
+rev=RevC3   # file names HEL1-ELEC-002_${rev}_EN/AZ; the header text comes from the name
 python3 "$root/tools/docgen/watchdog_figure.py"
 python3 "$root/tools/docgen/channel_table.py" --fill "$d"/HEL1-ELEC-002_${rev}_EN.md "$d"/HEL1-ELEC-002_${rev}_AZ.md
 if node -e "require('playwright')" 2>/dev/null; then

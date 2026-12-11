@@ -1,4 +1,4 @@
-# PCU actuators (Teensy 4.1, wiring Rev B.2)
+# PCU actuators (Teensy 4.1, wiring Rev B.4)
 
 What drives what, once per millisecond after the sequencer step:
 
@@ -17,14 +17,15 @@ Code: `drivers/vesc_can.*`, `drivers/can_hub.*`, `drivers/servo.*`,
 ## A20 output stage (schematic IO_OUT)
 
 - U1 TCA9555 at 0x20 → 74HC541 buffers → 16 × BTT6050-1ERA (PROFET+ 24 V,
-  one IS pin each). The buffers' /OE comes from DO_EN_HW (DO_EN pin 6 AND the
-  U9 watchdog latch): **DO_EN low = every switch input low = all off**, whatever
-  the expander holds. 10 k pull-downs keep every input low at power-on.
+  one IS pin each). The buffers' /OE (active low) is NOT DO_EN_HW (DO_EN
+  pin 6 AND the U9 watchdog latch) through U4 74LVC1G04, with a 10 k pull-up
+  on /OE (wiring Rev B.4): **DO_EN_HW low = buffers Hi-Z = every switch input
+  pulled low = all off**, whatever the expander holds. 10 k pull-downs keep every input low at power-on.
 - Start-up: DO_EN stays low through `setup()`. The first `service()` from
   `loop()` (after the watchdog kicking has started) sets the expander up:
   outputs all 0, pins as outputs, read back; only then DO_EN high. DO_EN is
   also U3's SET1, so the watchdog runs only from then on.
-- **Watchdog latch** (U9, wiring Rev B.2): U3 timing out once (57–69 ms
+- **Watchdog latch** (U9, since wiring Rev B.2): U3 timing out once (57–69 ms
   without a kick) clears U9 and DO_EN_HW stays low until S2 WDT RESET or
   power-off. U9 Q comes back as input 10 `WDT_OK` (A21). Low → the firmware
   holds DO_EN low (`OutputStage::hold`), reports `act::WdtLatched`, and

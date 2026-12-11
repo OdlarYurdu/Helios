@@ -57,4 +57,13 @@ Rev B.3 (10 Dec 2026, HEL1-ELEC-002 Rev C.1 yoxlaması) — dəyişikliklər:
   qısa qapanma, > 20 V = açıq dövrə (24 V compliance, açıq ~22-23 V).
   Tipik bias 8-12 V. AD7606-da boş giriş qalmadı (8/8).
 - AD7606 RANGE = +/-5 V (HANDOFF-dakı "+/-10 V" səhv idi, düzəldildi).
-PDF: ../HELIOS1_wiring_schematic_RevB3.pdf
+Rev B.4 (11 Dec 2026, v0.9.4 yoxlaması) — dəyişikliklər:
+- FAST_CONVST pin 30 -> 28, CS_A0 pin 28 -> 30. Teensy 4.1-də pin 30-31-32-də
+  PWM yoxdur: analogWrite(30) heç nə etmirdi, AD7606 heç vaxt çevirmə
+  etməzdi. Pin 28 = FlexPWM3_1_B. Pin 29 (CS_A1) eyni FlexPWM3 submodule-dadır:
+  onu adi GPIO saxla.
+- A20: 74HC541 /OE aktiv-LOW-dur. /OE = NOT DO_EN_HW (U4 74LVC1G04), /OE-də
+  10k pull-up. Əvvəl DO_EN_HW birbaşa /OE-yə gedirdi: normal işdə çıxışlar
+  sönülü, watchdog trip-dən sonra isə proqrama tabe olardı.
+- "PROPOSED" qeydləri və pin adlarındakı "*" silindi: pin xəritəsi sondur.
+PDF: ../HELIOS1_wiring_schematic_RevB4.pdf

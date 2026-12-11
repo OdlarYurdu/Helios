@@ -120,17 +120,18 @@ const char* signalText(Signal s);
 int findChannel(const char* tag);  // -1 if not found
 
 // The chip and the Teensy bus behind a DAQ slot, e.g. "S1.2" ->
-// "ADS131M08 #1 · SPI". PCU bus plan for sensor list Rev B (PROPOSED):
-//   SPI  (fast)  S1..S5          5 x ADS131M08 (+1 spare), own CS + DRDY, CRC on,
-//                                shared CLKIN/SYNC, 2 kSPS: pressures, currents,
-//                                voltages, NTCs
-//   SPI  (fast)  D.0..D.7        AD7606, 8 ch simultaneous: PT-28D, VT-33, VT-12, VT-19
-//   SPI1 (slow)  R.0..R.6        7 x MAX31865 RTD
-//   SPI1 (slow)  T.0..T.7        8 x MAX31856 thermocouple
-//   SPI1 (slow)  L.0..L.2        3 x ADS1220 load cell: LT-06, LT-09, WT-34
+// "ADS131M08 #1 · SPI". PCU buses (wiring schematic Rev B.4, firmware/src/pins.h):
+//   SPI1         S1..S5          5 x ADS131M08 through decoder U6, CRC on, shared
+//                                CLKIN / SYNC, 4 kSPS: pressures, currents, voltages,
+//                                NTCs, LP-06 point levels, ZT-40 servo feedback
+//   SPI0         D.0..D.5        AD7606, 8 ch simultaneous, +-5 V, 20 kSPS: PT-28D,
+//                                VT-33, VT-12, VT-19; D.6 / D.7 IEPE bias (no channel)
+//   SPI1 (slow)  R.0..R.6        7 x MAX31865 RTD (decoder U5)
+//   SPI1 (slow)  T.0..T.7        8 x MAX31856 thermocouple (decoder U5)
+//   SPI1 (slow)  L.0..L.2        3 x ADS1220 load cell: LT-06, LT-09, WT-34 (decoder U6)
 //   HS0..HS5     pulse inputs    pump speed x 2 each, fuel flow x 2 (timer capture)
-//   A0..A5       Teensy ADC      LOX point level x 4, TVC servo feedback x 2
-//   CAN1, CAN2   VESC 1, VESC 2  one bus each, isolated transceiver (ISOW1044)
+//   A0..A3       Teensy ADC      TT-37 pack NTCs x 4
+//   CAN1         VESC 1, VESC 2  both on CAN1 (ids 1 / 2), isolated transceiver; CAN2 reserved
 //   CALC         computed        FT-14 from the LOX injector pressure drop
 // SD card on the built-in SDIO slot (not SPI). No I2C for any abort channel.
 const char* busText(const char* daq);

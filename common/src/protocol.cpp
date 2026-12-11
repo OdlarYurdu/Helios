@@ -444,7 +444,7 @@ bool decodeTelemetry(const uint8_t* p, size_t n, Telemetry& t) {
 
 bool decodeEvent(const uint8_t* p, size_t n, Event& e) {
     Reader r(p, n);
-    e.code = static_cast<EventCode>(r.u8());
+    e.code = static_cast<EventCode>(r.u8());  // uint8_t-based enum: any byte is a valid value; unknown codes show as "Event N"
     e.channel = r.u8();
     e.arg = r.u16();
     e.value = r.f32();
@@ -461,7 +461,7 @@ bool decodeAck(const uint8_t* p, size_t n, Ack& a) {
 
 bool decodeCommand(const uint8_t* p, size_t n, Command& c) {
     Reader r(p, n);
-    c.cmd = static_cast<Cmd>(r.u8());
+    c.cmd = static_cast<Cmd>(r.u8());  // uint8_t-based enum: an unknown command is answered AckResult::Unknown
     c.arg = r.u32();
     return r.ok() && r.atEnd();
 }
