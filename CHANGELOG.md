@@ -2,7 +2,15 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — PCU
+## v0.9.13 — 11 Dec — grace for go/no-go checks in the count
+
+Protocol **v10** and SD log format **4** as in v0.9.12. Flash the Teensy and
+install the console from this release together: the new key
+`count.check_hold_ms` moves the keys after it (a v0.9.12 console does not
+show this PCU's limits). Copy the new `config/helios1-limits.txt` to the SD
+card; an older file still loads and gets the built-in 50 ms, unless its
+`start.ramp_end_ms` is later than its `start.pc_check2_ms`. Wiring Rev B.4,
+HEL1-ELEC-002 Rev C.4, sensor list Rev A. 230 tests.
 
 - **Grace for a go/no-go check in the count.** In TERMINAL a check that goes
   red now aborts once it has stayed red for 50 ms (new key
