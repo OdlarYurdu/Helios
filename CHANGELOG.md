@@ -2,6 +2,25 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased — 11 Dec — HEL1-ELEC-002 Rev C.4
+
+Documents only; software v0.9.6 and wiring Rev B.4 unchanged.
+
+- **HEL1-ELEC-002 Rev C.4** (EN + AZ, md / docx / pdf) replaces C.3: §0.2
+  table C.3 → C.4; decisions 14–16 (contactors watched until SAFING, no
+  valve on a 24V_AUX output, the two motor strings share CAN_GND); §6.2.1
+  RMS every 10 ms; §6.4 OUT15 not cut by the E-stop, open load only on live
+  outputs; §6.5 pulse median and the K1 / K2 aux watch; §6.6.1 the TPS3431
+  has no SET0; §6.6.3 and open item 4 a filter for a remote WDT RESET; new
+  open items 16 (Pc check at T+1.0 s, P1 / P2), 17 (CAN power, EL),
+  18 (DIO_INT pull-up, EL).
+- Pc check: raising `start.pc_check2_bar` to the 18.2 bar floor was tried
+  and dropped. In the stand model Pc is still rising at T+1.0 s, and the
+  floor's 20 ms hold lets a slower start through (fuel pump at 24 krpm:
+  18.1 bar at T+1.0 s, 18.2 about 15 ms later). Kept at 16; open item 16.
+- References to Rev C.3 in the code comments, README, HANDOFF, the review
+  request and `build_docs.sh` now say Rev C.4.
+
 ## v0.9.6 — 11 Dec — outside review: contactor watch, sliding RMS; ERC on Rev B.4
 
 Protocol **v8**, SD log format **4** and the limits keys as before: a v0.9.5

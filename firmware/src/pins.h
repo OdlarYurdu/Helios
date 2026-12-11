@@ -1,4 +1,4 @@
-// HELIOS 1 PCU — Teensy 4.1 pin map: wiring schematic Rev B.4, HEL1-ELEC-002 Rev C.3 §6.3
+// HELIOS 1 PCU — Teensy 4.1 pin map: wiring schematic Rev B.4, HEL1-ELEC-002 Rev C.4 §6.3
 // (hardware/wiring, sheet PCU, A5 carrier). Pin numbers are Teensy 4.1 pin
 // numbers. Change a pin here only together with the schematic.
 #pragma once

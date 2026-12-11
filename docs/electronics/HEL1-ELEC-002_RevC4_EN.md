@@ -4,14 +4,14 @@
 
 | | |
 |---|---|
-| Document | **HEL1-ELEC-002 Rev C.3** (English). Azerbaijani version: HEL1-ELEC-002_RevC3_AZ |
+| Document | **HEL1-ELEC-002 Rev C.4** (English). Azerbaijani version: HEL1-ELEC-002_RevC4_AZ |
 | Date | 11 December 2026 |
 | Prepared by | Electronics team (Hacı Aşurov + teammate) |
-| Replaces | Rev C.2 (11 Dec 2026), Rev C.1 and Rev C (10 Dec 2026). Like Rev C, it replaces §5.2 and §6.2–6.6 of Rev A (11 Nov 2026) and adds step 7 to §7.5. All other sections of Rev A stay, with the notes in §0.4. |
-| Based on | Sensor list Rev B (1 Dec 2026); wiring schematic Rev B.4 (KiCad, 11 sheets); PCU software v0.9.5 |
+| Replaces | Rev C.3 and Rev C.2 (11 Dec 2026), Rev C.1 and Rev C (10 Dec 2026). Like Rev C, it replaces §5.2 and §6.2–6.6 of Rev A (11 Nov 2026) and adds step 7 to §7.5. All other sections of Rev A stay, with the notes in §0.4. |
+| Based on | Sensor list Rev B (1 Dec 2026); wiring schematic Rev B.4 (KiCad, 11 sheets); PCU software v0.9.6 |
 | Where to find it | GitHub **OdlarYurdu/Helios**, folder `docs/electronics/`: Markdown source, Word and PDF, in English and Azerbaijani. Schematic: `hardware/`. Software: `common/`, `firmware/`, `gui/`. |
 
-> **Why "Rev C.3".** Rev C was reviewed against the schematic and the software on 10 Dec; three things were fixed in Rev C.1. Rev C.2 corrected the live-zero rule and added the IEPE bias read-back. A review of software v0.9.4 then found two hardware errors that the tests could not see: the AD7606 convert signal was on a Teensy pin without PWM, and the A20 output buffers were enabled the wrong way round. Rev C.3 records the fixes of schematic Rev B.4 (§0.2). Everything else is unchanged. The name Rev C was chosen because the sensor list is at Rev B and the schematic at Rev B…B.4: there is no ELEC-002 Rev B, so nobody mixes them up.
+> **Why "Rev C.4".** Rev C was reviewed against the schematic and the software on 10 Dec; three things were fixed in Rev C.1. Rev C.2 corrected the live-zero rule and added the IEPE bias read-back. A review of software v0.9.4 then found two hardware errors that the tests could not see: the AD7606 convert signal was on a Teensy pin without PWM, and the A20 output buffers were enabled the wrong way round; Rev C.3 records the fixes of schematic Rev B.4. An outside review of software v0.9.5 followed. Rev C.4 records what software v0.9.6 changed after it (contactors watched for the whole run, faster vibration RMS, filtered pulse inputs) and the new open items (§0.2). The schematic is still Rev B.4. The name Rev C was chosen because the sensor list is at Rev B and the schematic at Rev B…B.4: there is no ELEC-002 Rev B, so nobody mixes them up.
 
 ## 0. Summary
 
@@ -19,7 +19,7 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 
 ### 0.1 What changed since Rev A
 
-| § | Topic | Rev A (11 Nov) | Rev C … C.3 (10–11 Dec) |
+| § | Topic | Rev A (11 Nov) | Rev C … C.4 (10–11 Dec) |
 |---|---|---|---|
 | 5.2 | Channel list | 46 signals from the 39-ID list | 78 channels from Sensor list Rev B: doubled critical sensors, PT-28 + 2 × PT-29 voted 2-of-3, LP-06 point levels, ZT-40 servo feedback |
 | 6.2 | Converters | 5 × ADS131M08 (one at 32 kSPS) + 6 × MAX31865 | 5 × ADS131M08 at 4 kSPS + AD7606 at 20 kSPS + 3 × ADS1220 + 7 × MAX31865 + 8 × MAX31856 |
@@ -30,6 +30,19 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 | 7.5 | Checkout | — | New step 7: watchdog trip test |
 
 ### 0.2 What changed after Rev C
+
+**Rev C.3 → Rev C.4 (11 Dec 2026)**
+
+An outside review checked software v0.9.5, the schematic and this document. Each finding was checked against the code, the netlist and the datasheets; the real ones are fixed in software v0.9.6. The schematic is unchanged (Rev B.4).
+
+| § | Rev C.3 said | Rev C.4 says | Why |
+|---|---|---|---|
+| 6.5 | IN4 / IN5 = "contactor K1 / K2 closed", checked once after the pre-charge | The aux contacts are **watched from the pre-charge until SAFING**. Open for 200 ms (`precharge.contactor_confirm_ms`) → abort "contactor failed" (hot abort in START / MAINSTAGE), and that contactor is no longer driven | A contactor that dropped out after the pre-charge was not seen: the pre-charge check stayed green and FIRE was allowed. Driving it again would close it onto an empty ESC bank |
+| 6.2.1 | AD7606: rms over 50 ms | rms over 50 ms, **a new value every 10 ms** (5 blocks of 10 ms) | In fixed 50 ms blocks the VT-33 limit (20 ms hold) saw a burst up to 50 ms late |
+| 6.5 | Pulse inputs at ~433 Hz | Speed = **median of the last 5 periods** | One noise edge between two real ones gives two short periods; it could have shown as an overspeed |
+| 6.4, 6.4.1 | OUT15 spare on 24V_AUX; open load = on but < 20 mA | OUT15 is **not cut by the E-stop: never a valve on it**. Open load is reported only for outputs that can draw current (DO_EN not held, supply switch on) | A purge valve was planned on OUT15. A valve with its VALVES switch off was reported "open" |
+| 6.6.1 | TPS3431, SET1 = DO_EN | Same; the part has **no SET0 pin** (8 pins: VDD, CWD, EN, GND, SET1, WDI, WDO, ENOUT) | The review asked for SET0 to be tied low. That pin belongs to the TPS3430 (window watchdog) |
+| 1, 11, App. A | Software v0.9.5 | Software v0.9.6; open items 4 (filter) and 16–18 | |
 
 **Rev C.2 → Rev C.3 (11 Dec 2026)**
 
@@ -62,7 +75,7 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 
 ### 0.3 Decisions recorded here
 
-These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B.2 → B.3 → B.4), of Rev C and C.1, and of software v0.9.4. They are now in the schematic and the software.
+These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B.2 → B.3 → B.4), of Rev C and C.1, of software v0.9.4 and of the outside review of v0.9.5. They are now in the schematic and the software.
 
 1. Watchdog time 57–69 ms instead of 10 ms. The TPS3431 cannot go shorter: 100 pF is its smallest CWD. We accept it (reasons in §6.6.2).
 2. Watchdog latch U9 (74LVC1G74 + 74LVC1G08) and push-button S2 WDT RESET on the PCU box. After a trip the outputs stay off until S2 or power-off.
@@ -77,6 +90,9 @@ These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B
 11. **New in C.2:** IEPE bias read-back (schematic Rev B.3). R70 / R71 (470 kΩ / 100 kΩ 1 % + 100 nF) take the DC bias of PT-28D / VT-33 at the A18 terminal to AD7606 inputs 7 / 8 (D.6 / D.7). Bias < 3 V = short, > 20 V = broken wire. Both thresholds are placeholders until the sensor datasheets arrive; the divider ratio is measured on the bench.
 12. **New in C.3:** FAST_CONVST on pin 28 (FlexPWM3_1_B), CS_A0 on pin 30. A clock pin must be checked against the Teensy core's PWM table, not only against the pinout drawing: the firmware now refuses to build if CONVST is not on a PWM pin. Pin 29 (CS_A1) shares FlexPWM3 submodule 1 with pin 28 and stays a plain GPIO.
 13. **New in C.3:** A20 buffer enable = NOT DO_EN_HW (U4 74LVC1G04) with a 10 k pull-up on /OE. Any fault on this path (DO_EN low, watchdog trip, U4 missing) leaves the buffers off and every output off.
+14. **New in C.4:** a contactor must stay closed once its aux contact has confirmed it. From the pre-charge until SAFING, its aux contact open for `precharge.contactor_confirm_ms` (200 ms; shorter chatter from vibration is ignored) aborts the test, and the PCU stops driving that contactor.
+15. **New in C.4:** only HL1, HA1 and the spare OUT15 are on 24V_AUX, which the E-stop does not cut. No valve may go on an AUX output. A purge valve needs an output on 24V_VALVE (A20 board and `io.cpp`).
+16. **New in C.4 (not changed):** the two motor channels share one reference through CAN_GND: the CAN ground of each VESC is its battery negative. This is how VESCs are wired on a common bus. No current flows through CAN_GND, because the two channels have no second connection. The two strings are floating against signal 0 V, not against each other.
 
 ### 0.4 What this document does not change
 
@@ -91,7 +107,7 @@ These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B
 |---|---|
 | Sensor list Rev B (1 Dec 2026) | Sensor IDs, ranges, parts, which sensors are doubled. It is the latest sensor list and wins over Rev A §5.2. |
 | Wiring schematic Rev B.4 (11 Dec 2026) | Boards, chips, nets, pin map. 11 sheets. KiCad ERC (`--severity-all`): 0 violations on Rev B.4 (KiCad 10.0.8, 11 Dec; report in `hardware/wiring/erc/`). All symbol pins are passive, so ERC checks connectivity only; the pin map is checked by netlist compare (B.4 against B.3: only FAST_CONVST and CS_A0 moved) and by `pins.h`. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
-| PCU software v0.9.5 | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
+| PCU software v0.9.6 | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
 | Datasheets | TI TPS3431 (watchdog time), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 and MAX31856, TI AMC1311B. |
 
 ## 5.2 Channel list (78 channels)
@@ -246,7 +262,7 @@ Tags ending in -1 / -2 or A / B are the two units of a doubled sensor. The two u
 | TT-38 / TT-39 NTC | 10 k pull-up to +5V_REF, 4:1 divider | Open wire detected |
 | ZT-40 pot | 0.5 V = −10°, 4.5 V = +10° | < 0.1 V or > 4.9 V = fault |
 | LP-06 point level | 1N4148 diode at 100 µA | Wet at ≥ 0.80 V |
-| AD7606 | ±5 V range. IEPE (PT-28D, VT-33) through A18 (4 mA, 24 V, AC-coupled output), ADXL1001 (VT-12, VT-19), 20 kSPS | rms over 50 ms; ADXL DC level outside 0.5–4.5 V = fault; any input at full scale = short. Full scale is a **peak**: PT-28D 69 bar pk, VT-33 500 g pk (§11 item 14) |
+| AD7606 | ±5 V range. IEPE (PT-28D, VT-33) through A18 (4 mA, 24 V, AC-coupled output), ADXL1001 (VT-12, VT-19), 20 kSPS | rms over 50 ms, a new value every 10 ms; ADXL DC level outside 0.5–4.5 V = fault; any input at full scale = short. Full scale is a **peak**: PT-28D 69 bar pk, VT-33 500 g pk (§11 item 14) |
 | IEPE bias read-back (D.6, D.7) | R70 / R71: 470 kΩ / 100 kΩ 1 % + 100 nF from the A18 terminal. With the AD7606's 1 MΩ input the ratio is ≈ 0.162 (24 V → 3.9 V); setting `dyn.iepe_bias_divider`, **measure on the bench**. Load on the 4 mA source < 20 µA | Bias < 3 V = short, > 20 V = broken wire (an open input sits at the 24 V compliance, ≈ 22–23 V). **PLACEHOLDERS** (`dyn.iepe_short_below_v`, `dyn.iepe_open_above_v`) until the sensor datasheets; typical bias 8–12 V |
 | ADS1220 | Bridge, gain 128, ratiometric | Level from empty / full mV/V; thrust from zero |
 | TT-37 NTC | 10 k pull-up to 3.3 V on A5 | Open and short detected |
@@ -320,13 +336,13 @@ The output map is the same as Rev A. What is new is the hardware behind it.
 | OUT12 | KP2 | Pre-charge relay, PU2 channel | 24V_ARM | open |
 | OUT13 | HL1 | Beacon | 24V_AUX | off |
 | OUT14 | HA1 | Siren | 24V_AUX | off |
-| OUT15 | — | Spare | 24V_AUX | — |
+| OUT15 | — | Spare. **Not cut by the E-stop: never a valve** | 24V_AUX | — |
 
 ### 6.4.1 Hardware
 
 - Chain: U1 TCA9555 (I2C 0x20) → U2, U3 74HC541 buffers → 16 × BTT6050-1ERA (Infineon PROFET+ 24 V, one channel per chip, own IS pin). 10 k pull-down on every IN; DEN tied high through 10 k.
 - Buffer enable (schematic Rev B.4): the 74HC541 /OE is active low, so it is driven by **NOT DO_EN_HW** through U4 74LVC1G04, with a 10 k pull-up on /OE. DO_EN_HW high → /OE low → the buffers pass the TCA9555 levels. DO_EN_HW low (DO_EN low, watchdog trip, U9 latched, PCU off) → /OE high → buffers Hi-Z → the 10 k pull-downs hold every BTT6050 IN low → all outputs off. U4 missing or its output open → the pull-up keeps /OE high → all off.
-- Current read-back: IS → 1.2 kΩ 0.1 % to 0 V → 2 × ADS7828 (Vref 2.5 V). kILIS = 1500 typ, so 1.25 A per volt (setting `io.is_amps_per_volt`). The spread is large (about ±50 % near 50 mA), so the read-back tells load present / open / fault, not an exact current.
+- Current read-back: IS → 1.2 kΩ 0.1 % to 0 V → 2 × ADS7828 (Vref 2.5 V). kILIS = 1500 typ, so 1.25 A per volt (setting `io.is_amps_per_volt`). The spread is large (about ±50 % near 50 mA), so the read-back tells load present / open / fault, not an exact current. "Open load" (on for 200 ms, under 20 mA) is reported only for an output that can draw current: DO_EN not held by the watchdog latch and its supply switch on (E-stop chain and VALVES / IGNITER / ARM, read on A21).
 - Why the clamp: in a switch fault the IS pin pushes 6–40 mA. On 1.2 kΩ that is 7–48 V, which would kill the ADS7828.
 - Clamp per channel: BZT52C5V6 zener (SOD-123, 370–500 mW; alternative MMSZ5232B) to 0 V, then 10 kΩ in series, BAT54S to 3.3 V / 0 V and 100 nF at the ADC input. In a fault the zener carries about 35 mA × 5.6 V ≈ 0.20 W continuously; a SOT-23 part (250 mW) was too close to its limit.
 - 680 Ω bleeder on the A20 3.3 V rail: the LDO cannot sink the up to 3.7 mA that the clamps push into the rail.
@@ -356,7 +372,9 @@ The output map is the same as Rev A. What is new is the hardware behind it.
 | HS4 · pin 37 | ST-19-2 | Fuel pump speed (2), new |
 | HS5 · pin 33 | FT-21-2 | Fuel flow (2), new |
 
-At 26 krpm and one pulse per turn a speed pickup gives about 433 Hz, well inside what the comparators and timers handle.
+At 26 krpm and one pulse per turn a speed pickup gives about 433 Hz, well inside what the comparators and timers handle. The speed is the median of the last 5 periods: one noise edge between two real ones (two short periods) does not move it; a real change shows after 3 periods (about 7 ms at 26 krpm).
+
+**K1 / K2 aux (IN4, IN5).** During the pre-charge each contactor must report closed within 200 ms of being switched on. After that the PCU keeps watching: an aux contact that stays open for 200 ms (`precharge.contactor_confirm_ms`) aborts the test (hot abort in START / MAINSTAGE) and that contactor is no longer driven, so it cannot close again onto an empty ESC bank. Shorter openings (chatter from vibration) are ignored.
 
 ## 6.6 Hard-wired safety chain and watchdog
 
@@ -377,7 +395,7 @@ At 26 krpm and one pulse per turn a speed pickup gives about 433 Hz, well inside
 ![Figure 1 — Watchdog path (sheet PCU). Red: the path that turns the outputs off without software.](fig_watchdog_EN.png)
 
 1. The firmware toggles WDT_KICK (pin 5) once at the end of every 1 ms loop, never from a timer interrupt (an interrupt keeps running when the loop hangs).
-2. U3 is a TPS3431 with CWD = 100 pF C0G: timeout 57–69 ms (63 ms typical). SET1 = DO_EN, so U3 only watches while the firmware has enabled the outputs.
+2. U3 is a TPS3431 with CWD = 100 pF C0G: timeout 57–69 ms (63 ms typical). SET1 = DO_EN, so U3 only watches while the firmware has enabled the outputs. SET1 is the part's only mode pin (it has no SET0; EN is tied to +3V3_PCU, ENOUT is not used).
 3. No edge for 57–69 ms → WDO goes low → it clears latch U9 (74LVC1G74, D and CLK tied to 0 V): Q = 0.
 4. DO_EN_HW = DO_EN AND Q (74LVC1G08) goes low → A20 turns every output off: main valves close, vents open, contactors open, igniter off.
 5. WDO lets go by itself after about 200 ms; U9 does not. Without the latch a hung loop would switch the valves on and off again every few hundred ms.
@@ -395,7 +413,7 @@ At 26 krpm and one pulse per turn a speed pickup gives about 433 Hz, well inside
 - S2 is a guarded push-button on the PCU box. It pulls /PRE of U9 low and sets Q = 1 again.
 - Press S2 only when the console shows live telemetry and the "Watchdog latched" alarm. If the loop is still hung, the watchdog trips again within 57–69 ms.
 - After S2 the outputs come back only as the sequencer commands them. A test that was running has already aborted.
-- Proposal, not decided: a second reset button in the operator box over W13 core 7 (spare). It would send 24 V; at the pad end an opto-coupler drives /PRE. Then nobody needs to walk to the stand after a trip. The team decides (§11 item 4).
+- Proposal, not decided: a second reset button in the operator box over W13 core 7 (spare). It would send 24 V; at the pad end an opto-coupler drives /PRE through a series resistor and an RC filter, so noise on the long cable cannot release the latch. Then nobody needs to walk to the stand after a trip. The team decides (§11 item 4).
 
 ## 7.5 Checkout before first power — step 7
 
@@ -411,14 +429,14 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 6. Press S2 WDT RESET: `wdt` shows `OK`. The load stays off until a new `out V10 on`.
 7. **Fail:** the terminal prints `FAIL` (no trip within 500 ms), or DO_EN_HW falls outside 57–69 ms, or the load comes back by itself. Do not flash the PCU firmware until it is fixed.
 
-## 11. Open items after Rev C.3
+## 11. Open items after Rev C.4
 
 | # | Item | Who |
 |---|---|---|
 | 1 | Hardware is not built and the firmware has never run on a real Teensy. Bring up bus by bus with the bench firmware (`firmware/BENCH.md`): AD7606 SPI mode, CONVST 20 kHz, +5V_REF = 5.00 V ± 5 %. | EL |
 | 2 | Board-level schematics and PCBs for AFE-S1…S5, A10, A20, A21 and the A5 carrier. This document fixes their channels and interfaces only. | EL |
 | 3 | Order 6 × ADS131M08IPBS (5 + 1 spare) early, together with the other long-lead parts. Plan B: ADS131M04. | EL |
-| 4 | Remote watchdog reset over W13 core 7 (§6.6.3): yes or no. | EL |
+| 4 | Remote watchdog reset over W13 core 7 (§6.6.3): yes or no. If yes: opto-coupler, series resistor and RC filter at U9 /PRE (noise must not release the latch). | EL |
 | 5 | IT-36 start current is above 250 A: check fuse (200 → 300 A?), 6 AWG lead and the 300 A / 300 ms START window. | EL + pump team |
 | 6 | PT-11 and PT-18: order absolute (bar(a)) sensors for NPSH, or add a barometer. Check gauge / absolute for every transmitter. | EL |
 | 7 | TT-37 NTC part (10 k, β 3950 assumed). | EL |
@@ -430,6 +448,9 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 | 13 | **New:** IEPE bias. Get the PT-28D and VT-33 datasheets (bias voltage, A18 compliance) and set `dyn.iepe_short_below_v` / `dyn.iepe_open_above_v`. Measure `dyn.iepe_bias_divider`: a known voltage on the A18 terminal, read D.6 / D.7 with the bench `status` command. (KiCad ERC on Rev B.4: done, 0 violations.) | EL |
 | 14 | **New:** VT-33 crest factor. The AD7606 clips at 500 g pk (10 mV/g, ±5 V). A sine reaches that at 350 g rms, but broadband vibration has a crest factor of 3–5, so VT-33 may clip at 100–165 g rms, near its 150 g rms redline. A clipped window reads "Short", which also aborts: safe, but maybe early. Ask the injector team for the expected spectrum; if needed, use a lower-sensitivity sensor or attenuate on A18. PT-28D (69 bar pk) is display only. | EL + injector team |
 | 15 | **New:** bench check of FAST_CONVST: 20 kHz on pin 28 with an oscilloscope, and the bench `status` count of AD7606 conversions rising by about 20 000 a second. | EL |
+| 16 | **New in C.4:** Pc check at T+1.0 s (`start.pc_check2_bar` 16 bar(a), from ELEC-001) and the MAINSTAGE floor (PT-28 group, 18.2 bar(a), 20 ms). Between 16 and 18.2 bar the stand enters MAINSTAGE and must cross 18.2 within 20 ms, else it aborts. In the stand model Pc is still rising at T+1.0 s: 19.3 bar(a) nominal, 18.1 bar(a) with the fuel pump at 24 krpm, which crosses 18.2 about 15 ms later. So the 20 ms hold works as a short grace; raising the check to 18.2 would abort that burn. Kept as it is. P1 / P2: confirm the Pc rise time and decide whether the check moves (for example 18.2 bar at T+1.1 s). | P1 / P2 |
+| 17 | **New in C.4:** CAN power. The bus side of U2 takes its 5 V from VESC 1 only (A2 CAN_5V not connected). With channel 1 down (LK1 pulled, FU1 blown) VESC 2 has no CAN either, and VESC 2 is only reachable once VESC 1 is powered. Option: feed the bus side of U2 from an isolated DC-DC on the PCU. | EL |
+| 18 | **New in C.4:** DIO_INT (pin 24) has only the Teensy's internal pull-up. Add 4.7–10 kΩ to +3V3_PCU on A5. Safety does not depend on it: A21 is also read every 10 ms. | EL |
 
 ## Appendix A. Where everything is in the repository
 
@@ -444,4 +465,5 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 | Limits and settings (abort limits, dividers, `batt.broken_below_v`, `dyn.iepe_*`) | `config/helios1-limits.txt`, explained in `docs/LIMITS.md` |
 | Bench firmware and its commands (`wdt trip`, `status` with the IEPE bias) | `firmware/BENCH.md` |
 | Overview for a new team member | `docs/HANDOFF.md` |
+| Outside review: request, and what v0.9.6 changed | `docs/REVIEW_REQUEST_AZ.md`, `CHANGELOG.md` (v0.9.6) |
 | Rebuild these documents | `tools/docgen/build_docs.sh` |

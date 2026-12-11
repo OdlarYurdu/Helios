@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.6 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.3.
+first, then the files it points to. State as of **v0.9.6 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -262,7 +262,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
    after a watchdog trip. Now /OE = NOT DO_EN_HW through U4 74LVC1G04, with a
    10 k pull-up on /OE (U4 missing or open = buffers Hi-Z = all off).
 3. "PROPOSED" pin notes and `*` marks removed: the pin map is final
-   (HEL1-ELEC-002 Rev C.3 §6.3).
+   (HEL1-ELEC-002 Rev C.4 §6.3).
 4. **ERC on Rev B.4:** KiCad 10.0.8, `kicad-cli sch erc --severity-all`,
    11 Dec: **0 errors, 0 warnings** on all 11 sheets. Reports:
    `hardware/wiring/erc/erc_B4.json` and `.rpt`. KiCad skips four checks by
@@ -399,7 +399,7 @@ regenerate the example file.
 13. A20/A21 are our own design: build and verify against the schematic.
 14. Owed by other teams: valve types/coil power (S3), spark-unit interface and igniter confirmation method (Deputy CE), motor/ESC/pump curve (pump team), TVC (S1).
 15. **VT-33 crest factor:** AD7606 full scale is 500 g pk; broadband vibration (crest factor 3–5) clips at 100–165 g rms, near the 150 g rms redline (clipped = Short = abort). Check with the injector team.
-16. **Pc check at T+1.0 s vs the MAINSTAGE floor (P1/P2):** `start.pc_check2_bar` is 16 bar(a) (ELEC-001), the PT-28 floor 18.2 bar(a) with 20 ms. Between 16 and 18.2 the stand enters MAINSTAGE and aborts 20 ms later (the result is an abort either way, only the reason differs). Decide: raise the check to ≥ 18.2, or give the floor a short settle time at MAINSTAGE entry.
+16. **Pc check at T+1.0 s vs the MAINSTAGE floor (P1/P2):** `start.pc_check2_bar` is 16 bar(a) (ELEC-001), the PT-28 floor 18.2 bar(a) with 20 ms. Between 16 and 18.2 the stand enters MAINSTAGE and must cross 18.2 within the 20 ms hold. In the stand model Pc is still rising at T+1.0 s (19.3 nominal; 18.1 with the fuel pump at 24 krpm, past 18.2 about 15 ms later), so the hold works as a short grace: raising the check to 18.2 aborted that burn (tried, tests failed). Kept; P1/P2 to confirm the Pc rise time (Rev C.4 §11 item 16).
 17. **CAN bus side power (EL):** U2's bus side takes its 5 V from VESC 1 only (A2 CAN_5V not connected), and both VESCs' CAN grounds are their B- (the two motor strings share a reference through CAN_GND; no current flows, there is no second path). With channel 1 down (LK1 pulled, FU1 blown) VESC 2 has no CAN either. Option: feed U2's bus side from an isolated DC-DC on the PCU.
 18. **Small hardware items (EL):** external 4.7–10 k pull-up on DIO_INT on A5 (today the Teensy's internal one; A21 is also polled every 10 ms); if the remote WDT RESET over W13 core 7 is built, add a series resistor and an RC filter at U9 /PRE; OUT15 is on 24V_AUX (not cut by the E-stop): no valve on it.
 
@@ -422,6 +422,6 @@ regenerate the example file.
 | Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
 
 Source documents the numbers come from: Sensor list Rev B (1 Dec 2026),
-HEL1-ELEC-002 Rev C.3 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
+HEL1-ELEC-002 Rev C.4 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
 and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026), HEL1-ELEC-001 Rev A (5 Nov 2026), pump team
 (26 krpm, Dec 2026), wiring schematic Rev B.4 (11 Dec 2026).
