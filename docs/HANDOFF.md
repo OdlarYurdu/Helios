@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.0 (released 10 Dec 2026)**.
+first, then the files it points to. State as of **v0.9.5 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.3.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 

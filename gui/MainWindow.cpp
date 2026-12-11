@@ -450,7 +450,7 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     const Telemetry last = last_;
     last_ = t;
     have_ = true;
-    const double now = clock_.elapsed() / 1000.0;
+    const double now = static_cast<double>(clock_.elapsed()) / 1000.0;
     history_.add(now, t.value);
 
     // Limits the PCU uses (if known here) -> limit lines and near-limit colours.
@@ -752,7 +752,7 @@ void MainWindow::refreshHeader() {
         const bool on = (clock_.elapsed() / 500) % 2;
         linkLabel_->setStyleSheet(QStringLiteral("background:%1; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;")
                                       .arg(on ? QStringLiteral("#c62828") : QStringLiteral("#7a1c1c")));
-        const QString ageText = have_ && age >= 0 ? QStringLiteral("no data for %1 s").arg(age / 1000.0, 0, 'f', 1)
+        const QString ageText = have_ && age >= 0 ? QStringLiteral("no data for %1 s").arg(static_cast<double>(age) / 1000.0, 0, 'f', 1)
                                                   : QStringLiteral("no data yet");
         linkLabel_->setText(QStringLiteral("LINK DOWN · %1").arg(ageText));
         if (have_) {

@@ -13,8 +13,8 @@ HEL1-ELEC-002 Rev A (11 Nov 2026); it adds step 7 to §7.5. What changed
 from Rev C, C.1, C.2 and C.3 is in §0.2 of the document. It matches wiring
 schematic Rev B.4 and PCU software v0.9.5.
 
-The Azerbaijani version of Rev C as the team sent it is not in `original/`
-yet (only the English PDF was received).
+Only the English original of Rev C is kept: the Azerbaijani text of today's
+revision is `HEL1-ELEC-002_RevC3_AZ`, which is the one to use.
 
 ## Rebuild
 

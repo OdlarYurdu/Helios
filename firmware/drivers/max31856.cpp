@@ -6,13 +6,16 @@ float Max31856::decodeTc(uint8_t h, uint8_t m, uint8_t l) {
     // 19-bit two's complement in bits 23..5, LSB = 2^-7 °C.
     uint32_t v = (static_cast<uint32_t>(h) << 16) | (static_cast<uint32_t>(m) << 8) | l;
     if (v & 0x800000u) v |= 0xFF000000u;
-    const int32_t counts = static_cast<int32_t>(v) / 32;  // exact: low 5 bits are 0
+    // Clear the 5 unused bits before dividing: '/' rounds toward zero, so a
+    // negative reading with stray low bits would come out 1 LSB too warm.
+    const int32_t counts = static_cast<int32_t>(v & ~0x1Fu) / 32;
     return static_cast<float>(counts) / 128.0f;
 }
 
 float Max31856::decodeCj(uint8_t h, uint8_t l) {
     // 14-bit two's complement in bits 15..2, LSB = 2^-6 °C.
-    const int16_t v = static_cast<int16_t>(static_cast<uint16_t>((h << 8) | l));
+    // Unused bits 1..0 cleared first (see decodeTc), then exact: v / 4 has no remainder.
+    const int16_t v = static_cast<int16_t>(static_cast<uint16_t>(((h << 8) | l) & 0xFFFC));
     return static_cast<float>(v / 4) / 64.0f;
 }
 

@@ -11,6 +11,20 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   so ERC covers connectivity, not drivers.
 - HEL1-ELEC-002 Rev C.3 (EN + AZ), HANDOFF and `README_EasyEDA.txt` say so;
   open item 13 keeps only the IEPE datasheet and divider work.
+- Full check (11 Dec): fresh build with `-Wall -Wextra -Wpedantic -Wshadow
+  -Wconversion`, all 9 test programs also under AddressSanitizer and
+  UBSan, clang-tidy (`clang-analyzer-*`, `bugprone-*`), the schematic
+  netlist against `pins.h` and against the pin table of HEL1-ELEC-002 §6.3
+  (all 42 pins match), every relative link in the Markdown files.
+- **MAX31856 fix:** the thermocouple and cold-junction readings ignored the
+  unused low bits only by dividing, and C++ division rounds toward zero, so
+  a negative reading with those bits set came out 1 LSB too warm
+  (0.0078 °C TC, 0.0156 °C CJ). The bits are now cleared first; 4 new checks.
+- Console: two `qint64` → `double` conversions made explicit (no change).
+- Stale text: README said wiring Rev B.3 for the firmware, HANDOFF said
+  "state as of v0.9.0", LIMITS.md said the AFE parts are from Rev B.2.
+  The original Azerbaijani Rev C is no longer asked for: Rev C.3 AZ is the
+  one to use.
 
 ## v0.9.5 — 11 Dec — AD7606 CONVST on a PWM pin (wiring Rev B.4)
 

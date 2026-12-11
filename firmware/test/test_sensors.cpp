@@ -189,6 +189,11 @@ TEST(tc_decode) {
     CHECK_NEAR(Max31856::decodeTc(0xF0, 0x60, 0x00), -250.0f, 1e-3f);   // datasheet table
     CHECK_NEAR(Max31856::decodeCj(0x19, 0x00), 25.0f, 1e-4f);
     CHECK_NEAR(Max31856::decodeCj(0xEC, 0x00), -20.0f, 1e-4f);
+    // Unused low bits set: ignored, also for negative values (no round-toward-zero).
+    CHECK_NEAR(Max31856::decodeTc(0xFF, 0xFF, 0xFF), -0.0078125f, 1e-7f);
+    CHECK_NEAR(Max31856::decodeTc(0x00, 0x00, 0x3F), 0.0078125f, 1e-7f);
+    CHECK_NEAR(Max31856::decodeCj(0xFF, 0xFF), -0.015625f, 1e-7f);
+    CHECK_NEAR(Max31856::decodeCj(0x19, 0x03), 25.0f, 1e-4f);
 }
 
 TEST(tc_reads_throat_temperature) {

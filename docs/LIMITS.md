@@ -140,7 +140,7 @@ values.
 
 ## Signal conditioning (PCU drivers)
 
-The parts of the AFE boards in the wiring schematic Rev B.2 ([`hardware/`](../hardware/));
+The parts of the AFE boards in the wiring schematic Rev B.4 ([`hardware/`](../hardware/));
 see [firmware/SENSORS.md](../firmware/SENSORS.md) for how each signal is read.
 
 | Keys | Built-in | Sensors |
