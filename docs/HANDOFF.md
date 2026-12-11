@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.9 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.10 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -279,7 +279,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.9)
+## 4. Software state (v0.9.10)
 
 ### 4.1 Firmware architecture
 
@@ -396,6 +396,14 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   `tools/analysis/helios1_analyze.py` and a scripted simulator run in CI;
   console replay (`--replay LOG.H1L`); PROTOCOL.md version line fixed;
   218 tests. Log format 4, pins, channels and settings keys unchanged.
+- **v0.9.10:** HEL1-ELEC-001 / -002 Rev A archived in
+  `docs/electronics/original/` with a status note per section (gap G4);
+  nine differences from Rev A recorded (D1–D9). Electronics decisions:
+  a VESC fault code blocks FIRE and aborts from TERMINAL on (protocol v10,
+  `AbortReason::VescFault`, `check::VescOk`); a tank above its limit in a
+  burn or in SHUTDOWN closes He V1 at once and vents once the mains are
+  closed; D4, D5 kept. 223 tests. Log format 4, pins, channels and settings
+  keys unchanged.
 
 ### 4.4 Build and test
 
