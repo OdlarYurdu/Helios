@@ -1,6 +1,6 @@
 // HELIOS 1 — shared enums: sequencer states, commands, events.
 //
-// States follow HEL1-ELEC-001 Rev A §8 (kept valid by HEL1-ELEC-002 Rev C.3).
+// States follow HEL1-ELEC-001 Rev A §8 (kept valid by HEL1-ELEC-002 Rev C.4).
 #pragma once
 
 #include <cstdint>

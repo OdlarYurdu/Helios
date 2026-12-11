@@ -26,7 +26,7 @@ partlayış və ya yanğın ola bilər.
 |---|---|
 | Proqram | v0.9.6 |
 | Sxem | Rev B.4 |
-| Sənəd | HEL1-ELEC-002 Rev C.3 |
+| Sənəd | HEL1-ELEC-002 Rev C.4 |
 | Protokol | v8 |
 | SD log formatı | 4 |
 
@@ -49,7 +49,7 @@ Testlər PC-də, saxta (fake) çiplərlə və sadə stend modeli ilə işləyir.
 | Testlər | `tests/`, `firmware/test/` (200 test, 9 proqram) |
 | Naqil sxemi (KiCad, 11 vərəq) | `hardware/wiring/*.kicad_sch`, PDF: `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
 | ERC hesabatı | `hardware/wiring/erc/erc_B4.rpt` |
-| Elektronika sənədi (EN + AZ) | `docs/electronics/HEL1-ELEC-002_RevC3_EN.md` / `_AZ.md` (+ .docx, .pdf) |
+| Elektronika sənədi (EN + AZ) | `docs/electronics/HEL1-ELEC-002_RevC4_EN.md` / `_AZ.md` (+ .docx, .pdf) |
 | Dəyişikliklərin tarixçəsi | `CHANGELOG.md` |
 
 **Qurma və test:**
@@ -95,7 +95,7 @@ ERC tutmur. Belə səhvləri gözlə yoxlamaq lazımdır.
 * **Birinci xarici yoxlamanın nəticəsi (v0.9.6-da düzəldilib, CHANGELOG):** kontaktor aux izlənməsi, sürüşən RMS, impuls medianı, təkrar əmr paketi, open-load, ambient yoxlaması. Rədd edilənlər: TPS3431-də SET0 pini yoxdur; CAN_GND-dən cərəyan axmır (ikinci yol yoxdur).
 * **Komanda qərarı gözləyir:** `start.pc_check2_bar` 16 bar və Pc döşəməsi 18.2 bar(a) (P1/P2); U2-nin CAN bus tərəfi yalnız VESC 1-dən qidalanır (EL); DIO_INT pull-up, uzaq WDT RESET filtri, OUT15 E-stop-dan kənardadır (EL). HANDOFF §5, 16–18.
 
-Tam siyahı `docs/HANDOFF.md` §5-də və sənəd Rev C.3 §11-dədir.
+Tam siyahı `docs/HANDOFF.md` §5-də və sənəd Rev C.4 §11-dədir.
 
 ## 5. Nəyi yoxlamalı (vacibliyə görə)
 
@@ -112,7 +112,7 @@ Tam siyahı `docs/HANDOFF.md` §5-də və sənəd Rev C.3 §11-dədir.
    - Hər sensorun front-end-i (bölücülər, 4–20 mA şunt).
 4. **Ayar faylı.** Səhv və ya natamam fayl ARM-ı həqiqətən bloklayırmı? Sərhəd yoxlamaları və hədlərin bir-biri ilə uyğunluğu (crossCheck) düzgündürmü?
 5. **Protokol və log.** CRC, ardıcıllıq nömrəsi, köhnə paketlərin atılması, buffer sərhədləri.
-6. **Sənəd ↔ kod.** Rev C.3-dəki rəqəmlər (həddlər, pinlər, kanal siyahısı) kodla eynidirmi?
+6. **Sənəd ↔ kod.** Rev C.4-dəki rəqəmlər (həddlər, pinlər, kanal siyahısı) kodla eynidirmi?
 
 ## 6. Cavab formatı
 

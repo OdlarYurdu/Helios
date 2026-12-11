@@ -511,7 +511,7 @@ void SensorFrontend::conditionAdc(uint8_t c, float volts, Snapshot& snap) const 
         }
         case Conditioning::Divider:
             // Live zero: the pack is measured after its fuse and before K1,
-            // so 0 V is never a healthy reading (ELEC-002 Rev C.3 §6.2.1).
+            // so 0 V is never a healthy reading (ELEC-002 Rev C.4 §6.2.1).
             // Below brokenBelowV: divider wire broken, pack unplugged or
             // fuse blown. Below kIsoBrokenV: AMC1311B lost its high-side supply.
             value = volts / div;
