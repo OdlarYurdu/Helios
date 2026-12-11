@@ -70,6 +70,9 @@ the stand ([OPEN_ITEMS.md](OPEN_ITEMS.md)):
   there, and no automated tests of the screens. Tried by hand against the
   simulator ([PCU_SIM.md](PCU_SIM.md)).
 
+Each safety requirement with its source, code, tests and the bench or stand
+check that still has to show it: [TRACEABILITY.md](TRACEABILITY.md).
+
 A green CI means the software does what it was written to do and nothing
 regressed. It does not mean the stand is ready for a hot fire.
 

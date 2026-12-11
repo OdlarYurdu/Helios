@@ -25,6 +25,13 @@ file are as in v0.9.8.
 - **CI `firmware`**: Teensy memory table in the job summary
   (`tools/ci/teensy_memory.py`); fails when less than 32 KB of RAM1 is left
   for the stack. Today: PCU 59.3 KB, bench 93.7 KB.
+- **[docs/TRACEABILITY.md](docs/TRACEABILITY.md)**: 23 safety requirements
+  (R-01 … R-23), each with its source (ELEC-001, ELEC-002, memo), the code,
+  the PC tests and the bench step or stand check still to do. CI
+  (`test_map.py --check`) fails if a test named there disappears. Gaps found:
+  G1 the START check at T+0.3 s has no test of its own, G2 no test times
+  SHUTDOWN / PURGE, G3 an SD card failing after ARM is a team decision, G4
+  ELEC-001 Rev A and ELEC-002 Rev A are not in the repository.
 - **[firmware/BENCH_LOG.md](firmware/BENCH_LOG.md)**: the record for each
   bench session (firmware, boards, instruments, each BENCH.md step with its
   expected value and what was measured).

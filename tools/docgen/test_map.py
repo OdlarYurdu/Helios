@@ -11,6 +11,8 @@ Checks, both modes:
     sources;
   * the software version in HANDOFF, the review request and the newest
     CHANGELOG release heading matches project(... VERSION) in CMakeLists.txt;
+  * every test named in docs/TRACEABILITY.md (a `snake_case` name in
+    backticks) exists;
   * (--check) the generated part of docs/TESTS.md is up to date.
 
 Python standard library only.
@@ -142,6 +144,10 @@ def main():
     errors = [f"AbortReason::{r} is not asserted by any test" for r in missing]
     version, version_errors = check_versions()
     errors += version_errors
+    names = {t for *_, tests in programs for t, _ in tests}
+    trace = (ROOT / "docs" / "TRACEABILITY.md").read_text(encoding="utf-8")
+    cited = set(re.findall(r"`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`", trace))
+    errors += [f"docs/TRACEABILITY.md names test `{t}`, which does not exist" for t in sorted(cited - names)]
 
     for rel, pat, gt, gp in COUNT_PATTERNS:
         found = list(re.finditer(pat, (ROOT / rel).read_text(encoding="utf-8")))
@@ -168,7 +174,7 @@ def main():
     for e in errors:
         print("ERROR:", e)
     print(f"v{version}: {total} tests in {len(programs)} programs; {len(reasons)} abort reasons, "
-          f"{len(reasons) - len(missing)} asserted by a test")
+          f"{len(reasons) - len(missing)} asserted by a test; {len(cited)} tests cited in TRACEABILITY.md")
     sys.exit(1 if errors else 0)
 
 
