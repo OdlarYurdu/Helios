@@ -10,7 +10,8 @@ namespace helios {
 // point), a +-100 g / +-500 g accelerometer cannot reach 100 / 500 g rms, so
 // VT-12 / VT-19 0 .. 70 and VT-33 0 .. 350 g rms.
 // DAQ slots (S = ADS131M08 board, D = AD7606, L = ADS1220, R = MAX31865,
-// T = MAX31856, HS = pulse input, A = Teensy ADC) are the wiring schematic
+// T = MAX31856, HS = pulse input, A = Teensy ADC, CAN 1 / CAN 2 = VESC 1 / VESC 2,
+// both on the CAN1 bus; CAN2 is reserved) are the wiring schematic
 // Rev B.4 (hardware/wiring, 11 Dec 2026): S1 = A11, S2 = A12, S3 = A13,
 // S4 = A16 (battery), S5 = A17. The two units of a pair sit on different
 // boards, except IT-36 / ET-36 (all on S4, the power board). S3 input 6

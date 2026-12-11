@@ -80,7 +80,9 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
                 if (grp == kNoGroup) return QString();
                 return have_ ? fmt::groupText(grp, t_, tol) : QString::fromUtf8(kGroups[grp].tag);
             case Nominal: return nominalText();
-            case Daq: return QString::fromUtf8(c.daq);
+            // "CAN 1" / "CAN 2" in the channel table are VESC 1 / 2, both on the CAN1 bus (CAN2 is reserved).
+            case Daq: return c.signal == Signal::Can ? QStringLiteral("VESC %1").arg(QLatin1Char(c.daq[4]))
+                                                     : QString::fromUtf8(c.daq);
             case Bus: return QString::fromUtf8(busText(c.daq));
         }
     }

@@ -29,7 +29,7 @@ git clone https://github.com/OdlarYurdu/Helios.git
 cd Helios
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
-ctest --test-dir build          # optional: the 200 automated tests
+ctest --test-dir build          # optional: the automated tests
 ```
 
 (Ubuntu / Debian: `sudo apt install build-essential cmake ninja-build git qt6-base-dev`.)

@@ -70,7 +70,7 @@ chain). Retried every 100 ms.
 | Channels | Source | Status |
 |---|---|---|
 | TT-38-CAN/TT-39-CAN, BUS-1/2 | VESC STATUS 4 / 5 (FET temp, input voltage) | Stale while the VESC is offline |
-| ST-12-1, ST-19-1, FT-21-1 | pulse inputs HS0 / HS1 / HS2 (pins 2, 3, 4) | speed from the median of the last 5 periods (one noise spike between two edges cannot show as a jump); 0 after 200 ms without an edge; FT-21 NotFitted until `flow.ft21_1_pulses_per_litre` is set |
+| ST-12-1, ST-19-1, FT-21-1 | pulse inputs HS0 / HS1 / HS2 (pins 2, 3, 4) | edges under 200 µs apart are noise and dropped; speed from the median of the last 5 periods of the current run, and only after 4 edges (one spike between two edges, or a few noise edges on a stopped pump, never show as a speed); after 200 ms without an edge a new run starts; 0 after 200 ms without an edge; FT-21 NotFitted until `flow.ft21_1_pulses_per_litre` is set |
 | ST-12-2, ST-19-2, FT-21-2 | pulse inputs HS3 / HS4 / HS5 (pins 36, 37, 33) | as above |
 | TT-37-1..4 | 10 k NTC, 10 k pull-up to 3.3 V, Teensy A0..A3 (pins 14–17) | WireBroken above 98 % of 3.3 V, Short under 2 % |
 | inputs (10 used of 16) | A21 | all off while A21 is lost |

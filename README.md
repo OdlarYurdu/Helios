@@ -56,7 +56,7 @@ flowchart LR
         SLOW["3 × ADS1220 load cells<br/>7 × MAX31865 RTD<br/>8 × MAX31856 TC"]
         DYN["AD7606<br/>dynamic Pc, vibration"]
         A20["A20: 16 × 24 V outputs<br/>valves, igniter, contactors"]
-        A21["A21: inputs<br/>switches, pulse speeds"]
+        A21["A21: switch inputs<br/>+ pulse comparators"]
         VESC["VESC 1 / VESC 2<br/>pump motors"]
         WDT["Watchdog U3<br/>+ latch U9"]
         SD[("SD card<br/>settings + 1 kHz log")]
@@ -66,7 +66,8 @@ flowchart LR
     PCU -->|SPI1| SLOW
     PCU -->|SPI0| DYN
     PCU -->|I2C| A20
-    A21 -->|I2C| PCU
+    A21 -->|"I2C: switches"| PCU
+    A21 -->|"6 pulses to timer pins:<br/>pump speeds, fuel flow"| PCU
     PCU <-->|CAN1| VESC
     PCU -->|"kick, 1 kHz"| WDT
     WDT -->|"DO_EN_HW"| A20
@@ -80,11 +81,11 @@ flowchart LR
 | SPI0 | AD7606: PT-28D, VT-12/19/33, IEPE bias; CONVST 20 kHz (hardware PWM, pin 28) | Fast, simultaneous sampling of the AC channels |
 | CAN1 | VESC 1 and VESC 2 (ids 1 / 2), isolated transceiver | The motor controllers speak CAN; isolation against ground loops |
 | I2C (400 kHz) | A20 output stage (TCA9555, 2 × ADS7828 current read-back), A21 inputs (TCA9555) | Outputs and switches only, **never a sensor abort channel**: I2C is slow, noise-sensitive near the motors and the igniter, and one stuck device hangs the bus |
-| Timer inputs, Teensy ADC, SDIO | 6 pulse inputs (pump speeds, fuel flow), 4 pack NTCs, SD card | On the Teensy itself |
+| Timer inputs, Teensy ADC, SDIO | 6 pulse inputs from the A21 comparators (pump speeds, fuel flow), 4 pack NTCs, SD card | Straight to Teensy pins: the pump speeds (abort channels) never go through I2C |
 
 ## Safety: what this software does and does not do
 
-The software is layers **L1–L3** of the safety design (HEL1-ELEC-001 §9):
+This software implements layers **L1–L3** of the safety design (HEL1-ELEC-001 §9):
 
 - **L1** abort limits checked 1000 times a second, with persistence filters
 - **L2** the operator ABORT button
@@ -105,7 +106,7 @@ output within 57–69 ms. Never treat the console as the only way to stop the st
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L run1` turns the PCU's binary log into CSV ([docs/SDLOG.md](docs/SDLOG.md)); `--write-limits FILE` writes a fresh settings file. |
 | **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file** — abort limits and their states, timings, pump speeds, sensor ranges, nominal bands, calibrations, the PCU's address. The PCU reads it from its SD card at power-on; no good file → no ARM. [docs/LIMITS.md](docs/LIMITS.md). |
 | **Wiring** | `hardware/` | KiCad schematic Rev B.4, 11 sheets ([PDF](hardware/HELIOS1_wiring_schematic_RevB4.pdf)); ERC 0 violations. |
-| **Tests** | `tests/`, `firmware/test/` | 200 tests in 9 programs, on every push (GitHub Actions): 3 s and 10 s burns and every abort path against the stand model, the settings file, protocol and SD log, and each firmware driver against fake chips. |
+| **Tests** | `tests/`, `firmware/test/` | 201 tests in 9 programs, on every push (GitHub Actions): 3 s and 10 s burns and every abort path against the stand model, the settings file, protocol and SD log, and each firmware driver against fake chips. |
 | **Docs** | `docs/` | [Handoff](docs/HANDOFF.md) (start here), [electronics HEL1-ELEC-002 Rev C.4](docs/electronics/) (EN + AZ), [protocol](docs/PROTOCOL.md), [sequence and abort logic](docs/SEQUENCE.md), [open items](docs/OPEN_ITEMS.md), [outside review request](docs/REVIEW_REQUEST_AZ.md) (AZ). |
 
 ## Build
@@ -156,7 +157,7 @@ a test and read the console: [docs/CONSOLE.md](docs/CONSOLE.md).
 **Do not run a hot fire until every item in [docs/OPEN_ITEMS.md](docs/OPEN_ITEMS.md) is closed.** In short:
 
 - many abort limits and calibrations are placeholders, owed by the propulsion, tank and pump teams;
-- the hardware (PCU, A20 / A21) is to be built and brought up bus by bus with the bench firmware;
+- the hardware (PCU, A20 / A21) still needs to be built and brought up bus by bus with the bench firmware;
 - a 10 s burn does not fit the 6.6 L tanks, and the pump curve at 26 krpm is to be confirmed.
 
 ## Where the numbers come from

@@ -18,6 +18,17 @@ namespace {
 
 constexpr uint8_t st(ChannelStatus s) { return static_cast<uint8_t>(s); }
 
+// A pulse input that has seen `n` edges `periodUs` apart, the last at lastMs.
+PulseSample spin(uint32_t periodUs, uint32_t lastMs, int n = 8) {
+    PulseSample p;
+    const uint32_t last = lastMs * 1000u;
+    for (int i = n - 1; i >= 0; --i) {
+        const uint32_t us = last - static_cast<uint32_t>(i) * periodUs;
+        p.edge(us, us / 1000u);
+    }
+    return p;
+}
+
 struct Io {
     LocalInputs local;
     Snapshot snap;
@@ -83,18 +94,21 @@ TEST(local_pulse_speed) {
     CHECK(io.snap.status[ch::ST12_1] == st(ChannelStatus::Ok));  // stopped pump reads 0
     CHECK(io.snap.value[ch::ST12_1] == 0.0f);
     // 26 krpm at 1 pulse/rev = 433.3 Hz -> 2308 µs period.
-    io.hs[0] = PulseSample{2308, 100, 500};
-    io.hs[3] = PulseSample{2300, 100, 500};  // ST-12-2 on HS3
+    io.hs[0] = spin(2308, 100);
+    io.hs[3] = spin(2300, 100);  // ST-12-2 on HS3
     io.fill(150);
     CHECK_NEAR(io.snap.value[ch::ST12_1], 26.0f, 0.05f);
     CHECK_NEAR(io.snap.value[ch::ST12_2], 26.09f, 0.05f);
     // No edge for more than 200 ms: stopped.
     io.fill(301);
     CHECK(io.snap.value[ch::ST12_1] == 0.0f);
-    // One edge only: no period yet.
-    io.hs[1] = PulseSample{0, 300, 1};
+    // Fewer than 4 edges (3 periods): no speed yet.
+    io.hs[1] = spin(2308, 300, 3);
     io.fill(301);
     CHECK(io.snap.value[ch::ST19_1] == 0.0f);
+    io.hs[1].edge(302308, 302);
+    io.fill(303);
+    CHECK_NEAR(io.snap.value[ch::ST19_1], 26.0f, 0.05f);
     // Flow meter K factor unknown.
     CHECK(io.snap.status[ch::FT21_1] == st(ChannelStatus::NotFitted));
     CHECK(io.snap.status[ch::FT21_2] == st(ChannelStatus::NotFitted));
@@ -105,21 +119,48 @@ TEST(local_pulse_speed) {
 // a single spike); a real change shows after three periods.
 TEST(local_pulse_spike_is_ignored) {
     Io io;
-    PulseSample p{1154, 100, 500};
-    const uint32_t ring[5] = {2308, 2308, 2308, 1154, 1154};  // 26 krpm + one spike
-    for (int i = 0; i < 5; ++i) p.periodUs[i] = ring[i];
+    PulseSample p = spin(2308, 100);
+    p.edge(101154, 101);  // spike half-way
+    p.edge(102308, 102);  // the real edge
     io.hs[0] = p;
-    io.fill(150);
+    io.fill(103);
     CHECK_NEAR(io.snap.value[ch::ST12_1], 26.0f, 0.05f);
     // Three short periods in a row: a real speed change (52 krpm).
-    io.hs[0].periodUs[2] = 1154;
-    io.fill(150);
+    io.hs[0].edge(103462, 103);
+    io.fill(104);
     CHECK_NEAR(io.snap.value[ch::ST12_1], 52.0f, 0.1f);
-    // Fewer than five periods recorded: median of those (start-up).
-    PulseSample q{2308, 100, 3};
-    q.periodUs[0] = 2308;
-    q.periodUs[1] = 2308;
-    CHECK(q.medianPeriodUs() == 2308);
+}
+
+// A stopped pump: one or two noise edges (a contactor closing, the igniter
+// spark) give no speed at all, so they cannot trip the overspeed limit.
+// Edges closer than 200 us are dropped. After 200 ms without an edge a new
+// run starts: the periods of the last run are never used again.
+TEST(local_pulse_noise_on_a_stopped_pump) {
+    Io io;
+    PulseSample p;
+    p.edge(5000000, 5000);
+    p.edge(5000500, 5000);  // two glitches 0.5 ms apart: 120 krpm if believed
+    io.hs[0] = p;
+    io.fill(5001);
+    CHECK(io.snap.status[ch::ST12_1] == st(ChannelStatus::Ok));
+    CHECK(io.snap.value[ch::ST12_1] == 0.0f);
+    // Ringing: 4 edges 50 us apart count as one; a longer burst is sampled
+    // at most every 200 us and still gives no speed (fewer than 4 edges).
+    PulseSample r;
+    for (uint32_t k = 0; k < 4; ++k) r.edge(6000000 + 50 * k, 6000);
+    CHECK(r.edges == 1 && r.medianPeriodUs() == 0);
+    for (uint32_t k = 4; k < 10; ++k) r.edge(6000000 + 50 * k, 6000);
+    CHECK(r.edges == 3 && r.medianPeriodUs() == 0);
+    // A run at 26 krpm, a stop, then one noise edge: no stale 26 krpm.
+    PulseSample q = spin(2308, 100);
+    io.hs[0] = q;
+    io.fill(101);
+    CHECK_NEAR(io.snap.value[ch::ST12_1], 26.0f, 0.05f);
+    q.edge(900000, 900);  // 800 ms later
+    io.hs[0] = q;
+    io.fill(901);
+    CHECK(io.snap.value[ch::ST12_1] == 0.0f);
+    CHECK(q.run == 1 && q.medianPeriodUs() == 0);
 }
 
 // Rev B pulse map: HS0 ST-12-1, HS1 ST-19-1, HS2 FT-21-1 have pins today;
@@ -131,7 +172,7 @@ TEST(local_unwired_pulse_inputs_are_not_fitted) {
     LocalIoConfig cfg;
     cfg.pulseWired = 0x07;
     Io io(cfg);
-    io.hs[3] = PulseSample{2308, 100, 500};
+    io.hs[3] = spin(2308, 100);
     io.fill(150);
     CHECK(io.snap.status[ch::ST12_1] == st(ChannelStatus::Ok));
     CHECK(io.snap.status[ch::ST12_2] == st(ChannelStatus::NotFitted));
@@ -205,11 +246,11 @@ TEST(local_io_calibration_from_the_limits_file) {
     CHECK(parseLimits(text, std::strlen(text), l).ok());
     Io io(localIoConfigFrom(l));
     // 26 krpm at 2 pulses/rev = 866.7 Hz -> 1154 µs.
-    io.hs[0] = PulseSample{1154, 100, 500};
+    io.hs[0] = spin(1154, 100);
     // FT-21-1 at 1000 pulses/L: 0.52 L/s = 520 Hz -> 1923 µs; FT-21-2
     // (HS5) at 500 pulses/L: 260 Hz -> 3846 µs.
-    io.hs[2] = PulseSample{1923, 100, 500};
-    io.hs[5] = PulseSample{3846, 100, 500};
+    io.hs[2] = spin(1923, 100);
+    io.hs[5] = spin(3846, 100);
     io.fill(150);
     CHECK_NEAR(io.snap.value[ch::ST12_1], 26.0f, 0.05f);
     CHECK(io.snap.status[ch::FT21_1] == st(ChannelStatus::Ok));
