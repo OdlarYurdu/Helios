@@ -8,22 +8,33 @@ using namespace helios;
 
 namespace fmt {
 
+int decimals(int channel) {
+    if (channel < 0 || channel >= kChannelCount) return 1;
+    const ChannelInfo& c = kChannels[channel];
+    const float span = c.max - c.min;
+    switch (c.unit) {
+        // A transmitter is good to about 0.25-0.5 % of its range: 0-10 bar to
+        // 0.01, 0-40 / 60 bar to 0.1, 0-400 bar to 1. More digits are noise.
+        case Unit::Bar:
+        case Unit::BarA:
+        case Unit::BarRms: return span <= 10.0f ? 2 : (span <= 100.0f ? 1 : 0);
+        // Type K thermocouples are good to 1-2 degC; PT100 and NTC to tenths.
+        case Unit::DegC: return c.signal == Signal::Thermocouple ? 0 : 1;
+        case Unit::Lps: return 3;
+        case Unit::KN: return 2;
+        case Unit::Deg: return 2;
+        default: return 1;
+    }
+}
+
+double step(int channel) { return std::pow(10.0, -decimals(channel)); }
+
 QString value(int channel, float v) {
     if (channel < 0 || channel >= kChannelCount) return {};
     if (!std::isfinite(v)) return QStringLiteral("—");
     const ChannelInfo& c = kChannels[channel];
-    int decimals = 1;
-    switch (c.unit) {
-        case Unit::Bar:
-        case Unit::BarA: decimals = std::fabs(v) >= 100 ? 0 : 2; break;
-        case Unit::Lps: decimals = 3; break;
-        case Unit::KN: decimals = 2; break;
-        case Unit::V: decimals = 1; break;
-        case Unit::Deg: decimals = 2; break;
-        case Unit::BarRms: decimals = 2; break;
-        case Unit::Wet: return v > 0.5f ? QStringLiteral("wet") : QStringLiteral("dry");
-        default: decimals = 1; break;
-    }
+    if (c.unit == Unit::Wet) return v > 0.5f ? QStringLiteral("wet") : QStringLiteral("dry");
+    const int decimals = fmt::decimals(channel);
     // A value that rounds to zero is shown as 0, not "-0.0": noise around 0
     // would flip the sign at every redraw.
     double d = static_cast<double>(v);

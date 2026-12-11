@@ -111,7 +111,9 @@ void PlotWidget::paintEvent(QPaintEvent*) {
     for (const Series& s : series_) {
         labels << QStringLiteral("%1  %2").arg(
             QString::fromUtf8(helios::kChannels[s.channel].tag),
-            n ? fmt::value(s.channel, history_->value(s.channel, n - 1)) : QStringLiteral("—"));
+            !n       ? QStringLiteral("—")
+            : shown_ ? fmt::value(s.channel, shown_[s.channel])
+                     : fmt::value(s.channel, history_->value(s.channel, n - 1)));
         total += p.fontMetrics().horizontalAdvance(labels.back()) + 18;
     }
     p.setFont(bold);

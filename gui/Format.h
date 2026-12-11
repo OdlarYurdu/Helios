@@ -10,6 +10,10 @@
 namespace fmt {
 
 QString value(int channel, float v);              // "3.82 bar"
+// Digits shown for a channel, from its range and sensor type (no digit below
+// what the sensor can tell), and the smallest step they show (0.01, 0.1, 1).
+int decimals(int channel);
+double step(int channel);
 QString countdown(bool active, qint32 tMs);       // "T-00:07.3"
 QString event(const helios::Event& e);            // one line for the log
 QColor stateColor(helios::State s);
