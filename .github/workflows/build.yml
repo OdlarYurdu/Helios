@@ -18,7 +18,15 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --output-junit test-results.xml
+      - name: Every abort reason has a test, test counts and docs/TESTS.md up to date
+        run: python3 tools/docgen/test_map.py --check
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-linux
+          path: build/test-results.xml
 
   core-only:
     # The shared core must build without Qt, as it will on the Teensy.
@@ -30,6 +38,33 @@ jobs:
           cmake -S . -B build -DHELIOS_BUILD_GUI=OFF
           cmake --build build
           ctest --test-dir build --output-on-failure
+
+  sanitizers:
+    # Every test again with AddressSanitizer and UndefinedBehaviorSanitizer:
+    # out-of-bounds, use-after-free, leaks, overflow, bad shifts. Any finding
+    # stops the test program (-fno-sanitize-recover), so the job goes red.
+    runs-on: ubuntu-24.04
+    env:
+      ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install a comma-decimal locale (limits file test)
+        run: sudo locale-gen az_AZ.UTF-8 de_DE.UTF-8
+      - name: Build core and tests with ASan + UBSan
+        run: |
+          cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build -j4
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --output-junit test-results.xml
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-sanitizers
+          path: build/test-results.xml
 
   firmware:
     # Teensy 4.1 firmware build (PlatformIO). The drivers' host tests run in
