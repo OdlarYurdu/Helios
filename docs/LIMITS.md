@@ -260,6 +260,7 @@ Checks across keys (each value in range, but together wrong):
 - VESC CAN ids different from each other and not 100 / 101 (the PCU's own ids)
 - ZT-40 feedback volts at ±10° inside 0.25 .. 4.5 V (inside the pot's healthy band)
 - every abort limit inside its sensor range (`redline.TAG.side inside range.TAG`)
+- a pressure limit the ambient correction would hide (`redline.TAG.side vs ambient.bar_a`): a gauge sensor on a bar(a) channel never reads under `ambient.bar_a`, so a low limit there must be above it; an absolute sensor on a bar channel never reads over its top minus `ambient.bar_a`
 - a nominal band needs both lines: `nominal.TAG = low .. high` (low below high) and `nominal.TAG.states`
 
 ## Write a fresh file

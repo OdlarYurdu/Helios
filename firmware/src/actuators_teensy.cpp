@@ -114,7 +114,11 @@ volatile uint32_t g_hsLastUs[LocalIoConfig::kPulseCount];
 template <int N>
 void onPulse() {
     const uint32_t us = micros();
-    if (g_hsIsr[N].edges) g_hsIsr[N].lastPeriodUs = us - g_hsLastUs[N];
+    if (g_hsIsr[N].edges) {
+        const uint32_t p = us - g_hsLastUs[N];
+        g_hsIsr[N].lastPeriodUs = p;
+        g_hsIsr[N].periodUs[(g_hsIsr[N].edges - 1) % PulseSample::kHistory] = p;
+    }
     g_hsLastUs[N] = us;
     g_hsIsr[N].lastEdgeMs = millis();
     g_hsIsr[N].edges = g_hsIsr[N].edges + 1;
@@ -185,6 +189,7 @@ void actuatorsFill(Snapshot& snap, uint32_t nowMs) {
         hs[i].lastPeriodUs = g_hsIsr[i].lastPeriodUs;
         hs[i].lastEdgeMs = g_hsIsr[i].lastEdgeMs;
         hs[i].edges = g_hsIsr[i].edges;
+        for (uint8_t k = 0; k < PulseSample::kHistory; ++k) hs[i].periodUs[k] = g_hsIsr[i].periodUs[k];
     }
     interrupts();
 
@@ -192,7 +197,12 @@ void actuatorsFill(Snapshot& snap, uint32_t nowMs) {
     // U9 latch tripped (WDT_OK low): keep DO_EN low until S2 re-arms it.
     // While A21 is lost it is unknown: InputsLost is reported instead.
     g_wdtLatched = !g_in.lost() && !(inputs & bit(in::WDT_OK));
-    if (g_out) g_out->hold(g_wdtLatched);
+    if (g_out) {
+        g_out->hold(g_wdtLatched);
+        // Open-load check only where the 24 V supply is on (E-stop chain and
+        // the VALVES / IGNITER / ARM switches); A21 lost: no supply known.
+        g_out->setSupplied(g_in.lost() ? 0 : poweredOutputs(0xFFFF, inputs));
+    }
     if (g_act && g_local) g_local->fill(snap, nowMs, inputs, g_adc, hs, g_act->vesc(0), g_act->vesc(1));
 }
 

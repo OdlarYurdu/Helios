@@ -184,7 +184,7 @@ void BenchShell::line(const char* text, uint32_t nowMs, const Snapshot& snap, co
     } else if (same(tok[0], "watch")) {
         const uint8_t c = n > 1 ? findChannel(tok[1]) : kNoChannel;
         if (c == kNoChannel) {
-            if (!wasWatching) printf("usage: watch TAG (e.g. watch PT-04-1)\r\n");
+            if (!wasWatching) printf("usage: watch TAG (e.g. watch PT-04)\r\n");
         } else {
             watch_ = c;
             lastWatchMs_ = nowMs - cfg_.watchPeriodMs;  // print at the next tick

@@ -84,6 +84,7 @@ bool OutputStage::begin(uint32_t nowMs) {
         return false;
     }
     sent_ = 0;
+    live_ = 0;
     for (auto& t : onSince_) t = nowMs;
     open_ = fault_ = 0;
     errRun_ = 0;
@@ -106,10 +107,16 @@ void OutputStage::service(uint32_t nowMs) {
     }
     if (wanted_ != sent_) {
         if (!ok(tca_.writeOutputs(wanted_))) return;
-        const uint16_t on = static_cast<uint16_t>(wanted_ & ~sent_);
-        for (int i = 0; i < 16; ++i)
-            if (on & (1u << i)) onSince_[i] = nowMs;
         sent_ = wanted_;
+    }
+    {
+        // An output can only draw current with DO_EN high and its supply on:
+        // the open-load settle time starts when all of that is true.
+        const uint16_t live = held_ ? 0 : static_cast<uint16_t>(sent_ & supplied_);
+        const uint16_t rose = static_cast<uint16_t>(live & ~live_);
+        for (int i = 0; i < 16; ++i)
+            if (rose & (1u << i)) onSince_[i] = nowMs;
+        live_ = live;
     }
     if (nowMs - lastVerifyMs_ >= cfg_.verifyMs) {
         lastVerifyMs_ = nowMs;
@@ -144,7 +151,7 @@ void OutputStage::sense(uint32_t nowMs) {
         const float v = Ads7828::volts(code);
         amps_[i] = v * cfg_.isAmpsPerVolt;
         const uint16_t b = static_cast<uint16_t>(1u << i);
-        const bool on = (sent_ & b) != 0;
+        const bool on = (live_ & b) != 0;  // sent, not held, supply on
         if (v >= cfg_.isFaultV) {
             fault_ |= b;
         } else {
@@ -162,7 +169,7 @@ void OutputStage::sense(uint32_t nowMs) {
 uint16_t OutputStage::health() const {
     uint16_t h = 0;
     if (lost_) h |= act::OutputsLost;
-    if (open_ & sent_) h |= act::OutputOpenLoad;
+    if (open_ & live_) h |= act::OutputOpenLoad;
     if (fault_) h |= act::OutputFault;
     return h;
 }
@@ -171,10 +178,11 @@ uint16_t OutputStage::health() const {
 
 bool InputStage::begin(uint32_t nowMs) {
     lastReadMs_ = nowMs;
+    // Lost until both the setup and a first read work: inputs read as off.
+    lost_ = true;
+    bits_ = 0;
     if (!tca_.configure(0xFFFF)) {
         ++errors_;
-        lost_ = true;
-        bits_ = 0;
         return false;
     }
     uint16_t v = 0;

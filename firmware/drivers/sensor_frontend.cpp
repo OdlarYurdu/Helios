@@ -260,22 +260,36 @@ void SensorFrontend::readAdc(int i, uint32_t nowMs) {
     }
 }
 
+// Sliding RMS: the window is kRmsBlocks blocks; each finished block gives a
+// new RMS, mean and peak over the last kRmsBlocks blocks. A redline with a
+// 20 ms hold on a 50 ms window then sees a burst one block (10 ms) after it
+// starts, not only at the end of a fixed 50 ms block.
 void SensorFrontend::addRms(Acc& a, double v, uint32_t window) {
-    a.wSum += v;
-    a.wSumSq += v * v;
+    uint32_t blockN = window / kRmsBlocks;
+    if (blockN < 1) blockN = 1;
+    a.cur.sum += v;
+    a.cur.sumSq += v * v;
     const float av = static_cast<float>(std::fabs(v));
-    if (av > a.peakVolts) a.peakVolts = av;
-    if (++a.wN >= window) {
-        const double mean = a.wSum / a.wN;
-        const double var = a.wSumSq / a.wN - mean * mean;
-        a.rmsVolts = static_cast<float>(std::sqrt(var > 0 ? var : 0));
-        a.meanVolts = static_cast<float>(mean);
-        a.lastPeakVolts = a.peakVolts;
-        a.haveRms = true;
-        a.wSum = a.wSumSq = 0;
-        a.wN = 0;
-        a.peakVolts = 0;
+    if (av > a.cur.peak) a.cur.peak = av;
+    if (++a.cur.n < blockN) return;
+    a.blk[a.blkNext] = a.cur;
+    a.blkNext = static_cast<uint8_t>((a.blkNext + 1) % kRmsBlocks);
+    if (a.blkCount < kRmsBlocks) ++a.blkCount;
+    a.cur = RmsBlock{};
+    if (a.blkCount < kRmsBlocks) return;  // first window not full yet
+    RmsBlock t;
+    for (const RmsBlock& b : a.blk) {
+        t.sum += b.sum;
+        t.sumSq += b.sumSq;
+        t.n += b.n;
+        if (b.peak > t.peak) t.peak = b.peak;
     }
+    const double mean = t.sum / t.n;
+    const double var = t.sumSq / t.n - mean * mean;
+    a.rmsVolts = static_cast<float>(std::sqrt(var > 0 ? var : 0));
+    a.meanVolts = static_cast<float>(mean);
+    a.lastPeakVolts = t.peak;
+    a.haveRms = true;
 }
 
 void SensorFrontend::useFrame(int i, const int32_t raw[Ads131m08::kChannels], uint32_t nowMs) {

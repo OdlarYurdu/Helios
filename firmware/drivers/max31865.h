@@ -1,6 +1,6 @@
 // Maxim MAX31865 — RTD-to-digital converter (one PT100/PT1000 per chip).
 //
-// The PCU has six of these on SPI1 (DAQ slots R.0..R.5), one CS each. The
+// The PCU has seven of these on SPI1 (DAQ slots R.0..R.6, decoder U5). The
 // chip runs in automatic conversion mode with the 50 Hz notch (mains in
 // Azerbaijan is 50 Hz), so a new result is ready about every 20 ms.
 //

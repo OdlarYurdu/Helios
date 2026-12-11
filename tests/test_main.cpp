@@ -799,6 +799,48 @@ TEST(slow_precharge_fails) {
     CHECK(s.seq.abortChannel() == ch::BUS1);
 }
 
+// After the pre-charge a contactor must stay closed: its aux contact is
+// watched until SAFE. Chatter shorter than precharge.contactor_confirm_ms
+// (200 ms) is ignored; a real drop-out aborts, and the contactor is no longer
+// driven (it must not close again onto an empty ESC bank).
+TEST(contactor_dropping_out_after_precharge_aborts) {
+    Stand s;
+    CHECK(s.toReady());
+    int left = 0;  // ms of K1 aux open still to come
+    s.tweak = [&](Snapshot& sn, State) {
+        if (left > 0) {
+            sn.inputs = static_cast<uint16_t>(sn.inputs & ~bit(in::K1_AUX));
+            --left;
+        }
+    };
+    left = 150;  // chatter
+    s.run(400);
+    CHECK(s.seq.state() == State::Ready && s.seq.prechargeDone());
+    left = 1000000;  // K1 open for good
+    s.run(199);
+    CHECK(s.seq.state() == State::Ready);
+    s.run(2);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::ContactorFailed);
+    CHECK(!(s.seq.outputs() & bit(out::K1_CONTACTOR)));
+    CHECK(!s.seq.prechargeDone() && !(s.seq.checks() & check::Precharge));
+}
+
+TEST(contactor_dropping_out_in_mainstage_is_hot_abort) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(300);
+    s.tweak = [](Snapshot& sn, State) { sn.inputs = static_cast<uint16_t>(sn.inputs & ~bit(in::K2_AUX)); };
+    CHECK(s.runUntil(State::Shutdown, 400));
+    CHECK(s.seq.abortReason() == AbortReason::ContactorFailed);
+    CHECK(!(s.seq.outputs() & bit(out::K2_CONTACTOR)));
+    s.run(300);
+    CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);  // controlled: LOX first
+}
+
 TEST(switch_interlocks) {
     Stand s;
     s.run(10);

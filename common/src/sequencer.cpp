@@ -427,17 +427,36 @@ void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
                     p.since = now;
                 }
                 break;
-            case 3:  // K on, wait for the aux contact
+            case 3: {  // K on: wait for the aux contact, then keep watching it
+                const bool aux = has(s.inputs, static_cast<uint8_t>(in::K1_AUX + i));
                 if (!p.done) {
-                    if (has(s.inputs, static_cast<uint8_t>(in::K1_AUX + i))) {
+                    if (aux) {
                         p.done = true;
+                        p.auxLost = false;
                         push(EventCode::PrechargeDone, kNoChannel, static_cast<uint16_t>(i + 1), bus.value);
                     } else if (now - p.kOnAt >= cfg_.contactorConfirmMs) {
                         p.phase = 4;
                         abort(AbortReason::ContactorFailed, kNoChannel, now);
                     }
+                    break;
+                }
+                // Closed once: it must stay closed. Missing for longer than
+                // precharge.contactor_confirm_ms (aux chatter under vibration
+                // is shorter) = the contactor dropped out: stop driving it
+                // (it must never close again onto an empty ESC bank without
+                // the pre-charge) and abort.
+                if (aux) {
+                    p.auxLost = false;
+                } else if (!p.auxLost) {
+                    p.auxLost = true;
+                    p.auxLostAt = now;
+                } else if (now - p.auxLostAt >= cfg_.contactorConfirmMs) {
+                    p.phase = 4;
+                    p.done = false;
+                    abort(AbortReason::ContactorFailed, kNoChannel, now);
                 }
                 break;
+            }
             default:
                 break;
         }
@@ -580,7 +599,9 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
         case State::Purge:
             // No purge valve on the ELEC-002 output list yet (S3 owes the
             // valve list). The state keeps the timing so the sequence is
-            // complete; OUT15 is the spare for it.
+            // complete. OUT15 (spare) is on the 24V_AUX supply, which the
+            // E-stop does NOT cut: a purge valve needs an output on the
+            // 24V_VALVE supply (io.cpp SupplyGroup::Valve and the A20 board).
             o = bit(V4_LOX_VENT) | bit(V6_FUEL_VENT);
             pump_[0] = pump_[1] = 0;
             if (el >= cfg_.purgeMs) enter(State::Safing, now);

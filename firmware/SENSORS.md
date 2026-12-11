@@ -52,7 +52,7 @@ Every AFE input has a divider in front of the ±1.2 V ADC input (4:1 for
 | NTC, 10 k pull-up to +5V_REF, 40 k divider load | TT-38-1/2, TT-39-1/2 | Beta model (`ntc.*`), the divider's load in parallel | R ≥ 0.95 × load → WireBroken |
 | Pot 0.5 / 4.5 V | ZT-40-1/2 (TVC) | −10° / +10° (`tvc.fb*`) | < 0.1 V / > 4.9 V |
 | Point level (diode) | LP-06-25/50/75/100 | wet at ≥ `lp06.wet_above_v` (0.80 V) | ADC saturated / < 0.2 V |
-| AC rms over 50 ms (AD7606) | PT-28D, VT-33, VT-12/19 (ADXL) | `dyn.*` mV per bar / g | ADXL DC level outside 0.5–4.5 V; any peak ≥ 4.95 V → Short; IEPE bias (D.6 / D.7 mean ÷ `dyn.iepe_bias_divider`) < `dyn.iepe_short_below_v` (3 V) → Short, > `dyn.iepe_open_above_v` (20 V) → Broken wire |
+| AC rms over 50 ms, sliding: a new value every 10 ms (AD7606) | PT-28D, VT-33, VT-12/19 (ADXL) | `dyn.*` mV per bar / g | ADXL DC level outside 0.5–4.5 V; any peak ≥ 4.95 V → Short; IEPE bias (D.6 / D.7 mean ÷ `dyn.iepe_bias_divider`) < `dyn.iepe_short_below_v` (3 V) → Short, > `dyn.iepe_open_above_v` (20 V) → Broken wire |
 | Load cell level (ADS1220) | LT-06, LT-09 | 0–100 % between `loadcell.*_empty_mvv` and `_full_mvv` | NotFitted while empty = full |
 | Load cell force (ADS1220) | WT-34 | kN = (mV/V − zero) × `loadcell.wt34_kn_per_mvv` | — |
 

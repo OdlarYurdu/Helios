@@ -455,6 +455,45 @@ TEST(arm_needs_heartbeat_through_the_link) {
     CHECK(p.seq.state() == State::Armed);
 }
 
+// The network may deliver one datagram twice: the PCU answers the copy with
+// the first answer and does not run the command again. A new sequence number,
+// or the same one 2 s later (a restarted console), runs; ABORT always runs.
+TEST(repeated_command_datagram_runs_once) {
+    Pad p;
+    p.run(200);
+    uint8_t b[kMaxPacket];
+    Header h;
+    h.seq = p.groundSeq++;
+    h.timeMs = p.ms;
+    const size_t n = encodeCommand(h, Command{Cmd::SetStage, 5}, b, sizeof b);
+    p.deliver(b, n);
+    p.deliver(b, n);  // the copy
+    CHECK(p.ground.acks.size() == 2);
+    CHECK(p.ground.acks[0].result == AckResult::Ok && p.ground.acks[1].result == AckResult::Ok);
+    CHECK(p.ground.acks[1].commandSeq == h.seq);
+    CHECK(p.rt.duplicateCommands() == 1);
+    // ARM, then its copy: the copy is answered Ok (not WrongState), not run.
+    h.seq = p.groundSeq++;
+    const size_t na = encodeCommand(h, Command{Cmd::Arm, 0}, b, sizeof b);
+    p.deliver(b, na);
+    CHECK(p.seq.state() == State::Armed);
+    p.run(5);
+    p.deliver(b, na);
+    CHECK(p.ground.acks.back().result == AckResult::Ok && p.rt.duplicateCommands() == 2);
+    // Same sequence number after the 2 s window: a new command (restarted
+    // console), run again: ARM in ARMED is refused.
+    p.run(PcuRuntime::kDuplicateWindowMs + 1);
+    p.deliver(b, na);
+    CHECK(p.ground.acks.back().result == AckResult::WrongState && p.rt.duplicateCommands() == 2);
+    // ABORT is never held back, copy or not.
+    h.seq = p.groundSeq++;
+    const size_t nb = encodeCommand(h, Command{Cmd::Abort, 0}, b, sizeof b);
+    p.deliver(b, nb);
+    p.deliver(b, nb);
+    CHECK(p.rt.duplicateCommands() == 2);
+    CHECK(p.seq.state() == State::Safing);
+}
+
 TEST(heartbeat_gap_under_timeout_does_not_abort) {
     Pad p;
     CHECK(p.toReady());

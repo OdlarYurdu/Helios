@@ -1,7 +1,7 @@
 // Maxim MAX31856 — thermocouple-to-digital converter (one thermocouple per
 // chip) with cold-junction compensation and linearisation on the chip.
 //
-// The PCU has six of these on SPI1 (DAQ slots T.0..T.5), one CS each:
+// The PCU has eight of these on SPI1 (DAQ slots T.0..T.7, decoder U5):
 // jacket and chamber/throat/nozzle wall temperatures, up to ~900 °C, so the
 // default thermocouple type is K. Automatic conversion, 50 Hz notch, open
 // circuit detection on.

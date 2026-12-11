@@ -967,6 +967,29 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
         }
     }
     if (const char* bad = crossCheck(l)) { fail(res, LimitsError::CrossCheck, 0, bad); return done(); }
+    // Gauge sensors on bar(a) channels read at least ambient.bar_a (the PCU
+    // adds it, Sequencer::condition), absolute sensors on bar channels at most
+    // their top minus it: a low limit at or under the lowest possible reading
+    // (or a high limit at or over the highest) could never trip.
+    for (uint8_t i = 0; i < l.redlineCount; ++i) {
+        const Redline& r = l.redlines[i];
+        for (uint8_t k = 0; k < kChannelCount; ++k) {
+            if (!redlineCovers(r, k)) continue;
+            const Unit u = kChannels[k].unit;
+            const PressureRef ref = l.chan[k].reference;
+            float shift = 0;
+            if (u == Unit::BarA && ref == PressureRef::Gauge) shift = l.cfg.ambientBarA;
+            if (u == Unit::Bar && ref == PressureRef::Absolute) shift = -l.cfg.ambientBarA;
+            if (shift == 0) continue;
+            const bool lowDead = hasLow(r) && !(r.low > l.chan[k].min + shift);
+            const bool highDead = hasHigh(r) && !(r.high < l.chan[k].max + shift);
+            if (!lowDead && !highDead) continue;
+            char key[48];
+            std::snprintf(key, sizeof key, "redline.%s.%s vs ambient.bar_a", redlineTag(r), lowDead ? "low" : "high");
+            fail(res, LimitsError::CrossCheck, rlLine[i], key);
+            return done();
+        }
+    }
     return done();
 }
 

@@ -188,6 +188,31 @@ TEST(output_stage_current_read_back) {
     CHECK(!(s.out.openLoad() & 0x0002));
 }
 
+TEST(output_stage_no_open_load_without_supply_or_drive) {
+    Stage s;
+    s.out.begin(0);
+    s.load(0, 0.0f);  // V10 on, but it draws nothing: no power reaches it
+    // VALVES switch off: the output has no supply, so no current is expected.
+    s.out.setSupplied(static_cast<uint16_t>(~0x0001u));
+    s.run(400, 0x0001);
+    CHECK(s.out.openLoad() == 0 && !(s.out.health() & act::OutputOpenLoad));
+    // Supply back: the settle time starts now, then an open coil is reported.
+    s.out.setSupplied(0xFFFF);
+    s.run(100, 0x0001);
+    CHECK(!(s.out.health() & act::OutputOpenLoad));
+    s.run(300, 0x0001);
+    CHECK(s.out.health() & act::OutputOpenLoad);
+    // Watchdog latch: DO_EN held low, every output dead: not "open load".
+    s.out.hold(true);
+    s.run(100, 0x0001);
+    CHECK(!(s.out.health() & act::OutputOpenLoad));
+    // Released with a healthy coil: settles, then no report.
+    s.out.hold(false);
+    s.load(0, 0.6f);
+    s.run(400, 0x0001);
+    CHECK(!(s.out.health() & act::OutputOpenLoad));
+}
+
 TEST(input_stage_reads_on_interrupt_and_poll) {
     FakeI2c bus;
     fake::Pin irq;  // high: nothing changed

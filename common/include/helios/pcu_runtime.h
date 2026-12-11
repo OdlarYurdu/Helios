@@ -8,6 +8,9 @@
 //
 // Link rules (docs/PROTOCOL.md):
 //   - commands and heartbeats arrive on UDP 5005; bad packets are dropped silently
+//   - a command datagram repeated by the network (same sender, sequence
+//     number, command and argument within 2 s) gets the same ack again and is
+//     not run twice; ABORT always runs
 //   - telemetry, events and acks go to the address of the last valid heartbeat
 //     or command, UDP 5006
 //   - no heartbeat for cfg.heartbeatTimeoutMs (250 ms) -> the Sequencer aborts
@@ -89,6 +92,9 @@ public:
     bool hasGround() const { return hasGround_; }
     uint32_t groundIp() const { return groundIp_; }
     const LogLink& linkStats() const { return stats_; }  // totals since boot
+    // Command datagrams the network repeated: answered again, not run again.
+    uint32_t duplicateCommands() const { return duplicates_; }
+    static constexpr uint32_t kDuplicateWindowMs = 2000;
 
 private:
     template <typename Encode>
@@ -128,6 +134,15 @@ private:
     uint32_t lastLimitsLogMs_ = 0;
     bool loggedLimits_ = false;
     LimitsInfo loggedLimitsInfo_;
+
+    // Last command run, to spot a datagram the network repeated.
+    bool haveLastCmd_ = false;
+    uint32_t lastCmdIp_ = 0;
+    uint32_t lastCmdSeq_ = 0;
+    Command lastCmd_;
+    AckResult lastCmdResult_ = AckResult::Ok;
+    uint32_t lastCmdMs_ = 0;
+    uint32_t duplicates_ = 0;
 
     LogLink stats_;
     uint32_t gapSinceStats_ = 0;

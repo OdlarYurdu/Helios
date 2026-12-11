@@ -47,7 +47,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 193 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
+| Tests | `tests/`, `firmware/test/` | 200 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **There is no simulator program any more** (removed in v0.9.0). The stand
@@ -316,6 +316,12 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 - Pressure reference per transmitter (`range.TAG.reference`): **PT-28
   absolute** by default, others gauge; the PCU converts with `ambient.bar_a`.
 - Only TT-37-1..4 limits can be bypassed (`redline.TT-37-N.bypass = 1`).
+- A contactor's aux contact is watched from the pre-charge until SAFING:
+  open for `precharge.contactor_confirm_ms` → abort, contactor no longer driven.
+- Pulse speeds use the median of the last 5 periods (one noise spike cannot
+  trip the overspeed limit); dynamic RMS slides in 10 ms steps over 50 ms.
+- A command datagram repeated by the network is answered, not run again
+  (ABORT always runs).
 
 ### 4.3 Version history (short)
 
@@ -387,6 +393,9 @@ regenerate the example file.
 13. A20/A21 are our own design: build and verify against the schematic.
 14. Owed by other teams: valve types/coil power (S3), spark-unit interface and igniter confirmation method (Deputy CE), motor/ESC/pump curve (pump team), TVC (S1).
 15. **VT-33 crest factor:** AD7606 full scale is 500 g pk; broadband vibration (crest factor 3–5) clips at 100–165 g rms, near the 150 g rms redline (clipped = Short = abort). Check with the injector team.
+16. **Pc check at T+1.0 s vs the MAINSTAGE floor (P1/P2):** `start.pc_check2_bar` is 16 bar(a) (ELEC-001), the PT-28 floor 18.2 bar(a) with 20 ms. Between 16 and 18.2 the stand enters MAINSTAGE and aborts 20 ms later (the result is an abort either way, only the reason differs). Decide: raise the check to ≥ 18.2, or give the floor a short settle time at MAINSTAGE entry.
+17. **CAN bus side power (EL):** U2's bus side takes its 5 V from VESC 1 only (A2 CAN_5V not connected), and both VESCs' CAN grounds are their B- (the two motor strings share a reference through CAN_GND; no current flows, there is no second path). With channel 1 down (LK1 pulled, FU1 blown) VESC 2 has no CAN either. Option: feed U2's bus side from an isolated DC-DC on the PCU.
+18. **Small hardware items (EL):** external 4.7–10 k pull-up on DIO_INT on A5 (today the Teensy's internal one; A21 is also polled every 10 ms); if the remote WDT RESET over W13 core 7 is built, add a series resistor and an RC filter at U9 /PRE; OUT15 is on 24V_AUX (not cut by the E-stop): no valve on it.
 
 ---
 
