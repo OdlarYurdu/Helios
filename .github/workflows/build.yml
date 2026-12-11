@@ -83,10 +83,10 @@ jobs:
         run: pip install platformio
       - name: Build PCU firmware
         shell: bash
-        run: cd firmware && pio run -e teensy41 | tee ../teensy41.txt
+        run: cd firmware && pio run -e teensy41 2>&1 | tee ../teensy41.txt
       - name: Build bench firmware
         shell: bash
-        run: cd firmware && pio run -e bench | tee ../bench.txt
+        run: cd firmware && pio run -e bench 2>&1 | tee ../bench.txt
       - name: Teensy memory (fails below 32 KB left for the stack)
         run: python3 tools/ci/teensy_memory.py teensy41.txt bench.txt
 
