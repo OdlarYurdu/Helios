@@ -11,6 +11,14 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   limit colours, warnings, plots and the recording still take every packet.
   The header no longer re-styles its labels 25 times a second. Against the
   simulator the console uses about a third less CPU.
+- **Averaged numbers.** Each number shown is the mean of the healthy
+  readings since the last redraw (about 10 packets); the plots, the limit
+  colours and the recording keep the raw values. A value that rounds to 0
+  shows as 0, not -0.0.
+- **Pump speed plot** 0–35 krpm (was 0–70, from the 46 krpm pumps).
+- **Simulator:** a stopped pump reads 0 krpm on ST-12 / ST-19, as the pulse
+  inputs do (no edges, no speed); before, noise around 0 gave readings down
+  to -0.04 krpm.
 
 ## v0.9.11 — 11 Dec — VESC offline abort, hold times in ms, SD log and the watchdog
 

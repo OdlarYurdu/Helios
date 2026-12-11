@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include <cmath>
+
 #include <QDateTime>
 #include <QTimeZone>
 #include <QFontDatabase>
@@ -260,6 +262,8 @@ void MainWindow::resetView() {
         levels_[c] = 0;
         nom_[c] = 0;
         nomOutSinceMs_[c] = 0;
+        sum_[c] = 0;
+        count_[c] = 0;
     }
     nomStateSet_ = false;
     offNominal_.clear();
@@ -349,7 +353,7 @@ QWidget* MainWindow::buildPlots() {
     speed->addSeries(ch::ST12_2, cyan);
     speed->addSeries(ch::ST19_1, amber);
     speed->addSeries(ch::ST19_2, yellow);
-    speed->setRange(0, 70);
+    speed->setRange(0, 35);  // set point 26 krpm, overspeed limit 30
     add(speed, 1, 0);
 
     auto* outlet = new PlotWidget(QStringLiteral("Pump outlet pressure"), &history_);
@@ -624,7 +628,13 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     if (!first && t.abortReason != AbortReason::None && last.abortReason == AbortReason::None) newAbort(t, last.state, now);
     if (abortShown_ && t.abortReason == AbortReason::None) clearAbort();
 
-    // The display: discrete changes at once, readings at most 5 times a second.
+    // The display: discrete changes at once, readings at most 5 times a second,
+    // each the mean of the healthy readings since the last redraw.
+    for (int c = 0; c < kChannelCount; ++c) {
+        if (t.status[c] != static_cast<uint8_t>(ChannelStatus::Ok) || !std::isfinite(t.value[c])) continue;
+        sum_[c] += static_cast<double>(t.value[c]);
+        ++count_[c];
+    }
     displayDirty_ = true;
     if (first || t.state != last.state || t.abortReason != last.abortReason || t.checks != last.checks ||
         t.inputs != last.inputs || t.outputs != last.outputs || t.flags != last.flags || t.actHealth != last.actHealth)
@@ -865,9 +875,17 @@ void MainWindow::clearAbort() {
 void MainWindow::pushDisplay() {
     displayDirty_ = false;
     if (!have_) return;
-    channels_.setTelemetry(last_);
-    schematic_->setTelemetry(last_);
-    panel_->setTelemetry(last_);
+    Telemetry shown = last_;
+    for (int c = 0; c < kChannelCount; ++c) {
+        // A point level (wet / dry) is a state, not a reading: shown as it is.
+        if (count_[c] > 0 && shown.status[c] == static_cast<uint8_t>(ChannelStatus::Ok) && kChannels[c].unit != Unit::Wet)
+            shown.value[c] = static_cast<float>(sum_[c] / count_[c]);
+        sum_[c] = 0;
+        count_[c] = 0;
+    }
+    channels_.setTelemetry(shown);
+    schematic_->setTelemetry(shown);
+    panel_->setTelemetry(shown);
 }
 
 namespace {

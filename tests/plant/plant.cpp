@@ -226,8 +226,11 @@ void Plant::read(Snapshot& s) {
     v[ch::TT10_1] = loxInletC_ + noise(0.1f);
     v[ch::TT10_2] = loxInletC_ + 0.3f + noise(0.1f);
     pr(ch::PT11, loxInletA);
-    v[ch::ST12_1] = rpm_[0] + overspeed_ + noise(0.01f);
-    v[ch::ST12_2] = rpm_[0] + overspeed_ + noise(0.01f);
+    // Pulse inputs: a stopped pump gives no edges, so the PCU reads 0, never
+    // noise around 0 (the noise is still drawn: the random sequence stays).
+    auto pulse = [](float krpm, float n) { return krpm > 0.05f ? std::max(0.0f, krpm + n) : 0.0f; };
+    v[ch::ST12_1] = pulse(rpm_[0] + overspeed_, noise(0.01f));
+    v[ch::ST12_2] = pulse(rpm_[0] + overspeed_, noise(0.01f));
     for (int i = 0; i < 2; ++i) v[ch::VT12_1 + i] = 1.5f + 12.0f * r0 * r0 + std::fabs(noise(0.3f));
     pr(ch::PT13, loxOut);
     v[ch::FT14] = 0.0f;  // calculated by the PCU (Sequencer::condition), not measured
@@ -236,8 +239,8 @@ void Plant::read(Snapshot& s) {
     v[ch::TT17] = 18.0f + noise(0.05f);
     pr(ch::PT18_1, fuelInletA);
     pr(ch::PT18_2, fuelInletA);
-    v[ch::ST19_1] = rpm_[1] + noise(0.01f);
-    v[ch::ST19_2] = rpm_[1] + noise(0.01f);
+    v[ch::ST19_1] = pulse(rpm_[1], noise(0.01f));
+    v[ch::ST19_2] = pulse(rpm_[1], noise(0.01f));
     for (int i = 0; i < 2; ++i) v[ch::VT19_1 + i] = 1.5f + 13.0f * r1 * r1 + std::fabs(noise(0.3f));
     pr(ch::PT20_1, fuelOut);
     pr(ch::PT20_2, fuelOut + drift_);
