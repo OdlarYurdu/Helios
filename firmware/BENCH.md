@@ -21,7 +21,7 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 
 | Command | What it does |
 |---|---|
-| `status` | AFE-S1..S5 (ADS131M08: answers? frames, bad frames), AD7606 conversions, +5V_REF read-back, MAX31865 R.0–R.6, MAX31856 T.0–T.7, ADS1220 L.0–L.2, SD card, limits file (would the PCU allow ARM?), Ethernet cable, VESC 1/2, actuator health (A20/A21 lost, open load), watchdog kicks |
+| `status` | AFE-S1..S5 (ADS131M08: answers? frames, bad frames), AD7606 conversions, IEPE bias of PT-28D / VT-33 (D.6 / D.7, OK / SHORT / OPEN), +5V_REF read-back, MAX31865 R.0–R.6, MAX31856 T.0–T.7, ADS1220 L.0–L.2, SD card, limits file (would the PCU allow ARM?), Ethernet cable, VESC 1/2, actuator health (A20/A21 lost, open load), watchdog kicks |
 | `read` / `read PT-28` | All 78 channels, or one: value, unit, health |
 | `watch PT-04` | One channel 5 times a second. Any typed line stops it. |
 | `inputs` | The 11 discrete inputs: valve position switches, K1/K2 aux, E-stop chain, ARM key, VALVES and IGNITER switches, WDT OK (U9 latch) |

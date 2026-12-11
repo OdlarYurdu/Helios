@@ -2,6 +2,31 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## v0.9.4 — 11 Dec — IEPE bias read-back (wiring Rev B.3)
+
+Protocol **v8** and SD log format **4** as before. Copy the new
+`config/helios1-limits.txt` to the SD card (three new keys; an older file
+still loads and gets the built-in values).
+
+- **Wiring Rev B.3:** R70 / R71 (470 kΩ / 100 kΩ 1 % + 100 nF, ~1/6) take
+  the DC bias of PT-28D and VT-33 at the A18 terminal to the spare AD7606
+  inputs V7 / V8 (D.6 / D.7). The IEPE output is AC-coupled, so before this
+  a cut or shorted cable read 0 rms and looked healthy.
+- **Firmware:** the frontend averages every AD7606 input over the 50 ms
+  window; bias = D.6 / D.7 mean ÷ `dyn.iepe_bias_divider` (0.162: 100 kΩ ∥
+  1 MΩ AD7606 input over 470 kΩ; measure on the bench). Below
+  `dyn.iepe_short_below_v` (3 V) → *Short*, above `dyn.iepe_open_above_v`
+  (20 V; open = 24 V compliance, ~22–23 V) → *Broken wire*. Both
+  PLACEHOLDER until the sensor datasheets (bias typ. 8–12 V); 0 turns a
+  check off; the file is refused unless short < open. VT-33 is an abort
+  channel, so a bias fault blocks FIRE (`SensorsOk`).
+- **Bench `status`:** prints both bias voltages with OK / SHORT / OPEN.
+- **Console:** the bus text of VESC 2 said "CAN2"; both VESCs are on CAN1.
+- **Docs:** AD7606 range is ±5 V (RANGE pin low): `HANDOFF.md` and
+  `SENSORS.md` said ±10 V. SENSORS, LIMITS, BENCH, HANDOFF updated.
+- 192 tests (new: IEPE bias short / open / window / file values; bench
+  status; limits cross-check; CAN bus text).
+
 ## v0.9.3 — 10 Dec — HEL1-ELEC-002 Rev C.1, bench watchdog test, ET-36 live zero
 
 Protocol **v8** and SD log format **4** as before: a v0.9.2 console works

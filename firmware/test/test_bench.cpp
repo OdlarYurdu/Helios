@@ -248,6 +248,17 @@ TEST(status_shows_chips_card_and_limits) {
     CHECK(b.text.has("+5V_REF (S3 CH6): NOT VALID"));
     CHECK(b.text.has("LC  (ADS1220)  L.0-L.2: -- -- --"));
     CHECK(b.text.has("Actuators: OK"));
+    CHECK(b.text.has("IEPE bias PT-28D (D.6): no reading"));
+    b.text.clear();
+    b.st.iepeBiasV[0] = 10.2f;
+    b.st.iepeBiasV[1] = 22.6f;
+    b.st.iepeShortBelowV = 3.0f;
+    b.st.iepeOpenAboveV = 20.0f;
+    b.type("status");
+    CHECK(b.text.has("IEPE bias PT-28D (D.6): 10.20 V  OK"));
+    CHECK(b.text.has("IEPE bias VT-33 (D.7): 22.60 V  OPEN"));
+    b.st.iepeBiasV[0] = -1.0f;
+    b.st.iepeBiasV[1] = -1.0f;
     b.text.clear();
     b.st.actuatorHealth = act::OutputsLost;
     b.type("status");

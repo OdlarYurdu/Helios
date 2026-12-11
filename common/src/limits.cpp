@@ -137,7 +137,7 @@ const Key kKeys[] = {
     {nullptr, "tvc.fb2_v_plus10", Kind::F32, OFF(tvcFbVoltsAtPlus10) + kF, 0, 5, "ZT-40-2 feedback wiper at +10 deg [V]."},
 
     // ADS131M08 inputs (+-1.2 V). Divider = volts at the ADC per volt at the sensor.
-    {"Signal conditioning (wiring schematic Rev B.2): the parts on the AFE boards, measure on the bench",
+    {"Signal conditioning (wiring schematic Rev B.3): the parts on the AFE boards, measure on the bench",
      "adc.loop_shunt_ohms", Kind::F32, OFF(loopShuntOhms), 10, 100,
      "4-20 mA transmitters: shunt [ohm] (56: 20 mA -> 1.12 V)."},
     {nullptr, "adc.ratio_divider", Kind::F32, OFF(ratioDivider), 0.05f, 1,
@@ -165,6 +165,12 @@ const Key kKeys[] = {
      "PT-28D sensitivity [mV/bar] (PCB 113B24: 5 mV/psi = 72.52)."},
     {nullptr, "dyn.vt33_mv_per_g", Kind::F32, OFF(vt33MvPerG), 0.1f, 1000, "VT-33 sensitivity [mV/g] (PCB 352A60: 10)."},
     {nullptr, "dyn.adxl_mv_per_g", Kind::F32, OFF(adxlMvPerG), 0.1f, 1000, "VT-12 / VT-19 ADXL1001 sensitivity [mV/g] (20)."},
+    {nullptr, "dyn.iepe_bias_divider", Kind::F32, OFF(iepeBiasDivider), 0.02f, 1,
+     "IEPE bias read-back (AD7606 D.6 PT-28D, D.7 VT-33): ADC volts per bias volt (R70/R71 470k/100k, 1 MOhm input: ~0.162). Measure."},
+    {nullptr, "dyn.iepe_short_below_v", Kind::F32, OFF(iepeShortBelowV), 0, 24,
+     "IEPE bias below this [V] = cable or sensor shorted -> Short. PLACEHOLDER until the sensor datasheets (bias typ. 8-12 V). 0 = off."},
+    {nullptr, "dyn.iepe_open_above_v", Kind::F32, OFF(iepeOpenAboveV), 0, 30,
+     "IEPE bias above this [V] = cable or sensor open (24 V compliance: ~22-23 V) -> broken wire. PLACEHOLDER. 0 = off."},
     {nullptr, "loadcell.lt06_empty_mvv", Kind::F32, OFF(lt06EmptyMvV), -10, 10,
      "LT-06 reading with the LOX tank empty [mV/V]. Equal to full = not calibrated: 'not fitted'."},
     {nullptr, "loadcell.lt06_full_mvv", Kind::F32, OFF(lt06FullMvV), -10, 10, "LT-06 reading with the LOX tank full (100 %) [mV/V]."},
@@ -373,6 +379,8 @@ const char* crossCheck(const Limits& l) {
     const SequencerConfig& c = l.cfg;
     if (!(c.prechargeFailFraction < c.prechargeGoodFraction)) return "precharge.fail_fraction < good_fraction";
     if (!(c.tankBandLowBar < c.tankBandHighBar)) return "tank.band_low_bar < band_high_bar";
+    if (c.iepeShortBelowV > 0 && c.iepeOpenAboveV > 0 && !(c.iepeShortBelowV < c.iepeOpenAboveV))
+        return "dyn.iepe_short_below_v < dyn.iepe_open_above_v";
     const uint8_t tankCh[2] = {ch::PT04, ch::PT07_1};
     for (uint8_t t : tankCh) {
         const Redline* meop = redlineFor(l, t, true);

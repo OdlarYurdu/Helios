@@ -348,8 +348,10 @@ std::function<double(int, uint32_t)> midscale(int chip, int overIn = -1, double 
     return [chip, overIn, overV](int in, uint32_t) { return in == overIn ? overV : inputVolts(chip, in); };
 }
 
-// The dynamic channels at rest: IEPE at 0 V, ADXL1001 at 2.5 V.
-double dynRest(int in) { return in >= 2 && in <= 5 ? 2.5 : 0.0; }
+// The dynamic channels at rest: IEPE at 0 V (AC-coupled), ADXL1001 at
+// 2.5 V, IEPE bias read-back (D.6, D.7) at 10 V through the ~1/6 divider.
+constexpr double kBiasDivider = 0.162;
+double dynRest(int in) { return in >= 2 && in <= 5 ? 2.5 : in >= 6 ? 10.0 * kBiasDivider : 0.0; }
 
 // The whole sensor layer with fake chips, stepped 1 ms at a time: the five
 // ADCs at 4 kSPS (no scheduler: poll() reads each DRDY), the AD7606 at
@@ -727,6 +729,58 @@ TEST(frontend_dynamic_rms) {
     r.dynRunning = false;
     r.run(25);
     CHECK(r.status(ch::VT33) == st(ChannelStatus::Stale));
+}
+
+// IEPE bias read-back (wiring Rev B.3): PT-28D bias on D.6, VT-33 on D.7.
+// The IEPE output is AC-coupled: a cut cable reads 0 rms like a quiet
+// sensor, only the bias tells them apart.
+TEST(frontend_iepe_bias_read_back) {
+    Rig r;
+    r.run(60);
+    float v = 0;
+    CHECK(r.fe.iepeBiasVolts(ch::PT28D, v));
+    CHECK_NEAR(v, 10.0f, 0.01f);
+    CHECK(r.status(ch::PT28D) == st(ChannelStatus::Ok));
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Ok));
+    CHECK(!r.fe.iepeBiasVolts(ch::VT12_1, v));  // ADXL1001: no bias input
+    // PT-28D cable cut: the 4 mA source rises to its compliance (~22.5 V).
+    // VT-33 shorted: 0 V. Both still read 0 rms.
+    r.dynBus.volts = [](int in, uint32_t) {
+        if (in == 6) return 22.5 * kBiasDivider;
+        if (in == 7) return 0.0;
+        return dynRest(in);
+    };
+    r.run(110);  // one whole 50 ms window after the change
+    CHECK(r.fe.iepeBiasVolts(ch::VT33, v) && v < 0.01f);
+    CHECK(r.status(ch::PT28D) == st(ChannelStatus::WireBroken));
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Short));
+    CHECK(r.status(ch::VT12_1) == st(ChannelStatus::Ok));  // the other inputs are not touched
+    // Just inside the window (3 .. 20 V): healthy again.
+    r.dynBus.volts = [](int in, uint32_t) {
+        if (in == 6) return 19.5 * kBiasDivider;
+        if (in == 7) return 3.5 * kBiasDivider;
+        return dynRest(in);
+    };
+    r.run(110);  // one whole 50 ms window after the change
+    CHECK(r.status(ch::PT28D) == st(ChannelStatus::Ok));
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Ok));
+    // Thresholds and the measured divider come from the limits file; 0 = off.
+    const char* text =
+        "format = 1\nversion = 1\n"
+        "dyn.iepe_bias_divider = 0.170\ndyn.iepe_short_below_v = 0\ndyn.iepe_open_above_v = 0\n";
+    Limits l;
+    CHECK(parseLimits(text, std::strlen(text), l).ok());
+    for (uint8_t c : {ch::PT28D, ch::VT33}) r.fe.setCal(c, defaultCal(c, l));
+    r.dynBus.volts = [](int in, uint32_t) {
+        if (in == 6) return 23.0 * 0.170;
+        if (in == 7) return 0.0;
+        return dynRest(in);
+    };
+    r.run(110);  // one whole 50 ms window after the change
+    CHECK(r.fe.iepeBiasVolts(ch::PT28D, v));
+    CHECK_NEAR(v, 23.0f, 0.02f);
+    CHECK(r.status(ch::PT28D) == st(ChannelStatus::Ok));
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Ok));
 }
 
 TEST(frontend_load_cells) {

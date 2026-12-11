@@ -47,7 +47,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.3 + `HELIOS1_wiring_schematic_RevB3.pdf` |
-| Tests | `tests/`, `firmware/test/` | 183 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
+| Tests | `tests/`, `firmware/test/` | 192 tests in 9 programs; `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **There is no simulator program any more** (removed in v0.9.0). The stand
@@ -251,7 +251,7 @@ Rev B.2 → **Rev B.3** (review of HEL1-ELEC-002 Rev C.1, 10 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.3)
+## 4. Software state (v0.9.4)
 
 ### 4.1 Firmware architecture
 
@@ -315,6 +315,11 @@ Rev B.2 → **Rev B.3** (review of HEL1-ELEC-002 Rev C.1, 10 Dec 2026):
   `wdt` / `wdt trip` (ELEC-002 §7.5 step 7); ET-36 live zero
   (`batt.broken_below_v` 30 V: below = broken wire / pack unplugged / fuse
   blown); 191 tests.
+- **v0.9.4:** wiring Rev B.3 IEPE bias read-back: PT-28D / VT-33 bias on
+  AD7606 D.6 / D.7 → *Short* (< 3 V) / *Broken wire* (> 20 V), keys
+  `dyn.iepe_bias_divider`, `dyn.iepe_short_below_v`, `dyn.iepe_open_above_v`
+  (thresholds PLACEHOLDER, divider measured on the bench); bench `status`
+  shows the bias; console bus text "VESC 2 · CAN1" (was CAN2); 192 tests.
 
 ### 4.4 Build and test
 

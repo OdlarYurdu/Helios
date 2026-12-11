@@ -28,7 +28,7 @@ constexpr float kNtcShortFraction = 0.02f;
 
 float clampDiv(float d) { return d > 0 ? d : 1.0f; }
 
-// Scaling by the channel's Signal (wiring schematic Rev B.2), with the
+// Scaling by the channel's Signal (wiring schematic Rev B.3), with the
 // conditioning values from SequencerConfig (limits file):
 //   Loop4to20mA   56 Ω shunt (20 mA -> 1.12 V), span = range.TAG
 //   Ratiometric   0.5..4.5 V sensor on +5V_REF, 4:1 divider, span = range.TAG
@@ -39,7 +39,8 @@ float clampDiv(float d) { return d > 0 ? d : 1.0f; }
 //                 (40k load in parallel with the NTC)
 //   Pot           ZT-40 servo feedback wiper on +5V_REF, 4:1 divider
 //   PointLevel    LP-06 1N4148 diode on 100 µA, 4:1 divider
-//   Iepe / Accel  AD7606 +-5 V: PT-28D bar, VT-33 g (IEPE), VT-12/19 g (ADXL1001)
+//   Iepe / Accel  AD7606 +-5 V: PT-28D bar, VT-33 g (IEPE), VT-12/19 g (ADXL1001);
+//                 IEPE bias on D.6 / D.7 through R70 / R71 (dyn.iepe_bias_divider)
 //   LoadCell      ADS1220 mV/V: LT-06/09 % between empty and full, WT-34 kN
 AnalogCal calFor(uint8_t channel, float min, float max, const SequencerConfig& k) {
     AnalogCal c;
@@ -101,6 +102,10 @@ AnalogCal calFor(uint8_t channel, float min, float max, const SequencerConfig& k
         case Signal::Iepe:
             c.kind = Conditioning::AccelRms;
             c.scale = channel == ch::PT28D ? 1000.0f / k.pt28dMvPerBar : 1000.0f / k.vt33MvPerG;
+            c.biasInput = channel == ch::PT28D ? 6 : 7;  // Rev B.3: R70 -> D.6, R71 -> D.7
+            c.biasDivider = k.iepeBiasDivider;
+            c.biasShortBelowV = k.iepeShortBelowV;
+            c.biasOpenAboveV = k.iepeOpenAboveV;
             break;
         case Signal::Accel:
             c.kind = Conditioning::AccelRms;
@@ -297,10 +302,34 @@ void SensorFrontend::useFrame(int i, const int32_t raw[Ads131m08::kChannels], ui
     }
 }
 
+bool SensorFrontend::dynMeanVolts(int in, float& volts) const {
+    if (in < 0 || in >= kDynCount || !dynHaveMean_) return false;
+    volts = dynMean_[in];
+    return true;
+}
+
+bool SensorFrontend::iepeBiasVolts(uint8_t channel, float& volts) const {
+    if (channel >= kChannelCount) return false;
+    const AnalogCal& cal = cal_[channel];
+    if (cal.biasInput < 0 || !dynMeanVolts(cal.biasInput, volts)) return false;
+    volts /= clampDiv(cal.biasDivider);
+    return true;
+}
+
 void SensorFrontend::useDyn(const int16_t raw[Ad7606::kChannels], uint32_t nowMs) {
     ++dynSamples_;
     uint32_t window = cfg_.dynRateHz * cfg_.rmsWindowMs / 1000;
     if (window < 2) window = 2;
+    // DC mean of every input (the bias inputs D.6 / D.7 have no channel).
+    for (int in = 0; in < kDynCount; ++in) dynWinSum_[in] += Ad7606::volts(raw[in]);
+    if (++dynWinN_ >= window) {
+        for (int in = 0; in < kDynCount; ++in) {
+            dynMean_[in] = static_cast<float>(dynWinSum_[in] / dynWinN_);
+            dynWinSum_[in] = 0;
+        }
+        dynWinN_ = 0;
+        dynHaveMean_ = true;
+    }
     for (int in = 0; in < kDynCount; ++in) {
         const uint8_t c = dynMap_[in];
         if (c == kNoChannel) continue;
@@ -604,10 +633,17 @@ void SensorFrontend::fill(Snapshot& snap, uint32_t nowMs) {
                     }
                     snap.value[c] = cal.scale * a.rmsVolts;
                     const float vs = a.meanVolts / clampDiv(cal.divider);
-                    snap.status[c] = st(src == Source::Dyn && a.lastPeakVolts >= kDynSaturatedV ? ChannelStatus::Short
-                                        : vs < cal.dcLoV                                      ? ChannelStatus::WireBroken
-                                        : vs > cal.dcHiV                                      ? ChannelStatus::Short
-                                                                                              : ChannelStatus::Ok);
+                    // IEPE: the bias tells a cut or shorted cable apart from a quiet sensor.
+                    float bias = 0;
+                    const bool haveBias = src == Source::Dyn && iepeBiasVolts(c, bias);
+                    const bool biasShort = haveBias && cal.biasShortBelowV > 0 && bias < cal.biasShortBelowV;
+                    const bool biasOpen = haveBias && cal.biasOpenAboveV > 0 && bias > cal.biasOpenAboveV;
+                    snap.status[c] = st(biasOpen                                                  ? ChannelStatus::WireBroken
+                                        : biasShort                                               ? ChannelStatus::Short
+                                        : src == Source::Dyn && a.lastPeakVolts >= kDynSaturatedV ? ChannelStatus::Short
+                                        : vs < cal.dcLoV                                          ? ChannelStatus::WireBroken
+                                        : vs > cal.dcHiV                                          ? ChannelStatus::Short
+                                                                                                  : ChannelStatus::Ok);
                     a.sum = 0;
                     a.n = 0;
                     break;

@@ -414,6 +414,11 @@ TEST(values_the_hardware_cannot_follow_are_refused) {
     const LimitsResult r = parseWith("tvc.hold2_deg = -9.8\n", l);  // -9.8 - 0.5 is below -10
     CHECK(r.error == LimitsError::CrossCheck && std::strstr(r.key, "tvc.hold2_deg") != nullptr);
     CHECK(parseWith("tvc.hold2_deg = -9.5\n", l).ok());
+    // IEPE bias window: the short threshold must sit under the open one.
+    const LimitsResult iepe = parseWith("dyn.iepe_short_below_v = 21\n", l);
+    CHECK(iepe.error == LimitsError::CrossCheck && std::strstr(iepe.key, "dyn.iepe_short_below_v") != nullptr);
+    CHECK(parseWith("dyn.iepe_short_below_v = 21\ndyn.iepe_open_above_v = 0\n", l).ok());  // open check off
+    CHECK(parseWith("dyn.iepe_bias_divider = 0\n", l).error == LimitsError::OutOfRange);
 }
 
 TEST(every_redline_has_a_unique_key) {

@@ -215,6 +215,19 @@ void BenchShell::status(const BenchStatus& st) {
                static_cast<unsigned long>(st.adcSamples[i]), static_cast<unsigned long>(st.adcBadFrames[i]));
     }
     printf("AD7606 (D.0-D.7): %lu conversions\r\n", static_cast<unsigned long>(st.dynSamples));
+    static const char* const kIepe[2] = {"PT-28D (D.6)", "VT-33 (D.7)"};
+    for (int i = 0; i < 2; ++i) {
+        const float v = st.iepeBiasV[i];
+        if (v < 0.0f) {
+            printf("IEPE bias %s: no reading\r\n", kIepe[i]);
+            continue;
+        }
+        const char* verdict = st.iepeShortBelowV > 0.0f && v < st.iepeShortBelowV ? "SHORT"
+                              : st.iepeOpenAboveV > 0.0f && v > st.iepeOpenAboveV ? "OPEN"
+                                                                                   : "OK";
+        printf("IEPE bias %s: %.2f V  %s (short < %.1f V, open > %.1f V)\r\n", kIepe[i], static_cast<double>(v),
+               verdict, static_cast<double>(st.iepeShortBelowV), static_cast<double>(st.iepeOpenAboveV));
+    }
     if (st.refVolts > 0.0f) {
         printf("+5V_REF (S3 CH6): %.3f V\r\n", static_cast<double>(st.refVolts));
     } else {
