@@ -1153,6 +1153,72 @@ TEST(shutdown_and_purge_follow_the_limits_file_times) {
     CHECK(s.enteredAt[kSafing] - s.enteredAt[kPurge] == 2000);
 }
 
+// --------------------------------------- SD card log rule (TRACEABILITY G3) --
+
+// No SD log, no test: ARM is refused with its own answer, and the go/no-go
+// list shows it. With the log back, ARM is accepted.
+TEST(arm_refused_without_sd_log) {
+    Stand s;
+    s.seq.setSdLogOk(false);
+    s.run(10);
+    CHECK(!(s.seq.checks() & check::SdLog));
+    CHECK(s.cmd(Cmd::Arm) == AckResult::NoLog);
+    CHECK(s.seq.state() == State::Safe);
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    s.seq.setSdLogOk(true);
+    s.run(10);
+    CHECK(s.seq.checks() & check::SdLog);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    CHECK(std::strcmp(ackResultText(AckResult::NoLog), "?") != 0);
+}
+
+// The log stops before ignition (ARMED .. TERMINAL): nothing has burned yet,
+// so the PCU aborts cold on the next tick, straight to SAFING, and no main
+// valve ever opens.
+TEST(sd_log_lost_before_ignition_aborts_cold) {
+    for (State at : {State::Armed, State::Pressurize, State::Chilldown, State::Ready, State::Terminal}) {
+        Stand s;
+        CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+        s.run(10);
+        CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+        if (at != State::Armed) {
+            s.run(1000);
+            CHECK(s.cmd(Cmd::Pressurize) == AckResult::Ok);
+            CHECK(s.runUntil(at == State::Terminal ? State::Ready : at, 120000));
+            if (at == State::Terminal) {
+                CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+                s.run(100);
+            }
+        }
+        CHECK(s.seq.state() == at);
+        s.seq.setSdLogOk(false);
+        s.step();
+        CHECK(s.seq.state() == State::Safing);
+        CHECK(s.seq.abortReason() == AbortReason::SdLogLost);
+        CHECK(s.seq.abortChannel() == kNoChannel);
+        CHECK(!(s.outputsEver & (bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+    }
+}
+
+// From IGNITION on the burn goes on without the log: a hot abort would be a
+// transient of its own, and the console still records. The test ends as a
+// normal one: no abort, MAINSTAGE to the set time, LOX main first.
+TEST(sd_log_lost_after_ignition_does_not_abort) {
+    for (State at : {State::Ignition, State::Start, State::Mainstage}) {
+        Stand s;
+        CHECK(s.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+        CHECK(s.toReady());
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+        CHECK(s.runUntil(at, 20000));
+        s.seq.setSdLogOk(false);
+        CHECK(s.runUntil(State::Safing, 30000));
+        CHECK(s.seq.abortReason() == AbortReason::None);
+        CHECK(s.sawState[static_cast<int>(State::Mainstage)]);
+        CHECK(s.mainstageMs >= 1900);
+        CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);
+    }
+}
+
 int main() {
     for (const auto& t : registry()) {
         const int before = g_failures;

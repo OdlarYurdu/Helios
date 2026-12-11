@@ -28,7 +28,8 @@ void linkPoll(uint32_t nowMs, uint32_t nowUs);
 // heartbeat watch, events, 50 Hz telemetry, SD log.
 void linkTick(uint32_t nowMs, uint32_t nowUs, const Snapshot& snap);
 
-// SD card state for the telemetry SdOk flag. Every tick (a card can fail).
+// SD log state: the telemetry SdOk flag and the sequencer's SD rule (no ARM
+// without a log, cold abort if it stops before ignition). Every tick (a card can fail).
 void linkSetSdOk(bool ok);
 
 // Actuator health for telemetry and the log. Every tick.

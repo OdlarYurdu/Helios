@@ -600,6 +600,16 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
         schematic_->setVoteTolerance(l ? VoteTolerance{l->cfg.votePct, l->cfg.voteSpanPct} : VoteTolerance{});
     }
     checkActuators(t, first);
+    // The PCU's SD log stopped: before ignition the PCU aborts by itself
+    // (SdLogLost); from IGNITION on the burn goes on and this console's CSV is
+    // the only record.
+    if (!first && (last.flags & flag::SdOk) && !(t.flags & flag::SdOk)) {
+        const bool burning = t.state >= State::Ignition && t.state <= State::Purge;
+        log(burning ? QStringLiteral("SD card log STOPPED on the PCU during the burn: the burn goes on; this console's "
+                                     "recording (50 Hz) is now the only record.")
+                    : QStringLiteral("SD card log stopped on the PCU."),
+            QStringLiteral("#ffd54f"), Warning);
+    }
     for (int c = 0; c < kChannelCount; ++c) levels_[c] = l ? LimitView::level(*l, t, c) : 0;
     checkNominal(t, l);
 

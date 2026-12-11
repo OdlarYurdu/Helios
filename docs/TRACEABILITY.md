@@ -64,6 +64,7 @@ read the code and the tests named.
 | ID | Requirement | Source | Code | PC tests | Hardware |
 |---|---|---|---|---|---|
 | R-23 | SD log: every 1 ms sample when not SAFE, each command with the sender's address and result, the settings in use; a CRC per record, a reader that resyncs after damage | ELEC-001 §6, [SDLOG.md](SDLOG.md) | [sdlog.cpp](../common/src/sdlog.cpp) | `log_round_trip_every_record_type`, `safe_logging_is_decimated_hot_logging_is_full_rate`, `log_reader_skips_corrupt_record_and_resyncs`, `log_full_ring_drops_and_reports_overrun`, `pcu_sends_its_limits_and_logs_them` | Bench 1e; Stand: decode the log of each dry run |
+| R-24 | No SD card log, no test: ARM refused (NoLog); the log stopping in ARMED … TERMINAL is a cold abort (SdLogLost); from IGNITION on the burn goes on (a hot abort is a transient of its own, the console records 50 Hz) | Team decision 11 Dec (gap G3, option 1) | `Sequencer::setSdLogOk`, `PcuRuntime::setSdOk`, `sdLogOk()` ([sd_logger.cpp](../firmware/src/sd_logger.cpp)) | `arm_refused_without_sd_log`, `sd_log_lost_before_ignition_aborts_cold`, `sd_log_lost_after_ignition_does_not_abort`, `sd_log_state_reaches_the_sequencer_and_the_console` | Bench: no card → ARM refused; pull the card in ARMED → cold abort |
 
 ## Gaps
 
@@ -74,5 +75,5 @@ does what the sources say, but no test or no source shows it.
 |---|---|---|
 | G1 | **Closed.** R-07: the START check at T+0.3 s had no test that made it happen | `start_check_at_0_3_s_aborts_when_the_chamber_does_not_light` (Pc 1.0 and exactly 2.0 bar: StartPcLow at T+0.300 s, controlled shutdown), `start_check_at_1_0_s_aborts_when_pc_stays_low` (2.5 and 15.9 bar: StartPcLow at T+1.000 s), `start_checks_follow_the_limits_file_times` |
 | G2 | **Closed.** R-09: no test checked the times of SHUTDOWN and PURGE | `shutdown_ramps_pumps_down_then_purges_once_they_stop` (half speed at 0.2 s, zero at 0.4 s, PURGE once the pumps read stopped, vents only, 5.000 s), `shutdown_times_out_when_the_pump_speed_never_falls` (PURGE at 3.000 s, contactors open 5.000 s into SAFING), `shutdown_and_purge_follow_the_limits_file_times` |
-| G3 | An SD card that fails **after** ARM only clears the SdOk flag in the console; the test goes on without a log. No document says what should happen | Team decision: carry on (today) or abort |
+| G3 | **Closed** (team decision, option 1): see R-24. Before, an SD card that failed after ARM only cleared the SdOk flag | No ARM without the log; cold abort if it stops before ignition; the burn goes on after ignition |
 | G4 | ELEC-001 Rev A and ELEC-002 Rev A are cited above but are not in the repository (only ELEC-002 Rev C original and Rev C.4) | Add both to `docs/electronics/original/`, so a reviewer can check each source |

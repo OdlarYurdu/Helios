@@ -136,6 +136,13 @@ void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
         abort(AbortReason::HeartbeatLost, kNoChannel, nowMs);
     }
 
+    // No SD log before ignition: stop cold (see setSdLogOk). From IGNITION
+    // on the burn goes on without it.
+    if (!sdLogOk_ && (state_ == State::Armed || state_ == State::Pressurize || state_ == State::Chilldown ||
+                      state_ == State::Ready || state_ == State::Terminal)) {
+        abort(AbortReason::SdLogLost, kNoChannel, nowMs);
+    }
+
     watchSwitches(s, nowMs);
     watchRedlines(s, nowMs);  // safety layer L1
     runPrecharge(s, nowMs);
@@ -160,6 +167,7 @@ AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s
         case Cmd::Arm:
             if (state_ != State::Safe) { r = AckResult::WrongState; break; }
             if (!limitsInfo_.ok()) { r = AckResult::NoLimits; break; }
+            if (!sdLogOk_) { r = AckResult::NoLog; break; }
             if (!has(in, in::SAFE_CHAIN) || !has(in, in::ARM_KEY) || !heartbeatOk_ || !outputStageOk_) {
                 r = AckResult::Interlock;
                 break;
@@ -660,6 +668,7 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
     if (heartbeatOk) c |= check::Link;
     if (pumpsStopped(s)) c |= check::PumpsStopped;
     if (tvcInPosition(s)) c |= check::TvcInPosition;
+    if (sdLogOk_) c |= check::SdLog;
 
     bool sensorsOk = true;
     for (uint8_t i = 0; i < kChannelCount; ++i) {

@@ -41,6 +41,7 @@ const char* abortReasonText(AbortReason r) {
         case AbortReason::ValvesSwitchOff: return "VALVES switch turned off";
         case AbortReason::IgniterSwitchOff: return "IGNITER switch turned off";
         case AbortReason::OutputStageLost: return "valve output stage (A20) lost or watchdog latched: every output switched off";
+        case AbortReason::SdLogLost: return "SD card log stopped before ignition";
     }
     return "?";
 }
@@ -67,6 +68,7 @@ const char* ackResultText(AckResult r) {
         case AckResult::BadArgument: return "bad argument";
         case AckResult::Unknown: return "unknown command";
         case AckResult::NoLimits: return "blocked: no valid limits file on the SD card";
+        case AckResult::NoLog: return "blocked: the SD card log is not being written";
     }
     return "?";
 }

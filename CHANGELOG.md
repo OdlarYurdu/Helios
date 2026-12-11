@@ -4,8 +4,19 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased — 11 Dec — fourth outside look: docs, CI, backup laptop
 
-Firmware behaviour, console, protocol v8, SD log format 4 and the settings
-file are as in v0.9.8.
+**Protocol v9** (PCU firmware and console must come from the same release).
+SD log format 4 and the settings file are as in v0.9.8: the settings file on
+the SD card stays.
+
+- **SD card log rule (gap G3, team decision):** without the SD log ARM is
+  refused (`AckResult::NoLog`); if the log stops in ARMED … TERMINAL the PCU
+  aborts cold (`AbortReason::SdLogLost`); from IGNITION on the burn goes on,
+  since a hot abort is a transient of its own and the console still records
+  50 Hz. New go/no-go check "SD card log" (`check::SdLog`, needed for FIRE);
+  the console greys ARM and says why, and logs a warning if the log stops
+  during the burn. `helios1-pcu-sim --no-log` and `fault no-sd on` act like
+  a PCU without a card. 4 new tests (218 in all); R-24 in TRACEABILITY.md;
+  [docs/SDLOG.md](docs/SDLOG.md#when-the-card-fails-protocol-v9).
 
 - **Gaps G1 and G2 of TRACEABILITY.md closed: 6 new tests, 214 in all.**
   START: an unlit chamber (Pc 1.0 or exactly 2.0 bar) aborts with

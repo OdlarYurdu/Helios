@@ -21,7 +21,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **8**) |
+| 2 | 1 | Protocol version (now **9**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -43,7 +43,7 @@ a new sequence number, so a command typed again always runs.
 |---:|---|---|---|---|
 | 1 | Telemetry | PCU → ground | 50 Hz | see below |
 | 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 |
-| 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 |
+| 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 (`AckResult`; version 9: 6 = NoLog, ARM without an SD card log) |
 | 4 | Limits | PCU → ground | one page every 100 ms | the settings in use, see below (version 4; pages with a kind byte and the channel pages since version 5; START hold time and pressure reference since version 6) |
 | 16 | Command | ground → PCU | on operator action | command u8, argument u32 |
 | 17 | Heartbeat | ground → PCU | 20 Hz | empty |
@@ -53,14 +53,14 @@ a new sequence number, so a command typed again always runs.
 | Field | Type | Notes |
 |---|---|---|
 | state | u8 | `State` (SAFE = 0 … SAFING = 11) |
-| abort reason | u8 | `AbortReason`, 0 = none; 16 = output stage (A20) lost (version 7), or the watchdog latched (version 8) |
+| abort reason | u8 | `AbortReason`, 0 = none; 16 = output stage (A20) lost (version 7), or the watchdog latched (version 8); 17 = the SD card log stopped before ignition (version 9) |
 | abort channel | u8 | channel that caused it, 255 = none |
 | stage | u8 | burn time in s |
 | t | i32 | ms from T0, negative during the count |
 | outputs | u16 | bit per output OUT0–OUT15 (commanded) |
 | inputs | u16 | bit per input IN0–IN9; version 8: bit 10 WDT_OK (watchdog latch armed) |
 | flags | u16 | bit 0 reserved (was SIM, always 0 since version 7), 1 link alive, 2 config locked, 3 pair warning (a redundant group disagrees), 4 countdown, 5 SD OK, 6 limits OK (version 3), 7 a limit is bypassed (version 4) |
-| checks | u16 | go/no-go bits |
+| checks | u16 | go/no-go bits (`check::`); version 9: bit 11 SD card log written |
 | pump commands | 2 × f32 | krpm |
 | TVC commands | 2 × f32 | degrees, 0 in SAFE (added in protocol version 2) |
 | limits source | u8 | 0 built-in, 1 file on the SD card (added in version 3) |

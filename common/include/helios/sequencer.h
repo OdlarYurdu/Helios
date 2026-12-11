@@ -68,6 +68,15 @@ public:
     void setOutputStageOk(bool ok, uint32_t nowMs);
     bool outputStageOk() const { return outputStageOk_; }
 
+    // The SD log is being written (the firmware tells PcuRuntime every
+    // tick). Without it ARM is refused (AckResult::NoLog); lost in ARMED ..
+    // TERMINAL it is a cold abort (AbortReason::SdLogLost), nothing has
+    // burned yet; lost from IGNITION on, the burn goes on: a hot abort is a
+    // transient of its own and the console still records 50 Hz. The console
+    // shows the SdOk flag and the go/no-go check either way.
+    void setSdLogOk(bool ok) { sdLogOk_ = ok; }
+    bool sdLogOk() const { return sdLogOk_; }
+
     State state() const { return state_; }
     uint16_t outputs() const { return outputs_; }
     float pumpCommandKrpm(int pump) const { return pump_[pump & 1]; }
@@ -137,6 +146,7 @@ private:
     uint16_t outputs_ = 0;
     uint16_t manual_ = 0;
     bool outputStageOk_ = true;
+    bool sdLogOk_ = true;  // PcuRuntime sets it; the Sequencer alone (tests) has a log
     float pump_[2] = {0, 0};
     float pumpAtShutdown_[2] = {0, 0};
 

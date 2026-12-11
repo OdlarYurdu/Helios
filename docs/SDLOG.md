@@ -37,6 +37,20 @@ changed, so the decoder reads **only format 4**: decode older logs with the
   READY, SAFING): a sync can block for milliseconds, so it never happens during
   the count, the burn or the shutdown.
 
+## When the card fails (protocol v9)
+
+The firmware reports every tick whether the log is being written
+(`sdLogOk()`: card mounted, file open, no write error; a write error stops
+the log for good). The PCU then:
+
+| When | Without the log |
+|---|---|
+| SAFE | ARM is refused (`NoLog`); the console says why |
+| ARMED, PRESSURIZE, LOX CHILL-DOWN, READY, TERMINAL | **cold abort** (`SdLogLost`): nothing has burned yet |
+| IGNITION, START, MAINSTAGE and after | the burn goes on: a hot abort is a transient of its own, and the console's CSV (50 Hz) is the record; the console logs a warning |
+
+The go/no-go list has an "SD card log" check, and FIRE needs it.
+
 ## Power cut
 
 Everything up to the last sync is readable on a PC. Data written after it is on

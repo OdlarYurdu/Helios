@@ -81,7 +81,7 @@ void loop() {
     // [can] poll
     helios::fw::linkPoll(millis(), micros());  // [link] commands + heartbeats
     helios::fw::sdLogService(g_seq.state());   // [sd] at most a few sectors, never waits
-    helios::fw::linkSetSdOk(helios::fw::sdLogOk());  // [sd] SdOk telemetry flag
+    helios::fw::linkSetSdOk(helios::fw::sdLogOk());  // [sd] SdOk flag; no log: no ARM, cold abort before ignition
 
     const uint32_t now = millis();
     if (now == g_lastTickMs) return;

@@ -37,7 +37,8 @@ namespace helios {
 // 7: wiring Rev B.1: abort reason OutputStageLost, act:: bits 11-14 (A20/A21);
 //    SIM commands and the SIM flag removed (layout unchanged).
 // 8: watchdog latch Rev B.2: act::WdtLatched (bit 15), input 10 WDT_OK (layout unchanged).
-constexpr uint8_t kProtocolVersion = 8;
+// 9: SD log rule: abort reason SdLogLost, AckResult::NoLog, check::SdLog (layout unchanged).
+constexpr uint8_t kProtocolVersion = 9;
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;

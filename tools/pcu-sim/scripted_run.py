@@ -24,7 +24,7 @@ import threading
 import time
 import zlib
 
-PROTOCOL_VERSION = 8                      # kProtocolVersion
+PROTOCOL_VERSION = 9                      # kProtocolVersion
 TELEMETRY, COMMAND, HEARTBEAT = 1, 16, 17  # MsgType
 ARM, PRESSURIZE, FIRE, SAFE, SET_STAGE = 1, 2, 3, 5, 6  # Cmd
 READY, MAINSTAGE, SAFING = 4, 8, 11       # State

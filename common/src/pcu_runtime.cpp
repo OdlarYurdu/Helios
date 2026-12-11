@@ -3,7 +3,9 @@
 namespace helios {
 
 PcuRuntime::PcuRuntime(Sequencer& seq, PacketSink& sink, LogWriter* log, const PcuRuntimeConfig& cfg)
-    : seq_(seq), sink_(sink), log_(log), cfg_(cfg) {}
+    : seq_(seq), sink_(sink), log_(log), cfg_(cfg) {
+    seq_.setSdLogOk(sdOk_);  // no log until the firmware reports one
+}
 
 bool PcuRuntime::heartbeatOk(uint32_t nowMs) const {
     // One heartbeat within the timeout.
