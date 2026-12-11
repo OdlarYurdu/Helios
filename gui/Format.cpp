@@ -24,7 +24,11 @@ QString value(int channel, float v) {
         case Unit::Wet: return v > 0.5f ? QStringLiteral("wet") : QStringLiteral("dry");
         default: decimals = 1; break;
     }
-    return QStringLiteral("%1 %2").arg(static_cast<double>(v), 0, 'f', decimals).arg(QString::fromUtf8(unitText(c.unit)));
+    // A value that rounds to zero is shown as 0, not "-0.0": noise around 0
+    // would flip the sign at every redraw.
+    double d = static_cast<double>(v);
+    if (std::fabs(d) < 0.5 * std::pow(10.0, -decimals)) d = 0.0;
+    return QStringLiteral("%1 %2").arg(d, 0, 'f', decimals).arg(QString::fromUtf8(unitText(c.unit)));
 }
 
 QString countdown(bool active, qint32 tMs) {

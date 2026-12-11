@@ -20,9 +20,11 @@ used until the PCU's values arrive, and it sets the PCU address from `net.pcu_ip
 The PCU sends 50 packets a second. The console takes every one for what
 matters: abort detection, limit colours, warnings, the event log, the plots
 (drawn 25 times a second) and the CSV recording. The **numbers** (schematic,
-**All channels** table, go/no-go lamps) are redrawn 5 times a second with the
-latest value, so a noisy reading does not flicker and the 78-row table does
-not slow the console down. A change of state, an abort, a check, a switch,
+**All channels** table, go/no-go lamps) are redrawn 5 times a second, each
+the **mean of the healthy readings since the last redraw** (about 10), so a
+noisy reading stays steady and the 78-row table does not slow the console
+down; a value that rounds to zero shows as 0, not -0.0. The plots, the limit
+colours and the recording use the raw values. A change of state, an abort, a check, a switch,
 an output or an actuator problem is shown at once, not 200 ms later.
 
 ## A full test, step by step

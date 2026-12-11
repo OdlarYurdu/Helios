@@ -88,6 +88,11 @@ private:
     QTimer display_;
     bool displayDirty_ = false;
     void pushDisplay();
+    // Each number shown is the mean of the healthy readings since the last
+    // redraw (about 10 packets): sensor noise averages out, a real change
+    // still shows within 200 ms. The plots and the recording keep every raw value.
+    double sum_[helios::kChannelCount] = {};
+    uint16_t count_[helios::kChannelCount] = {};
 
     helios::Telemetry last_;
     bool have_ = false;
