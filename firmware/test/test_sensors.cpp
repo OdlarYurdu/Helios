@@ -765,6 +765,24 @@ TEST(frontend_dynamic_rms) {
     CHECK(r.status(ch::VT33) == st(ChannelStatus::Stale));
 }
 
+// The 50 ms RMS window slides in 10 ms steps: a burst on VT-33 (abort
+// channel, 20 ms hold) shows within one step, not only when a fixed 50 ms
+// block ends; after a whole window it reads its full RMS.
+TEST(frontend_dynamic_rms_slides_in_10_ms_steps) {
+    Rig r;
+    r.run(110);
+    CHECK(r.status(ch::VT33) == st(ChannelStatus::Ok));
+    CHECK(r.snap.value[ch::VT33] < 1.0f);
+    r.dynBus.volts = [](int in, uint32_t n) {
+        if (in == 1) return 0.5 * std::sin(2.0 * kPi * 2000.0 * n / 20000.0);  // 35.4 g rms
+        return dynRest(in);
+    };
+    r.run(12);  // at least one whole 10 ms block of the burst
+    CHECK(r.snap.value[ch::VT33] > 15.0f);  // >= 35.4 x sqrt(1/5)
+    r.run(50);
+    CHECK_NEAR(r.snap.value[ch::VT33], 35.36f, 0.3f);
+}
+
 // IEPE bias read-back (wiring Rev B.3): PT-28D bias on D.6, VT-33 on D.7.
 // The IEPE output is AC-coupled: a cut cable reads 0 rms like a quiet
 // sensor, only the bias tells them apart.

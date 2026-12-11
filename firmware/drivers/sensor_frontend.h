@@ -23,7 +23,8 @@
 // reading every ADC that has DRDY low), the AD7606 frames, and reads one slow
 // chip every few ms; call it as often as possible from loop(). fill() runs
 // once per sequencer step (1 ms): each ADC channel gets the mean of the
-// samples since the last fill, dynamic channels the RMS of the last window.
+// samples since the last fill, dynamic channels the RMS of the last window
+// (rmsWindowMs, sliding: a new value every fifth of it, 10 ms).
 //
 // Health per channel (ChannelStatus):
 //   4-20 mA loop < 3.6 mA -> WireBroken, > 21 mA -> Short
@@ -198,16 +199,26 @@ public:
     static Slot parseDaq(const char* daq);
 
 private:
+    static constexpr uint8_t kRmsBlocks = 5;
+    struct RmsBlock {
+        double sum = 0;
+        double sumSq = 0;
+        uint32_t n = 0;
+        float peak = 0;
+    };
     struct Acc {
         double sum = 0;       // since last fill
         uint32_t n = 0;
-        double wSum = 0;      // RMS window
-        double wSumSq = 0;
-        uint32_t wN = 0;
+        // RMS window, sliding: kRmsBlocks blocks of window / kRmsBlocks
+        // samples; the RMS over the last kRmsBlocks full blocks is new every
+        // block (10 ms for a 50 ms window).
+        RmsBlock blk[kRmsBlocks] = {};  // finished blocks, ring
+        RmsBlock cur;                   // block being filled
+        uint8_t blkNext = 0;            // ring slot of the next finished block
+        uint8_t blkCount = 0;           // finished blocks so far (up to kRmsBlocks)
         float rmsVolts = 0;
-        float meanVolts = 0;  // DC level of the last window
-        float peakVolts = 0;  // largest |v| in the window being filled
-        float lastPeakVolts = 0;
+        float meanVolts = 0;  // DC level over the window
+        float lastPeakVolts = 0;  // largest |v| over the window
         bool haveRms = false;
         float lastVolts = 0;
         uint32_t lastGoodMs = 0;

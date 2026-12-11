@@ -60,10 +60,19 @@ struct LocalIoConfig {
 };
 
 // A pulse input as the glue sees it: edges counted by an interrupt.
+// The value comes from the median of the last kHistory periods, so one
+// noise spike (an extra edge between two real ones gives two short periods)
+// cannot show as a speed jump: the median needs 3 of 5 periods to move.
 struct PulseSample {
+    static constexpr uint8_t kHistory = 5;
     uint32_t lastPeriodUs = 0;  // time between the last two edges, 0 = none yet
     uint32_t lastEdgeMs = 0;
     uint32_t edges = 0;
+    uint32_t periodUs[kHistory] = {};  // period n at [n % kHistory] (n = edges - 1); 0 = empty
+
+    // Median of the recorded periods (0s are not recorded), or lastPeriodUs
+    // if none are.
+    uint32_t medianPeriodUs() const;
 };
 
 // The pulse and NTC calibrations from the limits file

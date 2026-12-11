@@ -13,7 +13,7 @@ check abort limits → step the state machine → write outputs.
 | # | State | Outputs on | Leaves when | Fails when |
 |---|---|---|---|---|
 | S0 | SAFE | none (manual check-out only) | operator **ARM** (needs a good limits file on the SD card) | — |
-| S1 | ARMED | beacon; KP → K, per motor channel | operator **PRESSURIZE** | bus < 90 % after 2 s, or K aux not closed after 200 ms → SAFING |
+| S1 | ARMED | beacon; KP → K, per motor channel | operator **PRESSURIZE** | bus < 90 % after 2 s, or K aux not closed after 200 ms → SAFING. From then until SAFING: K aux open for 200 ms (`precharge.contactor_confirm_ms`) → abort *contactor failed* (hot abort in START / MAINSTAGE), and that contactor is no longer driven |
 | S2 | PRESSURIZE | + V1 He, V4/V6 vents closed | both tanks 3.5–4.0 bar for 5 s → S3 | 60 s → SAFING |
 | S3 | LOX CHILL-DOWN | + V8 LOX tank outlet, V11 chill-down | TT-10 ≤ −170 °C and PT-11 ≥ 3.0 bar(a) for 3 s → S4 | 300 s → SAFING |
 | S4 | READY / HOLD | same as S3 | operator **FIRE** (all checks green) | operator ABORT |

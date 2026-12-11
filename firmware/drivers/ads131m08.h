@@ -1,8 +1,9 @@
 // TI ADS131M08 — 8-channel, 24-bit, simultaneous-sampling delta-sigma ADC.
 //
-// One object per chip. The PCU has four (S1, S2, S3 and the fast F board) on
-// the main SPI port, each with its own CS and DRDY line. CLKIN (8.192 MHz)
-// and SYNC/RESET are shared by all four; SensorFrontend drives SYNC/RESET.
+// One object per chip. The PCU has five (AFE-S1..S5, wiring schematic Rev
+// B.4) on SPI1, selected through decoder U6. CLKIN (8.192 MHz) and
+// SYNC/RESET are shared by all five; DRDY comes back from S1 and S2 only
+// (AdcScheduler). SensorFrontend drives SYNC/RESET.
 //
 // Frame format used here (datasheet §8.5.1):
 //   24-bit words, 10 words per frame = 30 bytes:

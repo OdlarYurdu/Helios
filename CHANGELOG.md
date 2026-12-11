@@ -26,6 +26,45 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
   The original Azerbaijani Rev C is no longer asked for: Rev C.3 AZ is the
   one to use.
 
+### Outside review (11 Dec)
+
+Another AI checked the repo with `docs/REVIEW_REQUEST_AZ.md`. Each finding
+was checked against the code, the netlist and the datasheets. Protocol **v8**,
+SD log format **4** and the limits keys are as before (one new cross-check).
+
+- **Contactor watched for the whole run:** after the pre-charge the K1 / K2
+  aux contact was never read again, so a contactor that dropped out in
+  ARMED … READY left *pre-charge* green and FIRE allowed. Now an aux contact
+  open for `precharge.contactor_confirm_ms` (200 ms; shorter chatter is
+  ignored) aborts with *contactor failed* (hot abort in START / MAINSTAGE),
+  and that contactor is no longer driven, so it cannot close again onto an
+  empty ESC bank. 2 new tests (fail on the old code).
+- **Dynamic RMS slides:** the 50 ms RMS of PT-28D, VT-33, VT-12/19 was
+  computed in fixed blocks, so the 20 ms VT-33 limit saw a burst up to
+  50 ms late. Now 5 blocks of 10 ms, a new RMS every 10 ms. 1 new test.
+- **Pulse inputs:** speed from the median of the last 5 periods; one noise
+  spike (two short periods) can no longer show as an overspeed. 1 new test.
+- **Repeated command datagram:** answered again with the first Ack, not run
+  twice (same sender, sequence number, command and argument within 2 s).
+  ABORT always runs. 1 new test.
+- **Open-load report** only for live outputs (DO_EN not held by the
+  watchdog latch, 24 V supply on): a valve with its VALVES switch off is no
+  longer reported "open". 1 new test.
+- **Limits file:** a pressure limit the ambient correction would hide is
+  refused (a low limit under `ambient.bar_a` on a gauge sensor of a bar(a)
+  channel, e.g. `redline.PT-11.low = 0.9`). 1 new test.
+- Small: ADS1220 scale uses 2²³ (was 2²³ − 1, 0.12 ppm); `InputStage::begin`
+  marks the stage lost until a first read works; OUT15 documented as not cut
+  by the E-stop (never a valve); stale comments (5 ADCs, 7 RTD, 8 TC, ZT-40 on
+  the AFEs, ELEC-002 Rev C.3); bench `watch` example tag.
+- Not taken: TPS3431 "SET0" (the part has no such pin: 8 pins VDD, CWD, EN,
+  GND, SET1, WDI, WDO, ENOUT); "tens of amps through CAN_GND" (the two motor
+  strings share CAN_GND, but there is no second path, so no current).
+- New open items (HANDOFF §5, 16–18): Pc check 16 bar vs the 18.2 bar floor
+  (P1/P2), CAN bus side powered from VESC 1 only (EL), DIO_INT pull-up and a
+  filtered remote WDT RESET (EL).
+- 200 tests; strict-warning build and ASan + UBSan clean.
+
 ## v0.9.5 — 11 Dec — AD7606 CONVST on a PWM pin (wiring Rev B.4)
 
 Protocol **v8**, SD log format **4** and the limits keys as before (the

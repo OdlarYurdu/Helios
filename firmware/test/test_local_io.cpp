@@ -100,6 +100,28 @@ TEST(local_pulse_speed) {
     CHECK(io.snap.status[ch::FT21_2] == st(ChannelStatus::NotFitted));
 }
 
+// One noise spike between two real edges gives two half periods: the median
+// of the last five periods ignores it (an overspeed abort must not come from
+// a single spike); a real change shows after three periods.
+TEST(local_pulse_spike_is_ignored) {
+    Io io;
+    PulseSample p{1154, 100, 500};
+    const uint32_t ring[5] = {2308, 2308, 2308, 1154, 1154};  // 26 krpm + one spike
+    for (int i = 0; i < 5; ++i) p.periodUs[i] = ring[i];
+    io.hs[0] = p;
+    io.fill(150);
+    CHECK_NEAR(io.snap.value[ch::ST12_1], 26.0f, 0.05f);
+    // Three short periods in a row: a real speed change (52 krpm).
+    io.hs[0].periodUs[2] = 1154;
+    io.fill(150);
+    CHECK_NEAR(io.snap.value[ch::ST12_1], 52.0f, 0.1f);
+    // Fewer than five periods recorded: median of those (start-up).
+    PulseSample q{2308, 100, 3};
+    q.periodUs[0] = 2308;
+    q.periodUs[1] = 2308;
+    CHECK(q.medianPeriodUs() == 2308);
+}
+
 // Rev B pulse map: HS0 ST-12-1, HS1 ST-19-1, HS2 FT-21-1 have pins today;
 // HS3..HS5 (the second units) report NotFitted until stage 2 wires them.
 TEST(local_unwired_pulse_inputs_are_not_fitted) {

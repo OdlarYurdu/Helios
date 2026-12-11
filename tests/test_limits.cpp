@@ -421,6 +421,28 @@ TEST(values_the_hardware_cannot_follow_are_refused) {
     CHECK(parseWith("dyn.iepe_bias_divider = 0\n", l).error == LimitsError::OutOfRange);
 }
 
+// A gauge sensor on a bar(a) channel never reads under ambient.bar_a (the
+// PCU adds it), an absolute one on a bar channel never over its top minus it:
+// a limit past that could never trip and is refused, with its line.
+TEST(redline_that_ambient_pressure_hides_is_refused) {
+    Limits l;
+    LimitsResult r = parseWith("redline.PT-11.low = 0.9\n", l);  // PT-11: gauge, bar(a)
+    CHECK(r.error == LimitsError::CrossCheck && std::strcmp(r.key, "redline.PT-11.low vs ambient.bar_a") == 0);
+    CHECK(r.line > 0);
+    CHECK(parseWith("redline.PT-11.low = 1.2\n", l).ok());
+    // Absolute: the reading is the sensor's own, nothing is added.
+    CHECK(parseWith("redline.PT-11.low = 0.9\nrange.PT-11.reference = absolute\n", l).ok());
+    // Pc group: PT-29-1/2 are gauge, so the floor must stay above ambient too.
+    r = parseWith("redline.PT-28.low = 1.0\n", l);
+    CHECK(r.error == LimitsError::CrossCheck && std::strstr(r.key, "redline.PT-28.low") != nullptr);
+    // Absolute sensor on a bar channel: tops out at 10 - 1.013 bar.
+    r = parseWith("range.PT-04.reference = absolute\nredline.PT-04.high = 9.5\n", l);
+    CHECK(r.error == LimitsError::CrossCheck && std::strcmp(r.key, "redline.PT-04.high vs ambient.bar_a") == 0);
+    CHECK(parseWith("range.PT-04.reference = absolute\nredline.PT-04.high = 8.5\n", l).ok());
+    // The shipped file passes.
+    CHECK(parseWith("", l).ok());
+}
+
 TEST(every_redline_has_a_unique_key) {
     const Limits b = builtInLimits();
     CHECK(b.redlineCount == kRedlineCount);

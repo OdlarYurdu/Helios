@@ -17,9 +17,10 @@
 // errors in a row) or comes back from a reset: then every output is off in
 // hardware and health() reports act::OutputsLost (the sequencer aborts on
 // it). It retries every retryMs and raises DO_EN once the expander is good.
-// Current read-back, one channel every sensePeriodMs: an output on for
-// settleMs drawing less than openLoadA -> act::OutputOpenLoad; IS at the
-// switch's fault level -> act::OutputFault.
+// Current read-back, one channel every sensePeriodMs: an output live (sent,
+// DO_EN not held, its 24 V supply on: setSupplied) for settleMs drawing less
+// than openLoadA -> act::OutputOpenLoad; IS at the switch's fault level ->
+// act::OutputFault.
 //
 // InputStage reads A21 when DIO_INT is low and at least every pollMs. When it
 // stops answering every input reads off (the safe side: E-stop chain, ARM
@@ -105,6 +106,14 @@ public:
     // (unless lost) with the outputs the sequencer wants now.
     void hold(bool h);
     bool held() const { return held_; }
+    // Outputs whose 24 V supply is on now: helios::poweredOutputs() of the
+    // inputs (E-stop chain, VALVES / IGNITER / ARM switches). An output only
+    // draws current with DO_EN high and its supply on, so the open-load check
+    // looks at those alone (and starts its settle time when they come on).
+    // All by default.
+    void setSupplied(uint16_t mask) { supplied_ = mask; }
+    // Outputs that can draw current now: sent, supplied, not held.
+    uint16_t live() const { return live_; }
 
     uint16_t health() const override;
     bool lost() const { return lost_; }
@@ -124,6 +133,8 @@ private:
     OutputStageConfig cfg_;
     uint16_t wanted_ = 0;
     uint16_t sent_ = 0;
+    uint16_t supplied_ = 0xFFFF;
+    uint16_t live_ = 0;
     bool lost_ = true;
     bool held_ = false;
     uint8_t errRun_ = 0;

@@ -97,7 +97,9 @@ private:
         uint8_t phase = 0;  // 0 idle, 1 KP on, 2 K+KP on, 3 K on, 4 failed
         uint32_t since = 0;
         uint32_t kOnAt = 0;
-        bool done = false;
+        bool done = false;     // aux contact confirmed the contactor closed
+        bool auxLost = false;  // aux open since auxLostAt (after done)
+        uint32_t auxLostAt = 0;
     };
 
     void enter(State s, uint32_t now);

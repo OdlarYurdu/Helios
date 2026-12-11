@@ -1,6 +1,6 @@
 // HELIOS 1 — discrete outputs and inputs of the PCU.
 //
-// Source: HEL1-ELEC-002 Rev A §6.4 (outputs), §6.5 (inputs), §6.6 (safety
+// Source: HEL1-ELEC-002 Rev C.3 §6.4 (outputs), §6.5 (inputs), §6.6 (safety
 // chain). A software command only works if the matching hardware switch is
 // on: each output takes its 24 V from one supply group.
 #pragma once
@@ -26,7 +26,7 @@ enum : uint8_t {
     KP2_PRECHARGE,
     HL1_BEACON,
     HA1_SIREN,
-    SPARE15,
+    SPARE15,  // 24V_AUX: not cut by the E-stop. Never a valve (see sequencer.cpp, PURGE)
     COUNT
 };
 }  // namespace out

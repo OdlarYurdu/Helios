@@ -1,6 +1,6 @@
 // HELIOS 1 firmware — position servo on a PWM output, with analog position
-// feedback (TVC servos: ZT-40-1/2 on Teensy ADC pins, read by the sensor
-// front end into the Snapshot).
+// feedback (TVC servos: ZT-40-1/2 on AFE-S3 / AFE-S5 input 7, read by the
+// sensor front end into the Snapshot).
 //
 // Calibration values are PLACEHOLDERS until the TVC servos are chosen and
 // measured on the bench: set centerUs / usPerDeg so the feedback matches.

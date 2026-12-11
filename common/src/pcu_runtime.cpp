@@ -60,12 +60,30 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
     hasGround_ = true;
     groundIp_ = fromIp;
 
-    // A command before the first sample (boot) sees an empty snapshot: all
-    // inputs off, so anything but ABORT is refused by the interlocks.
+    // The same datagram twice (same sender, sequence number, command and
+    // argument, within kDuplicateWindowMs): the network repeated it. Answer
+    // with the first answer, do not run it again. ABORT always runs.
     Ack a;
     a.commandSeq = h.seq;
     a.cmd = c.cmd;
+    const bool duplicate = c.cmd != Cmd::Abort && haveLastCmd_ && fromIp == lastCmdIp_ && h.seq == lastCmdSeq_ &&
+                           c.cmd == lastCmd_.cmd && c.arg == lastCmd_.arg && nowMs - lastCmdMs_ <= kDuplicateWindowMs;
+    if (duplicate) {
+        ++duplicates_;
+        a.result = lastCmdResult_;
+        send(nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
+        return;
+    }
+
+    // A command before the first sample (boot) sees an empty snapshot: all
+    // inputs off, so anything but ABORT is refused by the interlocks.
     a.result = seq_.command(c, nowMs, snap_);
+    haveLastCmd_ = true;
+    lastCmdIp_ = fromIp;
+    lastCmdSeq_ = h.seq;
+    lastCmd_ = c;
+    lastCmdResult_ = a.result;
+    lastCmdMs_ = nowMs;
     if (observer_ != nullptr) observer_->onCommand(c, a.result, nowMs);
     send(nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
 

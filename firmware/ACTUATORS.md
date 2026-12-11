@@ -42,13 +42,18 @@ Code: `drivers/vesc_can.*`, `drivers/can_hub.*`, `drivers/servo.*`,
   → 2 × ADS7828 (0x48 / 0x49, 12 bit, 2.5 V). One channel every 2 ms (a full
   round in 32 ms). Load current = IS volts × `io.is_amps_per_volt`
   (k_ILIS 1500 typ / 1.2 kΩ = 1.25 A/V built-in; a 0.625 A valve reads 0.50 V).
-  - On for 200 ms but under `io.open_load_ma` (20 mA) → `act::OutputOpenLoad`
-    (coil open, wire off).
+  - Live for 200 ms but under `io.open_load_ma` (20 mA) → `act::OutputOpenLoad`
+    (coil open, wire off). Live = commanded, DO_EN not held by the watchdog
+    latch, and its 24 V supply on (E-stop chain and the VALVES / IGNITER / ARM
+    switch, read on A21): an output without power is not reported open.
   - IS at or above `io.is_fault_v` (2.4 V) → `act::OutputFault`: either the
     switch reports short, overload or over-temperature (its 6–40 mA fault
     current drives IS to the clamp, full scale) or the load draws ≥ 3 A.
   - Both are **reports**: no abort, but the console shows them before the
     countdown. OUT15 (spare) is not checked.
+- OUT15 (spare) and HL1 / HA1 are on `24V_AUX`, which the E-stop does **not**
+  cut. Never put a valve (e.g. a purge valve) on OUT15: it needs an output on
+  `24V_VALVE` (`io.cpp` supply group and the A20 board).
 
 ## A21 inputs (schematic IO_IN)
 
@@ -65,7 +70,7 @@ chain). Retried every 100 ms.
 | Channels | Source | Status |
 |---|---|---|
 | TT-38-CAN/TT-39-CAN, BUS-1/2 | VESC STATUS 4 / 5 (FET temp, input voltage) | Stale while the VESC is offline |
-| ST-12-1, ST-19-1, FT-21-1 | pulse inputs HS0 / HS1 / HS2 (pins 2, 3, 4) | 0 after 200 ms without an edge; FT-21 NotFitted until `flow.ft21_1_pulses_per_litre` is set |
+| ST-12-1, ST-19-1, FT-21-1 | pulse inputs HS0 / HS1 / HS2 (pins 2, 3, 4) | speed from the median of the last 5 periods (one noise spike between two edges cannot show as a jump); 0 after 200 ms without an edge; FT-21 NotFitted until `flow.ft21_1_pulses_per_litre` is set |
 | ST-12-2, ST-19-2, FT-21-2 | pulse inputs HS3 / HS4 / HS5 (pins 36, 37, 33) | as above |
 | TT-37-1..4 | 10 k NTC, 10 k pull-up to 3.3 V, Teensy A0..A3 (pins 14–17) | WireBroken above 98 % of 3.3 V, Short under 2 % |
 | inputs (10 used of 16) | A21 | all off while A21 is lost |

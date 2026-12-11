@@ -34,7 +34,8 @@ public:
     static constexpr uint8_t kReg2 = 0xD0;  // VREF = AVDD-AVSS, 50/60 Hz rejection
     static constexpr uint8_t kReg3 = 0x00;  // IDACs off, DRDY on its own pin
     static constexpr float kGain = 128.0f;
-    static constexpr int32_t kFullScale = 8388607;
+    static constexpr int32_t kFullScale = 8388607;  // largest code: saturation check
+    static constexpr float kCodesPerFs = 8388608.0f;  // 2^23: 1 LSB = (VREF / gain) / 2^23 (datasheet §8.5.3)
 
     struct Reading {
         bool valid = false;      // chip answered
@@ -49,7 +50,7 @@ public:
     Reading read();
 
     // Exposed for the tests.
-    static float toMvPerV(int32_t code) { return static_cast<float>(code) / static_cast<float>(kFullScale) / kGain * 1000.0f; }
+    static float toMvPerV(int32_t code) { return static_cast<float>(code) / kCodesPerFs / kGain * 1000.0f; }
 
 private:
     SpiDevice& spi_;

@@ -13,6 +13,21 @@ constexpr uint8_t st(ChannelStatus s) { return static_cast<uint8_t>(s); }
 bool isDigit(char c) { return c >= '0' && c <= '9'; }
 }  // namespace
 
+uint32_t PulseSample::medianPeriodUs() const {
+    uint32_t v[kHistory];
+    uint8_t n = 0;
+    for (uint32_t p : periodUs)
+        if (p > 0) v[n++] = p;
+    if (n == 0) return lastPeriodUs;
+    for (uint8_t i = 1; i < n; ++i)  // insertion sort, at most 5
+        for (uint8_t j = i; j > 0 && v[j - 1] > v[j]; --j) {
+            const uint32_t t = v[j];
+            v[j] = v[j - 1];
+            v[j - 1] = t;
+        }
+    return (n & 1) ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+}
+
 LocalInputs::Slot LocalInputs::parseDaq(const char* d) {
     Slot s;
     if (!d) return s;
@@ -93,8 +108,9 @@ void LocalInputs::fill(Snapshot& s, uint32_t nowMs, uint16_t inputBits, const ui
                     break;
                 }
                 const PulseSample& p = hs[sl.index];
-                const bool moving = p.edges >= 2 && p.lastPeriodUs > 0 && nowMs - p.lastEdgeMs <= pc.timeoutMs;
-                v = moving ? (1.0e6f / static_cast<float>(p.lastPeriodUs)) * pc.perHz : 0.0f;
+                const uint32_t period = p.medianPeriodUs();
+                const bool moving = p.edges >= 2 && period > 0 && nowMs - p.lastEdgeMs <= pc.timeoutMs;
+                v = moving ? (1.0e6f / static_cast<float>(period)) * pc.perHz : 0.0f;
                 status = st(ChannelStatus::Ok);
                 break;
             }

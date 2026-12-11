@@ -32,6 +32,11 @@ Every packet, in both directions:
 All numbers are little-endian; floats are IEEE-754 32-bit.
 A packet with a wrong magic, version, length or CRC is dropped without an answer.
 
+A command datagram the network delivers twice (same sender, sequence number,
+command and argument, within 2 s) is answered again with the first Ack and
+**not run a second time**. ABORT always runs. The console gives every packet
+a new sequence number, so a command typed again always runs.
+
 ## Messages
 
 | Type | Name | Direction | Rate | Payload |
