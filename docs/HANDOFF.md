@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.14 (12 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.15 (12 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -279,7 +279,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.14)
+## 4. Software state (v0.9.15)
 
 ### 4.1 Firmware architecture
 
@@ -439,6 +439,10 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   (found and fixed a stack write for the key `redline.states`); console
   shows PCU HEARS NO HEARTBEAT; link security model in PROTOCOL.md. 241
   tests. Protocol v10, log format 4, settings keys unchanged.
+- **v0.9.15:** T0 kept unsigned; T−/T+ right across the `millis()` wraps
+  (2^31 ms overflowed a signed int before); team decision on a dead speed
+  sensor recorded (D5); fuzz job in the CI docs. 242 tests. Protocol v10,
+  log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 
