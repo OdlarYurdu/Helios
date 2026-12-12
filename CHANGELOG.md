@@ -2,11 +2,14 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.16 — 12 Dec — Valve check-out made safe; the console records everything
 
 Protocol **v10** (one new event code, 14: a v0.9.15 console shows it as
-"Event 14"), SD log format **4** and the settings keys as in v0.9.15.
-257 tests in 10 programs.
+"Event 14"), SD log format **4** and the settings keys as in v0.9.15: the SD
+card keeps the v0.9.15 `config/helios1-limits.txt`. Update the PCU and the
+console together (the console's two-click rule and recording are in the
+console, the valve safety is in the PCU). Wiring Rev B.4, HEL1-ELEC-002
+Rev C.4, sensor list Rev A. 257 tests in 10 programs.
 
 - **Valves opened by hand close on ABORT and on a lost link.** In SAFE the
   check-out outputs (V1, V10 …) stayed on after the operator pressed ABORT

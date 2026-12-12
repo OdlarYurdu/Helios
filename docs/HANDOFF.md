@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.15 (12 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.16 (12 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -279,7 +279,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.15)
+## 4. Software state (v0.9.16)
 
 ### 4.1 Firmware architecture
 
@@ -443,6 +443,14 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   (2^31 ms overflowed a signed int before); team decision on a dead speed
   sensor recorded (D5); fuzz job in the CI docs. 242 tests. Protocol v10,
   log format 4, settings keys unchanged.
+- **v0.9.16:** valves opened by hand in SAFE close on ABORT, on a lost link
+  and after 60 s (event ManualOff, code 14), and ON is refused without the
+  heartbeat; every console confirm needs a second click 0.5 … 3 s after the
+  first; the console records every packet (50 Hz, SAFE included) with fsync
+  each second, a full disk reported and retried, the monotonic clock, never
+  overwriting a file; Recording tab; ADC DRDY race fixed; Arduino macro
+  check (`tests/arduino_macros.cpp`). 257 tests. Protocol v10, log format 4,
+  settings keys unchanged.
 
 ### 4.4 Build and test
 
