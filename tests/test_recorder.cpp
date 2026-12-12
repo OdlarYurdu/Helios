@@ -3,8 +3,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QDateTime>
 #include <QTemporaryDir>
 #include <cstdio>
+#ifdef Q_OS_LINUX
+#include <csignal>
+#include <sys/resource.h>
+#endif
 #include <functional>
 #include <vector>
 
@@ -52,11 +57,13 @@ constexpr qint64 kWall0 = 1765530000000;  // a fixed wall clock: file names do n
 struct Feed {
     Recorder& rec;
     QStringList opened, saved, errors;
+    qint64 wallShift = 0;  // the PC clock set forward (+) or back (-), ms
     void run(qint64 from, qint64 to, State s) {
         Telemetry t;
         t.state = s;
         for (qint64 ms = from; ms < to; ms += 20) {
-            const Recorder::Change c = rec.write(kWall0 + ms, static_cast<double>(ms) / 1000.0, static_cast<quint32>(ms), t);
+            const Recorder::Change c =
+                rec.write(kWall0 + ms + wallShift, static_cast<double>(ms) / 1000.0, static_cast<quint32>(ms), t);
             if (!c.opened.isEmpty()) opened << QFileInfo(c.opened).fileName();
             if (!c.saved.isEmpty()) saved << QFileInfo(c.saved).fileName();
             if (!c.error.isEmpty()) errors << c.error;
@@ -142,7 +149,7 @@ TEST(rows_reach_the_disk_within_a_second) {
     // Read back while still open: what a crash right now would leave.
     CHECK(lines(rec.fileName()).size() >= 50);
     f.run(1100, 1500, State::Safe);
-    rec.flush();  // MainWindow's 1 s timer, for when no packet comes
+    rec.sync();  // MainWindow's 1 s timer, for when no packet comes
     CHECK(lines(rec.fileName()).size() == 76);
 #ifdef Q_OS_WIN
     CHECK(QFileInfo(rec.fileName()).size() == rec.bytes() + 76);  // text mode: \r\n
@@ -169,11 +176,70 @@ TEST(a_folder_that_cannot_be_written_is_reported) {
     blocker.close();
     Recorder rec(QDir(blocker.fileName()).filePath(QStringLiteral("rec")));
     Feed f{rec, {}, {}, {}};
-    f.run(0, 2000, State::Safe);
+    f.run(0, 25000, State::Safe);
     CHECK(!rec.isRecording());
     CHECK(!rec.lastError().isEmpty());
-    CHECK(f.errors.size() >= 1 && f.errors.size() <= 3);  // tried again once a second, not 50 times
+    CHECK(f.errors.size() == 1);  // said once, while it is tried again every 10 s
 }
+
+TEST(a_clock_set_back_does_not_keep_the_test_file_open) {
+    QTemporaryDir dir;
+    Recorder rec(dir.path());
+    Feed f{rec, {}, {}, {}};
+    f.run(0, 3000, State::Armed);
+    f.run(3000, 5000, State::Safe);
+    f.wallShift = -3600000;  // internet time sets the PC clock back 1 h
+    f.run(5000, 3000 + Recorder::kAfterSafeMs + 40, State::Safe);
+    CHECK(rec.kind() == Recorder::Kind::Safe);  // the test file closed 10 s after SAFE, as always
+    CHECK(f.saved.size() == 1 && f.saved[0].endsWith(QStringLiteral("_test.csv")));
+    f.wallShift = +7200000;  // and forward 2 h: no early new SAFE file
+    f.run(13040, 60000, State::Safe);
+    CHECK(f.opened.size() == 2);
+}
+
+TEST(a_file_is_never_overwritten) {
+    QTemporaryDir dir;
+    const QString stamp = QDateTime::fromMSecsSinceEpoch(kWall0).toString(QStringLiteral("yyyyMMdd_HHmmss"));
+    const QString older = QDir(dir.path()).filePath(QStringLiteral("helios1_%1_safe.csv").arg(stamp));
+    {
+        QFile f(older);
+        CHECK(f.open(QIODevice::WriteOnly));
+        f.write("an older recording\n");
+    }
+    Recorder rec(dir.path());
+    Feed f{rec, {}, {}, {}};
+    f.run(0, 1000, State::Safe);  // the same second as the older file (a clock set back)
+    CHECK(f.opened.size() == 1 && f.opened[0] == QStringLiteral("helios1_%1_safe_2.csv").arg(stamp));
+    CHECK(lines(older).size() == 1 && lines(older)[0] == QStringLiteral("an older recording"));
+}
+
+#ifdef Q_OS_LINUX
+// The disk fills up (here: a file size limit, so a write fails like ENOSPC).
+TEST(a_full_disk_is_reported_and_recording_starts_again) {
+    QTemporaryDir dir;
+    Recorder rec(dir.path());
+    Feed f{rec, {}, {}, {}};
+    f.run(0, 1000, State::Safe);
+    CHECK(rec.isRecording());
+    std::signal(SIGXFSZ, SIG_IGN);
+    rlimit old{};
+    getrlimit(RLIMIT_FSIZE, &old);
+    rlimit small = old;
+    small.rlim_cur = 32 * 1024;
+    setrlimit(RLIMIT_FSIZE, &small);
+    f.run(1000, 4000, State::Safe);  // the file passes 32 kB after about 1.7 s
+    setrlimit(RLIMIT_FSIZE, &old);
+    CHECK(!rec.isRecording());          // no REC while nothing is written
+    CHECK(!rec.lastError().isEmpty());
+    CHECK(f.errors.size() == 1);
+    f.run(4000, 4000 + Recorder::kRetryMs + 1000, State::Safe);  // space again: a new file within 10 s
+    CHECK(rec.isRecording());
+    CHECK(rec.lastError().isEmpty());
+    CHECK(f.opened.size() == 2);
+    rec.sync();
+    CHECK(lines(rec.fileName()).size() > 1);
+}
+#endif
 
 int main() {
     for (const auto& t : registry()) {

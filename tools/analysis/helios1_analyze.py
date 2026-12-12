@@ -2,7 +2,7 @@
 """HELIOS 1: plots and a short report of one test, or a comparison of tests.
 
     python3 tools/analysis/helios1_analyze.py LOG0007_samples.csv
-    python3 tools/analysis/helios1_analyze.py helios1_20261211_101500.csv      # console recording
+    python3 tools/analysis/helios1_analyze.py helios1_20261211_101500_test.csv  # console recording
     python3 tools/analysis/helios1_analyze.py --compare run6_samples.csv run7_samples.csv
 
 Input: the decoder's `_samples.csv` (every 1 ms from the PCU's SD card; the

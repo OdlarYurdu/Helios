@@ -101,7 +101,7 @@ nominal_low, nominal_high, nominal_states`; `reference` is `gauge` or
 
 ```bash
 python3 tools/analysis/helios1_analyze.py LOG0007_samples.csv          # -> LOG0007_analysis/
-python3 tools/analysis/helios1_analyze.py helios1_20261211_101500.csv  # a console recording
+python3 tools/analysis/helios1_analyze.py helios1_20261211_101500_test.csv  # a console recording
 python3 tools/analysis/helios1_analyze.py --compare run6_samples.csv run7_samples.csv --out cmp
 ```
 

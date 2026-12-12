@@ -15,6 +15,7 @@
 #include <QHeaderView>
 #include <QFileInfo>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QShortcut>
 #include <QSlider>
 #include <QSplitter>
@@ -95,6 +96,7 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
     centre->addWidget(tabs);
     centre->setStretchFactor(0, 3);
     centre->setStretchFactor(1, 1);
+    centre->setSizes({620, 340});  // the log shows ~18 lines; drag the handle to change it
 
     auto* body = new QWidget;
     auto* bodyLayout = new QHBoxLayout(body);
@@ -183,7 +185,11 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
     // the Recording tab shows how it goes.
     recFlush_.setInterval(1000);
     connect(&recFlush_, &QTimer::timeout, this, [this] {
-        if (!replay_) recorder_.flush();
+        if (!replay_) {
+            const Recorder::Change c = recorder_.sync();  // to the disk itself, and catch a write that failed
+            if (!c.error.isEmpty()) log(QStringLiteral("CANNOT RECORD: %1").arg(c.error), QStringLiteral("#ff8a80"), Error);
+            checkDiskSpace();
+        }
         updateRecording();
         if (tabs_ && tabs_->currentWidget() == recPage_) refreshRecordingFiles();  // sizes grow while it writes
     });
@@ -464,17 +470,44 @@ QWidget* MainWindow::buildLog() {
 
 // ------------------------------------------------------------ Recording --
 
+// Free space where the recordings go: a warning when it gets low (once,
+// and again after it was fine), checked every second.
+void MainWindow::checkDiskSpace() {
+    const qint64 free = recorder_.freeBytes();
+    if (free < 0) return;
+    const bool low = free < Recorder::kLowDiskBytes;
+    if (low && !lowDisk_) {
+        log(QStringLiteral("Disk almost full: %1 GB left in %2, about %3 hours of recording. Free space or move the "
+                           "recordings now: when the disk is full the console cannot record.")
+                .arg(static_cast<double>(free) / 1e9, 0, 'f', 2)
+                .arg(QDir::toNativeSeparators(recorder_.directory()))
+                .arg(static_cast<double>(free) / kRecordBytesPerHour, 0, 'f', 1),
+            QStringLiteral("#ffd54f"), Warning);
+    }
+    lowDisk_ = low;
+}
+
 QWidget* MainWindow::buildRecording() {
-    auto* w = new QWidget;
-    recPage_ = w;
-    auto* v = new QVBoxLayout(w);
+    // Two columns: what is recorded where (scrolls when the pane is low),
+    // and the files with their buttons, the full height of the pane.
+    auto* split = new QSplitter(Qt::Horizontal);
+    recPage_ = split;
     recInfo_ = new QLabel;
     recInfo_->setTextFormat(Qt::RichText);
     recInfo_->setTextInteractionFlags(Qt::TextSelectableByMouse);
     recInfo_->setWordWrap(true);
     recInfo_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    v->addWidget(recInfo_);
+    recInfo_->setContentsMargins(6, 4, 6, 4);
+    auto* scroll = new QScrollArea;
+    scroll->setWidget(recInfo_);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    split->addWidget(scroll);
 
+    auto* w = new QWidget;
+    auto* v = new QVBoxLayout(w);
+    v->setContentsMargins(0, 0, 0, 0);
     auto* row = new QHBoxLayout;
     auto* open = new QPushButton(QStringLiteral("Open the recordings folder"));
     open->setEnabled(!replay_);
@@ -504,9 +537,13 @@ QWidget* MainWindow::buildRecording() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(path));
     });
     v->addWidget(recFiles_, 1);
+    split->addWidget(w);
+    split->setStretchFactor(0, 3);
+    split->setStretchFactor(1, 2);
+    split->setSizes({740, 480});
     refreshRecordingFiles();
     updateRecording();
-    return w;
+    return split;
 }
 
 void MainWindow::updateRecording() {
@@ -524,9 +561,8 @@ void MainWindow::updateRecording() {
                                "state, valves, switches) goes to a CSV file, SAFE included.<table>")
                     .arg(kChannelCount);
         if (recorder_.isRecording()) {
-            const qint64 nowWall = QDateTime::currentMSecsSinceEpoch();
-            const qint64 sec = (nowWall - recorder_.startedWallMs()) / 1000;
-            const qint64 quiet = nowWall - recorder_.lastRowWallMs();
+            const qint64 sec = (nowMs() - recorder_.startedMs()) / 1000;  // the console's clock, not the PC clock
+            const qint64 quiet = nowMs() - recorder_.lastRowMs();
             html += line(QStringLiteral("Now writing"),
                          QStringLiteral("<span style='color:#ef5350'>●</span> <b>%1</b> (%2 file)")
                              .arg(QDir::toNativeSeparators(recorder_.fileName()).toHtmlEscaped(),
@@ -546,7 +582,9 @@ void MainWindow::updateRecording() {
             }
         } else if (!recorder_.lastError().isEmpty()) {
             html += line(QStringLiteral("Now writing"),
-                         QStringLiteral("<span style='color:#ff8a80'><b>NOTHING — %1</b></span>").arg(recorder_.lastError().toHtmlEscaped()));
+                         QStringLiteral("<span style='color:#ff8a80'><b>NOTHING — %1</b> (a new file is tried every %2 s)</span>")
+                             .arg(recorder_.lastError().toHtmlEscaped())
+                             .arg(Recorder::kRetryMs / 1000));
         } else {
             html += line(QStringLiteral("Now writing"),
                          QStringLiteral("<span style='color:%1'>nothing yet: the first packet from the PCU opens the file</span>").arg(grey));
@@ -555,9 +593,19 @@ void MainWindow::updateRecording() {
                      recorder_.eventsFileName().isEmpty() ? QStringLiteral("—")
                                                           : QDir::toNativeSeparators(recorder_.eventsFileName()).toHtmlEscaped());
         html += line(QStringLiteral("Folder"), QDir::toNativeSeparators(recorder_.directory()).toHtmlEscaped());
+        const qint64 free = recorder_.freeBytes();
+        if (free >= 0) {
+            const double hours = static_cast<double>(free) / kRecordBytesPerHour;
+            html += line(QStringLiteral("Free space"),
+                         QStringLiteral("<span style='color:%1'>%2 GB, about %3 hours of recording</span>")
+                             .arg(free < Recorder::kLowDiskBytes ? QStringLiteral("#ff8a80") : QStringLiteral("#d0d6dc"))
+                             .arg(static_cast<double>(free) / 1e9, 0, 'f', 1)
+                             .arg(hours < 100 ? QString::number(hours, 'f', 1) : QString::number(qRound64(hours))));
+        }
         html += line(QStringLiteral("New file"),
                      QStringLiteral("when the stand leaves SAFE (a TEST file, kept until 10 s after SAFE again, so the end "
-                                    "of an abort is in it); in SAFE one file an hour. On the disk at least once a second."));
+                                    "of an abort is in it); in SAFE one file an hour. Never overwrites a file. On the disk "
+                                    "itself every second, so a crash or a power cut loses at most the last second."));
         html += QStringLiteral("</table>");
     }
     // The PCU's own log, on its SD card.
@@ -1094,6 +1142,7 @@ void MainWindow::refreshHeader() {
     {
         QStringList w;
         if (have_ && (last_.flags & flag::PairWarning)) w << QStringLiteral("⚠ sensor pair disagrees");
+        if (lowDisk_) w << QStringLiteral("⚠ disk almost full");
         if (have_ && !offNominal_.isEmpty()) {
             w << (offNominal_.size() == 1 ? QStringLiteral("⚠ %1 off nominal").arg(offNominal_.first())
                                           : QStringLiteral("⚠ %1 channels off nominal").arg(offNominal_.size()));
@@ -1106,7 +1155,7 @@ void MainWindow::refreshHeader() {
     if (replay_) {
         rec_->clear();
     } else if (recorder_.isRecording()) {
-        const qint64 sec = (QDateTime::currentMSecsSinceEpoch() - recorder_.startedWallMs()) / 1000;
+        const qint64 sec = (nowMs() - recorder_.startedMs()) / 1000;
         rec_->setText(QStringLiteral("<span style='color:#ef5350'>● REC</span> %1 %2")
                           .arg(recorder_.kind() == Recorder::Kind::Test ? QStringLiteral("TEST") : QStringLiteral("SAFE"))
                           .arg(QStringLiteral("%1:%2:%3")

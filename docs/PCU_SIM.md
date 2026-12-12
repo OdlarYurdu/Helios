@@ -99,7 +99,8 @@ PCU without a card). Turn it into CSV:
 ./build/helios1-logdecode helios1-sim-logs/LOG0001.H1L run1
 ```
 
-The console also records CSV (50 Hz) in `~/helios1-recordings`. Either file
+The console also records every packet (50 Hz, SAFE included) as CSV in
+`~/helios1-recordings` (a `_test.csv` per test). Either file
 gives a report with plots: `python3 tools/analysis/helios1_analyze.py
 run1_samples.csv` ([SDLOG.md](SDLOG.md#report-after-a-test)).
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QLabel>
 #include <QPushButton>
 #include <QTimer>
@@ -13,8 +14,14 @@
 #include "helios/propellant.h"
 #include "helios/protocol.h"
 
-// A button that needs two clicks within 3 s. The first click turns it
-// amber and asks "Confirm?".
+// Every two-click confirm in the panel: the second click counts only from
+// kConfirmMinMs to kConfirmMaxMs after the first. A faster second click (a
+// double click, a hand that hits the mouse twice) is ignored.
+constexpr int kConfirmMinMs = 500;
+constexpr int kConfirmMaxMs = 3000;
+
+// A button that needs two clicks, the second 0.5 .. 3 s after the first.
+// The first click turns it amber and asks "Confirm?".
 class ConfirmButton : public QPushButton {
     Q_OBJECT
 public:
@@ -30,6 +37,7 @@ private:
     QString color_;
     bool armed_ = false;
     QTimer timeout_;
+    QElapsedTimer armedAt_;
 };
 
 class CommandPanel : public QWidget {
@@ -90,6 +98,8 @@ private:
     QPushButton* manualAsk_ = nullptr;
     QLabel* manualHint_ = nullptr;
     QTimer manualTimeout_;
+    QElapsedTimer manualAskAt_;
+    QElapsedTimer setArmedAt_;
     void askManualConfirm(QPushButton* b);
     void cancelManualConfirm();
 };

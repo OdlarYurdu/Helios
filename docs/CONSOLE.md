@@ -85,9 +85,13 @@ no SD card, a VESC fault, a drifting pair, a gauge sensor set as absolute, a los
 **Valve check-out (SAFE).** The buttons V10 … HA1 switch one output for the
 click test. **ON needs two clicks**: the first turns the button amber (`V1 ?`)
 and the line under it asks `Open V1 (He isolation valve)? Click it again
-within 3 s.`; OFF is one click. The PCU switches a check-out output off by
-itself on ABORT, when it stops hearing the console, and 60 s after its last
-ON; the event log says which and why ([SEQUENCE.md](SEQUENCE.md#valve-check-out-in-safe-since-v0916)).
+(after ½ s, within 3 s).`; OFF is one click. A second click sooner than 0.5 s
+(a double click, a bounce, a hand that slips) does not count; the same rule
+holds for **ARM**, **PRESSURIZE**, **FIRE**, **SAFE** and the second click of
+**Set**. The PCU refuses ON while it does not hear the console's heartbeat,
+and switches a check-out output off by itself on ABORT, when it stops hearing
+the console, and 60 s after its last ON; the event log says which and why
+([SEQUENCE.md](SEQUENCE.md#valve-check-out-in-safe-since-v0916)).
 
 ## Recording
 
@@ -102,16 +106,33 @@ change), **SAFE included**, from the first packet until the console closes:
 | `helios1_<date>_<time>_test.csv` | from the moment the stand leaves SAFE until it has been SAFE again for 10 s (the end of an abort is in it) |
 | `helios1_<date>_<time>_events.txt` | the whole event log of this console session, one line each with the date and time |
 
-The rows reach the disk at least once a second, so a crash or a power cut
-loses at most the last second. A lost link leaves a gap: the rows have the
-laptop time (`ground_s`) and the PCU time (`pcu_ms`).
+Every second the console hands the rows to the operating system **and makes
+it write them to the disk** (fsync), so a crash of the console, of the laptop or
+a power cut loses at most the last second. A lost link leaves a gap: the rows
+have the laptop time (`ground_s`) and the PCU time (`pcu_ms`).
+
+- **Never overwrites.** A file that is already there (the PC clock set back,
+  two consoles on one folder) is kept, and the new one gets `_2`, `_3` …
+- **Clock changes do not matter.** The TEST / SAFE rules (10 s after SAFE, a
+  new SAFE file each hour) and every duration on the screen use the console's
+  own clock, which a change of the PC clock does not move; the PC clock only
+  names the files and stamps the event lines.
+- **A full disk is never silent.** If a file cannot be opened or written, the
+  console says `CANNOT RECORD: … (disk full?)` in red in the event log, the
+  header shows `● NOT RECORDING`, the Recording tab says why, and a new file is
+  tried every 10 s, so recording goes on by itself once there is room. Under
+  1 GB of free space the header shows `⚠ disk almost full` and the event log
+  warns once. A test at 50 rows a second needs about 145 MB an hour.
+
+![The Recording tab after a 10 s burn and an abort: the SAFE and TEST files, free space, the PCU's SD log](screenshot-recording.png)
 
 The **Recording** tab shows the file being written, its rows and size, the
-event log file and the folder, a list of the files there (double-click opens
-one) and **Open the recordings folder**. The header shows `● REC SAFE
-00:12:34` or `● REC TEST …`, and `● NOT RECORDING` in red if the folder
-cannot be written. The PCU's own SD log keeps every 1 ms sample outside SAFE
-([SDLOG.md](SDLOG.md)); the tab shows whether it is writing.
+event log file, the folder and its free space (and how many hours of recording
+that is), a list of the files there (double-click opens one) and **Open the
+recordings folder**. The header shows `● REC SAFE 00:12:34` or `● REC TEST …`,
+and `● NOT RECORDING` in red when nothing is written. The PCU's own SD log
+keeps every 1 ms sample outside SAFE ([SDLOG.md](SDLOG.md)); the tab shows
+whether it is writing.
 
 ## Backup laptop (Windows)
 

@@ -2,6 +2,14 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QStorageInfo>
+#include <cmath>
+
+#ifdef Q_OS_WIN
+#include <io.h>  // _commit
+#else
+#include <unistd.h>  // fsync
+#endif
 
 using namespace helios;
 
@@ -9,27 +17,52 @@ namespace {
 QString stamp(qint64 wallMs) {
     return QDateTime::fromMSecsSinceEpoch(wallMs).toString(QStringLiteral("yyyyMMdd_HHmmss"));
 }
+
+// Opens dir/base.ext, or base_2.ext, base_3.ext … if it exists: never an
+// existing file (QIODevice::NewOnly), so a clock set back cannot overwrite one.
+bool openNew(QFile& f, const QString& dir, const QString& base, const QString& ext) {
+    for (int n = 1; n <= 99; ++n) {
+        const QString name = n == 1 ? base + ext : QStringLiteral("%1_%2%3").arg(base).arg(n).arg(ext);
+        f.setFileName(QDir(dir).filePath(name));
+        if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::NewOnly)) return true;
+        if (!f.exists()) return false;  // not a name clash: a real error
+    }
+    return false;
+}
+
+// The file's bytes to the disk itself, past the operating system's cache.
+void toDisk(QFile& f) {
+    if (!f.isOpen() || f.handle() < 0) return;
+#ifdef Q_OS_WIN
+    _commit(f.handle());
+#else
+    ::fsync(f.handle());
+#endif
+}
 }  // namespace
 
 Recorder::Recorder(QString directory) : dir_(std::move(directory)) {}
 
 Recorder::~Recorder() { close(); }
 
-bool Recorder::open(Kind k, qint64 wallMs, Change& c) {
+qint64 Recorder::freeBytes() const {
+    QStorageInfo s(QDir(dir_).exists() ? dir_ : QDir(dir_).absoluteFilePath(QStringLiteral("..")));
+    return s.isValid() ? s.bytesAvailable() : -1;
+}
+
+bool Recorder::open(Kind k, qint64 nowMs, qint64 wallMs, Change& c) {
     QDir().mkpath(dir_);
-    const QString name = QStringLiteral("helios1_%1_%2.csv")
-                             .arg(stamp(wallMs), k == Kind::Test ? QStringLiteral("test") : QStringLiteral("safe"));
-    file_.setFileName(QDir(dir_).filePath(name));
-    if (!file_.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        lastError_ = QStringLiteral("%1: %2").arg(file_.fileName(), file_.errorString());
-        c.error = lastError_;
+    const QString base =
+        QStringLiteral("helios1_%1_%2").arg(stamp(wallMs), k == Kind::Test ? QStringLiteral("test") : QStringLiteral("safe"));
+    if (!openNew(file_, dir_, base, QStringLiteral(".csv"))) {
+        failed(QStringLiteral("cannot open a file in %1: %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
         return false;
     }
-    lastError_.clear();
     kind_ = k;
     rows_ = 0;
-    startedMs_ = wallMs;
-    lastFlushMs_ = wallMs;
+    startedWallMs_ = wallMs;
+    startedMs_ = nowMs;
+    lastFlushMs_ = nowMs;
     safeSinceMs_ = -1;
     out_.setDevice(&file_);
     QString head = QStringLiteral(
@@ -41,20 +74,52 @@ bool Recorder::open(Kind k, qint64 wallMs, Change& c) {
     out_ << head;
     bytes_ = head.size();
     c.opened = file_.fileName();
+    if (!pushToOs()) {
+        failed(QStringLiteral("cannot write in %1 (disk full?): %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
+        return false;
+    }
+    lastError_.clear();
     return true;
+}
+
+void Recorder::failed(const QString& what, Change& c) {
+    if (file_.isOpen()) {
+        out_.setDevice(nullptr);  // drop the rows that could not be written
+        file_.close();
+    }
+    out_.resetStatus();
+    // Said once per failure, not every kRetryMs while the disk stays full.
+    if (what != lastError_) c.error = what;
+    lastError_ = what;
+}
+
+bool Recorder::pushToOs() {
+    out_.flush();
+    return out_.status() == QTextStream::Ok && file_.flush() && file_.error() == QFileDevice::NoError;
 }
 
 void Recorder::closeData(Change& c) {
     if (!file_.isOpen()) return;
-    out_.flush();
+    if (!pushToOs()) {
+        failed(QStringLiteral("cannot write in %1 (disk full?): %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
+        return;
+    }
+    toDisk(file_);
     file_.close();
     c.saved = file_.fileName();
 }
 
-void Recorder::flush() {
-    if (!file_.isOpen()) return;
-    out_.flush();
-    file_.flush();
+Recorder::Change Recorder::sync() {
+    Change c;
+    if (file_.isOpen()) {
+        if (pushToOs()) toDisk(file_);
+        else failed(QStringLiteral("cannot write in %1 (disk full?): %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
+    }
+    if (events_.isOpen()) {
+        eventsOut_.flush();
+        toDisk(events_);
+    }
+    return c;
 }
 
 void Recorder::close() {
@@ -62,29 +127,33 @@ void Recorder::close() {
     closeData(c);
     if (events_.isOpen()) {
         eventsOut_.flush();
+        toDisk(events_);
         events_.close();
     }
 }
 
 Recorder::Change Recorder::write(qint64 wallMs, double groundSec, quint32 pcuMs, const Telemetry& t) {
     Change c;
+    const qint64 now = std::llround(groundSec * 1000.0);
     const bool safe = t.state == State::Safe;
     if (file_.isOpen()) {
         if (kind_ == Kind::Safe && !safe) {
             closeData(c);  // the stand leaves SAFE: a test file of its own
         } else if (kind_ == Kind::Test && safe) {
-            if (safeSinceMs_ < 0) safeSinceMs_ = wallMs;
-            if (wallMs - safeSinceMs_ >= kAfterSafeMs) closeData(c);
+            if (safeSinceMs_ < 0) safeSinceMs_ = now;
+            if (now - safeSinceMs_ >= kAfterSafeMs) closeData(c);
         } else if (kind_ == Kind::Test) {
             safeSinceMs_ = -1;  // left SAFE again within the 10 s: same test
-        } else if (wallMs - startedMs_ >= kSafeFileMs) {
+        } else if (now - startedMs_ >= kSafeFileMs) {
             closeData(c);  // a long SAFE: one file an hour
         }
     }
-    // A file that would not open: try again each second, not each packet.
-    if (!file_.isOpen() && (lastError_.isEmpty() || wallMs - lastFlushMs_ >= kFlushMs)) {
-        lastFlushMs_ = wallMs;
-        open(safe ? Kind::Safe : Kind::Test, wallMs, c);
+    // No file (first packet, or the last one failed): open one; after a
+    // failure try again every kRetryMs, not every packet.
+    if (!file_.isOpen() && (lastError_.isEmpty() || !tried_ || now - lastTryMs_ >= kRetryMs)) {
+        tried_ = true;
+        lastTryMs_ = now;
+        open(safe ? Kind::Safe : Kind::Test, now, wallMs, c);
     }
     if (!file_.isOpen()) return c;
 
@@ -105,11 +174,10 @@ Recorder::Change Recorder::write(qint64 wallMs, double groundSec, quint32 pcuMs,
     out_ << row;
     bytes_ += row.size();
     ++rows_;
-    lastRowMs_ = wallMs;
-    if (wallMs - lastFlushMs_ >= kFlushMs) {
-        out_.flush();
-        file_.flush();
-        lastFlushMs_ = wallMs;
+    lastRowMs_ = now;
+    if (now - lastFlushMs_ >= kFlushMs) {
+        lastFlushMs_ = now;
+        if (!pushToOs()) failed(QStringLiteral("cannot write in %1 (disk full?): %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
     }
     return c;
 }
@@ -117,13 +185,12 @@ Recorder::Change Recorder::write(qint64 wallMs, double groundSec, quint32 pcuMs,
 void Recorder::event(const QString& wallTime, const QString& level, const QString& text) {
     if (!events_.isOpen()) {
         QDir().mkpath(dir_);
-        events_.setFileName(QDir(dir_).filePath(
-            QStringLiteral("helios1_%1_events.txt").arg(stamp(QDateTime::currentMSecsSinceEpoch()))));
-        if (!events_.open(QIODevice::WriteOnly | QIODevice::Text)) return;
+        const QString base = QStringLiteral("helios1_%1_events").arg(stamp(QDateTime::currentMSecsSinceEpoch()));
+        if (!openNew(events_, dir_, base, QStringLiteral(".txt"))) return;
         eventsOut_.setDevice(&events_);
     }
-    // Events are few: each line reaches the disk at once, link or no link.
+    // Each line to the operating system at once (a crash of the console
+    // loses none); to the disk itself with the next sync().
     eventsOut_ << wallTime << "  " << level.leftJustified(7) << "  " << text << '\n';
     eventsOut_.flush();
-    events_.flush();
 }

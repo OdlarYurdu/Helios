@@ -293,6 +293,12 @@ AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s
                 r = AckResult::Interlock;
                 break;
             }
+            // No heartbeat: step() would switch it off again at once
+            // (ManualOff, LinkLost). Refuse it, as ARM is refused.
+            if (on && !heartbeatOk_) {
+                r = AckResult::Interlock;
+                break;
+            }
             if (on) {
                 manual_ |= bit(static_cast<uint8_t>(idx));
                 manualOnMs_[idx] = nowMs;  // every ON starts the kManualMaxMs time again
