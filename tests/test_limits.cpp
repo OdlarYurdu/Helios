@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "fuzz_targets.h"
 #include "plant/plant.h"
 #include "helios/io.h"
 #include "helios/limits.h"
@@ -380,6 +381,17 @@ TEST(comma_decimal_locale_reads_the_same_file) {
     CHECK(parseWith("precharge.good_fraction = 0,95\n", bad).error == LimitsError::BadNumber);
     std::setlocale(LC_NUMERIC, "C");
     CHECK(parseWith("precharge.good_fraction = 0,95\n", bad).error == LimitsError::BadNumber);
+}
+
+TEST(hex_numbers_are_refused) {
+    // strtof also reads hex: "0x1A" would be 26 and "0x4" would be 4.
+    // The file is decimal only, so a typo like this must fail loudly.
+    Limits bad;
+    CHECK(parseWith("pump.lox_krpm = 0x1A\n", bad).error == LimitsError::BadNumber);
+    CHECK(parseWith("pump.lox_krpm = 0X1a\n", bad).error == LimitsError::BadNumber);
+    CHECK(parseWith("precharge.good_fraction = 0x0.8p0\n", bad).error == LimitsError::BadNumber);
+    Limits ok;
+    CHECK(parseWith("pump.lox_krpm = 2.6e1\n", ok).ok());
 }
 
 TEST(byte_order_mark_from_windows_notepad_is_accepted) {
@@ -963,6 +975,42 @@ TEST(burn_estimate_needs_good_level_sensors) {
     v[ch::LT06] = 2;
     const BurnFit f = burnTimeAvailable(l, State::Ready, v, st);
     CHECK(f.known && f.seconds == static_cast<float>(l.cfg.pcCheck2Ms) / 1000.0f && f.tank == 0);
+}
+
+// Mutated copies of the built-in limits file through the parser
+// (tests/fuzz_targets.h): never a crash, an out-of-bounds read or an error
+// line past the end. Fixed seed. Many mutations still parse (a changed
+// digit inside its range, a broken comment): parseLimits has cross-checked
+// those like any file.
+TEST(fuzz_limits_parser_takes_any_text) {
+    const std::string seed = builtInText(1);
+    CHECK(fuzz::limitsText(reinterpret_cast<const uint8_t*>(seed.data()), seed.size()) == 1);
+    fuzz::Rng g;
+    g.s = 4242;
+    std::vector<uint8_t> buf(seed.size() + 512);
+    int accepted = 0;
+    for (int i = 0; i < 1500; ++i) {
+        size_t len = seed.size();
+        std::memcpy(buf.data(), seed.data(), len);
+        fuzz::mutate(g, buf.data(), len, buf.size());
+        accepted += static_cast<int>(fuzz::limitsText(buf.data(), len));
+        // One line of junk on its own, too.
+        const size_t from = g.below(static_cast<uint32_t>(seed.size()));
+        size_t n = 1 + g.below(80);
+        if (from + n > seed.size()) n = seed.size() - from;
+        std::vector<uint8_t> line(seed.begin() + static_cast<long>(from), seed.begin() + static_cast<long>(from + n));
+        size_t ln = line.size();
+        line.resize(ln + 32);
+        fuzz::mutate(g, line.data(), ln, line.size());
+        fuzz::limitsText(line.data(), ln);
+    }
+    std::printf("    (1500 mutated files, %d still accepted)\n", accepted);
+    // Found by the libFuzzer target: prefix and suffix sharing the dot.
+    Limits l;
+    for (const char* k : {"redline.states = MAINSTAGE\n", "redline.bypass = 1\n", "redline..states = SAFE\n"}) {
+        CHECK(parseWith(k, l).error == LimitsError::UnknownKey);
+    }
+    CHECK(accepted < 1500);
 }
 
 int main() {

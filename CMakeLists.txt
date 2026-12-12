@@ -6,6 +6,16 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(HELIOS_BUILD_GUI "Build the ground station (needs Qt 6 Widgets)" ON)
+# libFuzzer targets for the decoders (tests/fuzz/, docs/TESTS.md). Clang only;
+# everything is built with coverage and ASan/UBSan, so use its own build dir.
+option(HELIOS_FUZZ "Build the libFuzzer targets (clang)" OFF)
+if(HELIOS_FUZZ)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "HELIOS_FUZZ needs clang (-DCMAKE_CXX_COMPILER=clang++)")
+  endif()
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined -g)
+  add_link_options(-fsanitize=address,undefined)
+endif()
 
 if(MSVC)
   set(HELIOS_WARNINGS /W4)
@@ -92,4 +102,14 @@ if(HELIOS_BUILD_GUI)
   target_link_libraries(helios1-pcu-sim PRIVATE helios_plant Qt6::Core Qt6::Network)
   target_compile_definitions(helios1-pcu-sim PRIVATE HELIOS_VERSION="${PROJECT_VERSION}")
   target_compile_options(helios1-pcu-sim PRIVATE ${HELIOS_WARNINGS})
+endif()
+
+# --- libFuzzer targets (cmake -DHELIOS_FUZZ=ON) ---------------------------------
+if(HELIOS_FUZZ)
+  foreach(target link limits log)
+    add_executable(helios_fuzz_${target} tests/fuzz/fuzz_${target}.cpp)
+    target_include_directories(helios_fuzz_${target} PRIVATE tests)
+    target_link_libraries(helios_fuzz_${target} PRIVATE helios_core)
+    target_link_options(helios_fuzz_${target} PRIVATE -fsanitize=fuzzer)
+  endforeach()
 endif()

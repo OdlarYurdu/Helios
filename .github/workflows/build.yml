@@ -78,6 +78,38 @@ jobs:
           name: test-results-sanitizers
           path: build/test-results.xml
 
+  fuzz:
+    # libFuzzer on the three decoders that read bytes from outside the PCU:
+    # link datagrams, the limits file, the SD log (tests/fuzz/). One minute
+    # each; the limits run starts from the committed limits file. A crash,
+    # sanitizer finding or hang turns the job red and keeps the input.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: clang 18 runtime (apt only if missing)
+        run: |
+          test -f /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.fuzzer-x86_64.a || \
+            { sudo apt-get update && sudo apt-get install -y libclang-rt-18-dev; }
+      - name: Build the fuzz targets
+        run: |
+          cmake -S . -B build-fuzz -DHELIOS_FUZZ=ON -DHELIOS_BUILD_GUI=OFF \
+            -DCMAKE_CXX_COMPILER=clang++-18 -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build-fuzz -j4 --target helios_fuzz_link helios_fuzz_limits helios_fuzz_log
+      - name: Fuzz (60 s each)
+        run: |
+          mkdir -p corpus/link corpus/limits corpus/log findings
+          cp config/helios1-limits.txt corpus/limits/
+          for t in link limits log; do
+            build-fuzz/helios_fuzz_$t corpus/$t -max_len=40000 -max_total_time=60 \
+              -timeout=10 -artifact_prefix=findings/$t- -print_final_stats=1
+          done
+      - name: Keep any finding
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: findings/
+
   firmware:
     # Teensy 4.1 firmware build (PlatformIO). The drivers' host tests run in
     # the two jobs above through ctest.
@@ -109,12 +141,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: clang-tidy (in the runner image; apt only if missing)
-        run: command -v clang-tidy || (sudo apt-get update && sudo apt-get install -y clang-tidy)
+      # Pinned: .clang-tidy enables bugprone-* and fails on any finding, so a
+      # newer clang-tidy with new checks would fail code that has not changed.
+      # Move to a newer version on purpose, in its own commit.
+      - name: clang-tidy 18 (pinned; apt only if missing)
+        run: command -v clang-tidy-18 || (sudo apt-get update && sudo apt-get install -y clang-tidy-18)
       - name: Configure (compile_commands.json)
         run: cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       - name: clang-tidy
         run: |
-          clang-tidy --version
+          clang-tidy-18 --version
           ls common/src/*.cpp firmware/drivers/*.cpp tools/helios1-logdecode.cpp |
-            xargs -P4 -n1 clang-tidy -p build --quiet
+            xargs -P4 -n1 clang-tidy-18 -p build --quiet

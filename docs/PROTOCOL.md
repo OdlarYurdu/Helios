@@ -14,6 +14,34 @@ Both sides compile that file, so they cannot drift apart.
 - On the Teensy the protocol side is `PcuRuntime` (`common/src/pcu_runtime.cpp`, tested on the PC);
   `firmware/src/eth_link.cpp` is only the QNEthernet socket.
 
+## Security model
+
+The link is a closed, wired, point-to-point network: one PCU, one laptop,
+one fiber, nothing else on it. The protocol is built for that and **does not
+authenticate** anyone:
+
+- **No keys, no signatures, no encryption.** The CRC-32 catches damaged
+  packets, not forged ones. Anyone who can put a packet on the fiber can send
+  every command.
+- **One console.** The PCU takes commands from any sender and sends its
+  telemetry to whoever sent the last valid heartbeat or command. Two consoles
+  on the network would both be obeyed; the operating procedure allows one.
+- **ABORT always runs**, from any sender, in every state, and is never
+  dropped as a repeat. A forged packet can stop a test; it cannot get past
+  the interlocks (key switch and the other hardware inputs, pre-charge,
+  checks), and the heartbeat timeout, the redlines and the hardware E-stop
+  (which cuts the valve supply, not software) all stay in charge.
+- **No replay protection.** A datagram the network repeats (same sender,
+  sequence number and command, within a short window) runs once
+  (`repeated_command_datagram_runs_once`). A recorded packet played back
+  later runs again.
+
+What keeps it safe is the wiring: no wireless anywhere in the command path
+(HEL1-ELEC-002 §6.6), no route to another network, the laptop used for
+nothing else on test day. If the stand ever needs a shared or routed network,
+the protocol needs a message authentication code (e.g. HMAC-SHA256 with a key
+on both sides) and a replay window first; that is a protocol version change.
+
 ## Packet
 
 Every packet, in both directions:
@@ -138,6 +166,11 @@ stop it. A command with no Ack within 1 s is shown as "No answer from the PCU".
   `link.heartbeat_timeout_ms` in the limits file), it aborts
   (cold states → SAFING, hot states → controlled shutdown).
 - The ground station shows **LINK DOWN** after 500 ms without telemetry.
+- Telemetry carries `flag::LinkAlive`: the PCU hears our heartbeat. If
+  telemetry arrives but the flag is clear (a one-way fiber fault, a firewall
+  on the laptop dropping outgoing packets), the console header shows
+  **PCU HEARS NO HEARTBEAT** in orange and logs the change: ARM is refused
+  and a hot state will abort on the heartbeat timeout.
 
 ## Changing the protocol
 

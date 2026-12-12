@@ -299,7 +299,8 @@ char localeDecimalPoint() {
 
 bool parseFloat(const char* s, float& out) {
     // "0,95" is an error in every locale: the file format uses '.' only.
-    if (std::strchr(s, ',') != nullptr) return false;
+    // strtof also reads hex ("0x10" = 16): decimal only.
+    if (std::strpbrk(s, ",xX") != nullptr) return false;
     char tmp[64];
     const size_t n = std::strlen(s);
     if (n == 0 || n >= sizeof tmp) return false;
@@ -842,7 +843,9 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
             continue;
         }
 
-        if (std::strncmp(key, "redline.", 8) == 0 && endsWith(key, ".states")) {
+        // "redline." + name + ".states", the name not empty ("redline.states"
+        // matches both ends with one dot: cutting 7 from "states" went before the buffer).
+        if (std::strncmp(key, "redline.", 8) == 0 && std::strlen(key) > 8 + 7 && endsWith(key, ".states")) {
             char name[48];
             std::snprintf(name, sizeof name, "%s", key + 8);
             name[std::strlen(name) - 7] = '\0';
@@ -858,7 +861,9 @@ LimitsResult parseLimits(const char* text, size_t len, Limits& out) {
             continue;
         }
 
-        if (std::strncmp(key, "redline.", 8) == 0 && endsWith(key, ".bypass")) {
+        // "redline." + name + ".bypass", the name not empty ("redline.bypass"
+        // matches both ends with one dot: cutting 7 from "bypass" went before the buffer).
+        if (std::strncmp(key, "redline.", 8) == 0 && std::strlen(key) > 8 + 7 && endsWith(key, ".bypass")) {
             char tag[48];
             std::snprintf(tag, sizeof tag, "%s", key + 8);
             tag[std::strlen(tag) - 7] = '\0';

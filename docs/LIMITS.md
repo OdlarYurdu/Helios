@@ -49,7 +49,8 @@ net.pcu_ip = 10.10.0.10
 ```
 
 - One `key = value` per line. Spaces around `=` do not matter. Windows
-  line ends (CR LF) are fine. Decimal point, not comma.
+  line ends (CR LF) are fine. Decimal point, not comma. Decimal only: a hex
+  number (`0x1A`) is refused as a bad number (the C library would read it as 26).
 - Every key has an allowed range; it is written in the comment above the key
   in the example file.
 - **Redundant sensors** (sensor list Rev A) are voted as a group: two units

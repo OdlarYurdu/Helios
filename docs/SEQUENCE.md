@@ -21,10 +21,10 @@ check abort limits → step the state machine → write outputs.
 | S4 | READY / HOLD | same as S3 | operator **FIRE** (all checks green) | operator ABORT |
 | S5 | TERMINAL COUNT | + V13 fuel tank outlet, siren | T−1.5 s → S6, only with every check green | a check red for 50 ms (`count.check_hold_ms`) → SAFING; any check red at T−1.5 s → SAFING at once; **HOLD** → S4 |
 | S6 | IGNITION | spark E1 on, chill valve closes | T0 → S7 | IT-35 below 1 A at T−0.5 s → SAFING (mains never open) |
-| S7 | START | T0 fuel main V15; T+0.1 s LOX main V10; pumps ramp T+0.1 → T+0.8 s; spark off T+0.5 s | Pc ≥ 16 bar at T+1.0 s → S8 | Pc ≤ 2 bar at T+0.3 s, or < 16 bar at T+1.0 s → HOT ABORT |
+| S7 | START | T0 fuel main V15; T+0.1 s LOX main V10; pumps ramp T+0.1 → T+0.8 s; spark off T+0.5 s | Pc ≥ 16 bar at T+1.0 s → S8 | Pc ≤ 2 bar at T+0.3 s, or < 16 bar at T+1.0 s → HOT ABORT *Pc low*; no healthy chamber sensor (PT-28, PT-29-1, PT-29-2 all failed) at either check → HOT ABORT *no healthy sensor* |
 | S8 | MAINSTAGE | mains open, pumps 26 krpm, all limits active | burn time reached → S9 | any limit → HOT ABORT |
 | S9 | SHUTDOWN | pumps → 0 in 0.4 s; LOX main closes at once, fuel main 0.2 s later; He V1 stays open and the vents closed, **unless a tank is above its limit** (below) | both pumps < 1 krpm → S10 | 3 s → S10 anyway |
-| S10 | PURGE | vents still closed (open if a tank is above its limit) | 5 s → S11 | — |
+| S10 | PURGE | vents still closed (open if a tank is above its limit, also one that goes above it in PURGE) | 5 s → S11 | — |
 | S11 | SAFING | every valve off (mains closed, vents open, He closed); contactors open once pumps stop, at the latest after 5 s (`stop.contactor_open_ms`); a pre-charge that had not finished stops at once (KP opens, K never closes) | operator **SAFE** | — |
 
 **HOT ABORT** = an abort in START or MAINSTAGE: the controlled shutdown (S9),
@@ -80,13 +80,15 @@ unchanged: same check bit, same abort reason).
 
 ### Tank above its limit in a burn
 
-When PT-04 or PT-07 goes above its high limit (MEOP) in START, MAINSTAGE or
-SHUTDOWN, the PCU stops feeding gas and vents: He valve **V1 closes at once**,
+When PT-04 or PT-07 goes above its high limit (MEOP) in START, MAINSTAGE,
+SHUTDOWN or PURGE, the PCU stops feeding gas and vents: He valve **V1 closes at once**,
 and **both vents open** as soon as the mains are closed (0.2 s,
 `stop.fuel_main_lag_ms`) and stay open through PURGE. Before ignition the abort
 goes straight to SAFING, which does the same. In SHUTDOWN after a normal burn
 the test has already ended, so there is no abort reason: the outputs and PT-04 /
-PT-07 in the log show it. HEL1-ELEC-001 Rev A §9 row 16 ("vent + abort");
+PT-07 in the log show it. The same in PURGE (the tanks still hold pressure
+there; until v0.9.13 the limit was not active in PURGE and the vents stayed
+shut until SAFING). HEL1-ELEC-001 Rev A §9 row 16 ("vent + abort");
 electronics decision of 11 Dec (D6).
 
 ## Abort limits
@@ -103,8 +105,8 @@ limit uses their voted value (next section). The limit key is the group tag.
 
 | Sensor (group: units) | Stops the test when | Active in | Persist | Status |
 |---|---|---|---|---|
-| PT-04 | above 5.0 bar | PRESSURIZE … SHUTDOWN | 50 ms | PLACEHOLDER — S3 (MEOP) |
-| PT-07: PT-07-1, PT-07-2 | above 5.0 bar | PRESSURIZE … SHUTDOWN | 50 ms | PLACEHOLDER — S3 (MEOP) |
+| PT-04 | above 5.0 bar | PRESSURIZE … PURGE | 50 ms | PLACEHOLDER — S3 (MEOP) |
+| PT-07: PT-07-1, PT-07-2 | above 5.0 bar | PRESSURIZE … PURGE | 50 ms | PLACEHOLDER — S3 (MEOP) |
 | PT-11 | below 2.5 bar(a) | MAINSTAGE | 50 ms | PLACEHOLDER — P4 (NPSH) |
 | PT-18: PT-18-1, PT-18-2 | below 2.5 bar(a) | MAINSTAGE | 50 ms | PLACEHOLDER — P3 (NPSH) |
 | TT-10: TT-10-1, TT-10-2 | above −165 °C | MAINSTAGE | 100 ms | PLACEHOLDER — P4 |
@@ -124,6 +126,12 @@ limit uses their voted value (next section). The limit key is the group tag.
 
 If every unit of an abort group has failed while its limit is active, the
 sequencer aborts with "no healthy sensor left".
+
+**Pump overspeed in SAFE.** The overspeed limit is active in every state, but
+an abort in SAFE changes nothing: SAFE already has every output off and the
+contactors open, so the pumps have no power. A reading above 30 krpm there
+shows in the console and the log only. The watchdog checks that the loop
+runs, not the pump speed.
 
 **IT-36 in START.** The pumps spin up in START and draw over 250 A from each
 pack for a few hundred ms (about 195 A at the end of the discharge), so the
@@ -147,6 +155,21 @@ groups (`kGroups` in `channels.cpp`):
   cleared after as long in agreement;
 - one healthy (others broken wire, short, no data, not fitted) → that one;
 - none → no healthy sensor → abort if that limit is active.
+
+**Dead speed sensor.** A pulse input with no edges reads 0 krpm with status
+Ok, so a broken tach looks like a stopped pump, and the safe-side vote would
+take its 0 against the underspeed limit and stop the burn. The sequencer
+drops a speed sensor (ST-12-1/-2, ST-19-1/-2) that reads below
+`pump.stopped_krpm` (1 krpm) for 100 ms while its partner on the same
+pump reads at least 5 krpm: status *Stale*, one *SensorFault* event, and the
+group goes on with the partner, as for any failed unit (team decision D5).
+It stays dropped until SAFE. If both read 0, neither is dropped (nothing to
+compare with) and the underspeed limit stops the burn. A pump that slows
+down but still turns is not affected (neither sensor reads below 1 krpm, so
+the safe-side vote takes the lower one). The case it trades away: a pump that
+really stops while its other sensor is frozen at speed; the true 0 is then
+the one dropped. A stopped pump also loses chamber pressure, and the PT-28
+low limit (18.2 bar(a), 20 ms) stops the burn.
 
 ## Pressure reference (gauge or absolute)
 

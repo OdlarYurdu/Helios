@@ -614,6 +614,13 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
         schematic_->setVoteTolerance(l ? VoteTolerance{l->cfg.votePct, l->cfg.voteSpanPct} : VoteTolerance{});
     }
     checkActuators(t, first);
+    // The PCU stopped hearing our heartbeat while its telemetry still comes in.
+    if (!replay_ && !first && (last.flags & flag::LinkAlive) != (t.flags & flag::LinkAlive)) {
+        if (t.flags & flag::LinkAlive) log(QStringLiteral("The PCU hears our heartbeat again."), QStringLiteral("#a5d6a7"), Info);
+        else log(QStringLiteral("The PCU hears no heartbeat from this console (telemetry still arrives): it aborts a "
+                                "running test by itself after link.heartbeat_timeout_ms."),
+                 QStringLiteral("#ffb74d"), Warning);
+    }
     // The PCU's SD log stopped: before ignition the PCU aborts by itself
     // (SdLogLost); from IGNITION on the burn goes on and this console's CSV is
     // the only record.
@@ -953,7 +960,15 @@ void MainWindow::refreshHeader() {
         return;
     }
     const qint64 age = link_->msSinceTelemetry();
-    if (link_->isUp()) {
+    if (link_->isUp() && have_ && !(last_.flags & flag::LinkAlive)) {
+        // Telemetry comes in, but the PCU says it hears no heartbeat from us
+        // (our sending side is broken): it aborts a running test by itself.
+        setCss(linkLabel_, QStringLiteral("background:#ef6c00; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"));
+        linkLabel_->setText(QStringLiteral("PCU HEARS NO HEARTBEAT · telemetry %1 ms").arg(age));
+        for (PlotWidget* p : plots_) p->setStale(QString());
+        schematic_->setStaleText(QString());
+        channels_.setStale(false);
+    } else if (link_->isUp()) {
         setCss(linkLabel_, QString());
         linkLabel_->setText(QStringLiteral("<span style='color:#43a047'>●</span> LINK %1 ms").arg(age));
         for (PlotWidget* p : plots_) p->setStale(QString());
