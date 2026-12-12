@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.13 (11 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.14 (12 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -279,7 +279,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.13)
+## 4. Software state (v0.9.14)
 
 ### 4.1 Firmware architecture
 
@@ -315,6 +315,10 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 - No valid limits file on SD → ARM refused (console says why).
 - A go/no-go check red in TERMINAL aborts after `count.check_hold_ms`
   (50 ms); at spark-on (T−1.5 s) every check must be green, no grace.
+- A speed sensor reading 0 for 100 ms while its partner turns is dropped
+  (Stale) and the burn goes on with the partner (D5); trusted again in SAFE.
+- The link has no authentication: one closed point-to-point fiber, one
+  console ([PROTOCOL.md](PROTOCOL.md#security-model)).
 - Abort limits checked at 1 kHz with time filters (hold times in ms of PCU
   time, not loop passes); most numbers are
   **PLACEHOLDER** (see the Abort limits tab, `common/src/redlines.cpp`).
@@ -428,7 +432,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   spark-on; the settings file is refused when `start.ramp_end_ms` is later
   than `start.pc_check2_ms`; SAFING stops an unfinished pre-charge. 230
   tests. Protocol v10, log format 4, pins and channels unchanged.
-- **Unreleased (outside review):** tank limit also in PURGE (vents open);
+- **v0.9.14 (outside review):** tank limit also in PURGE (vents open);
   start checks say *no healthy sensor* when every chamber sensor failed; a
   dead speed sensor (0 krpm while its partner turns) is dropped; event queue
   128; hex refused in the settings file; fuzz tests and a libFuzzer CI job
