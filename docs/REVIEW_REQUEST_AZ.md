@@ -20,7 +20,7 @@ HELIOS 1 maye yanacaqlı (LOX + kerosin), elektrik nasoslu raket mühərriki
 Bu, həqiqi mühərriki idarə edəcək proqramdır. Səhv olarsa nəticəsi
 partlayış və ya yanğın ola bilər.
 
-**Hazırkı versiyalar (11 dek 2026):**
+**Hazırkı versiyalar (12 dek 2026):**
 
 | Hissə | Versiya |
 |---|---|
@@ -62,13 +62,14 @@ ctest --test-dir build
 - GUI üçün Qt 6 lazımdır.
 - Teensy build-i PlatformIO ilə edilir (`firmware/`, mühitlər `teensy41` və `bench`). GitHub Actions hər push-da hamısını qurur.
 
-## 3. Artıq yoxlanılıb (11 dek 2026), təkrar lazım deyil
+## 3. Artıq yoxlanılıb (12 dek 2026), təkrar lazım deyil
 
 | Yoxlama | Nəticə |
 |---|---|
 | Təmiz build: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` | 0 xəbərdarlıq |
 | 9 test proqramı (241 test), adi rejimdə və AddressSanitizer + UBSan ilə | hamısı keçdi |
-| clang-tidy (`clang-analyzer-*`, `bugprone-*`) | real problem yoxdur (aşağıya bax) |
+| clang-tidy 18 (`clang-analyzer-*`, `bugprone-*`) | real problem yoxdur (aşağıya bax) |
+| Fuzz: link, ayar faylı və SD log dekoderləri (ctest-də mutasiya testləri, CI-də libFuzzer hər biri 60 s, ASan + UBSan ilə) | bir səhv tapıldı və v0.9.14-də düzəldildi (`redline.states` açarı), indi təmizdir |
 | KiCad 10 ERC, `--severity-all` | 0 xəta, 0 xəbərdarlıq |
 | Sxem netlist-i ↔ `pins.h` ↔ sənəd §6.3 | 42 pinin hamısı uyğundur |
 | Markdown fayllarındakı daxili linklər | hamısı işləyir |
@@ -95,6 +96,9 @@ ERC tutmur. Belə səhvləri gözlə yoxlamaq lazımdır.
 
 * **Birinci xarici yoxlamanın nəticəsi (v0.9.6-da düzəldilib, CHANGELOG):** kontaktor aux izlənməsi, sürüşən RMS, impuls medianı, təkrar əmr paketi, open-load, ambient yoxlaması. Rədd edilənlər: TPS3431-də SET0 pini yoxdur; CAN_GND-dən cərəyan axmır (ikinci yol yoxdur).
 * **Komanda qərarı gözləyir:** `start.pc_check2_bar` 16 bar və Pc döşəməsi 18.2 bar(a) (P1/P2); U2-nin CAN bus tərəfi yalnız VESC 1-dən qidalanır (EL); DIO_INT pull-up, uzaq WDT RESET filtri, OUT15 E-stop-dan kənardadır (EL). HANDOFF §5, 16–18.
+
+* **İkinci xarici yoxlamanın nəticəsi (v0.9.14-də düzəldilib, CHANGELOG):** tank limiti PURGE-də də işləyir; START Pc yoxlaması sensor xarabdırsa *no healthy sensor* deyir; ölü taxometr qrupdan çıxarılır (komanda qərarı, D5); hadisə növbəsi 128; ayar faylında hex rədd edilir; konsol "PCU HEARS NO HEARTBEAT" göstərir.
+* **Bilərəkdən belədir:** linkdə autentifikasiya yoxdur (qapalı, nöqtədən-nöqtəyə fiber, tək konsol; `docs/PROTOCOL.md` "Security model"). `ambient.bar_a` sabitdir (1.013); test günü havanın təzyiqi fayla yazıla bilər, PT-28 isə absolute sensordur. Konsol ACK-ları göstərir ("… accepted", cavabsız komanda üçün xəbərdarlıq).
 
 Tam siyahı `docs/HANDOFF.md` §5-də və sənəd Rev C.4 §11-dədir.
 

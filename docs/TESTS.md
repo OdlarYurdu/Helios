@@ -10,7 +10,8 @@ Every push runs all the tests on GitHub Actions
 | `core-only` | Core and tests without Qt, as the Teensy builds it |
 | `sanitizers` | Every test again with AddressSanitizer + UndefinedBehaviorSanitizer (out of bounds, use after free, leaks, overflow); any finding fails the job. Results: `test-results-sanitizers` |
 | `firmware` | The Teensy 4.1 firmware and the bench firmware (PlatformIO). Built, not run. Memory table in the job summary (`tools/ci/teensy_memory.py`); fails when less than 32 KB of RAM1 is left for the stack |
-| `static-analysis` | clang-tidy on `common/src`, `firmware/drivers` and the log decoder, every finding an error. Checks, and the reason for each one left out: [`.clang-tidy`](../.clang-tidy) |
+| `static-analysis` | clang-tidy 18 (pinned, so a newer version's new checks cannot fail unchanged code) on `common/src`, `firmware/drivers` and the log decoder, every finding an error. Checks, and the reason for each one left out: [`.clang-tidy`](../.clang-tidy) |
+| `fuzz` | libFuzzer (clang 18, with ASan + UBSan) on the three decoders of outside bytes: link datagrams, the limits file (starting from `config/helios1-limits.txt`), the SD log; 60 s each. A crash, sanitizer finding or hang fails the job and keeps the input as `fuzz-findings` |
 | `windows` | Console, decoder and simulator on Windows, the same tests, and the release zip |
 
 The `linux` job also runs `python3 tools/docgen/test_map.py --check`: it fails
