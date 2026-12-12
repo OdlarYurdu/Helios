@@ -173,7 +173,10 @@ private:
     uint32_t stepMs_ = 1;
     uint32_t lastStepMs_ = 0;
     bool stepped_ = false;
-    int32_t t0_ = 0;  // time of T0 in ms
+    // millis() at T0. Unsigned, like the clock: T-/T+ is the modular
+    // difference (sinceT0), right across the 2^31 and 2^32 ms wraps.
+    uint32_t t0_ = 0;
+    int32_t sinceT0(uint32_t nowMs) const;
     int32_t tMs_ = 0;
     bool countdown_ = false;
 

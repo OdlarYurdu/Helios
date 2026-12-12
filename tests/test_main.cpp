@@ -1591,6 +1591,35 @@ TEST(a_nominal_burn_drops_no_speed_sensor) {
     CHECK(tachFaults(s) == 0);
 }
 
+// millis() wraps: past 2^31 ms (24.8 days powered) the old T0 arithmetic
+// overflowed a signed int (undefined behaviour; UBSan stopped on it), and
+// past 2^32 (49.7 days) the clock starts again at 0. The same burn with the
+// clock crossing 2^31 and 2^32 in the count, at T0 and in MAINSTAGE: every
+// state at the same time from ARM as in a run from 0, no abort.
+TEST(the_count_and_the_burn_run_through_the_millis_wraps) {
+    constexpr int kTerminal = static_cast<int>(State::Terminal);
+    constexpr int kIgnition = static_cast<int>(State::Ignition);
+    const int watched[] = {kTerminal, kIgnition, kStart, kMainstage, kShutdown, kPurge, kSafing};
+    Stand ref;
+    CHECK(fireUntil(ref, State::Safing, 40000));
+    const uint32_t refT0 = ref.enteredAt[kStart];  // started from ms 0
+    CHECK(refT0 > 20000);
+    for (uint32_t wrap : {0x80000000u, 0u}) {
+        for (int32_t at : {-5000, -1, 0, 1, 2500}) {  // the wrap this long after T0
+            Stand s;
+            s.ms = wrap - refT0 - static_cast<uint32_t>(at);
+            const uint32_t start = s.ms;
+            CHECK(fireUntil(s, State::Safing, 40000));
+            CHECK(s.seq.abortReason() == AbortReason::None);
+            CHECK(s.mainstageMs == ref.mainstageMs);
+            bool same = true;
+            for (int st : watched) same = same && s.enteredAt[st] - start == ref.enteredAt[st];
+            CHECK(same);
+            if (!same) std::printf("    wrap %08x, %d ms after T0: timing differs\n", wrap, at);
+        }
+    }
+}
+
 int main() {
     for (const auto& t : registry()) {
         const int before = g_failures;

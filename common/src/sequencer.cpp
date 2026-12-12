@@ -125,6 +125,17 @@ void Sequencer::condition(Snapshot& s, uint32_t nowMs) {
     ft14Mismatch_ = mismatch;
 }
 
+// Time from T0 in ms, negative before it. millis() wraps after 49.7 days;
+// the modular difference is right as long as T0 is within 24.8 days. The
+// conversion to signed is written out: casting a uint32_t above INT32_MAX
+// is implementation-defined in C++17, and the old signed subtraction
+// overflowed (undefined) when the count or burn crossed 2^31 ms.
+int32_t Sequencer::sinceT0(uint32_t nowMs) const {
+    const uint32_t d = nowMs - t0_;
+    if (d <= 0x7FFFFFFFu) return static_cast<int32_t>(d);
+    return -static_cast<int32_t>(~d) - 1;  // d - 2^32, without overflow
+}
+
 void Sequencer::checkTachs(Snapshot& s, uint32_t nowMs) {
     const uint8_t ok = static_cast<uint8_t>(ChannelStatus::Ok);
     const uint32_t gap = conditioned_ ? nowMs - lastConditionMs_ : 1;  // 0 when called twice in one ms
@@ -192,7 +203,7 @@ void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
     if (state_ != before) runState(s, nowMs);
     checks_ = computeChecks(s, heartbeatOk_);
 
-    if (countdown_) tMs_ = static_cast<int32_t>(nowMs) - t0_;
+    if (countdown_) tMs_ = sinceT0(nowMs);
 }
 
 // ------------------------------------------------------------ commands ----
@@ -326,7 +337,7 @@ void Sequencer::enter(State s, uint32_t now) {
             tMs_ = 0;
             break;
         case State::Terminal:
-            t0_ = static_cast<int32_t>(now) + cfg_.countdownMs;
+            t0_ = now + static_cast<uint32_t>(cfg_.countdownMs);  // count.countdown_ms >= 3000
             tMs_ = -cfg_.countdownMs;
             countdown_ = true;
             igniterConfirmed_ = false;
@@ -535,7 +546,7 @@ void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
 void Sequencer::runState(const Snapshot& s, uint32_t now) {
     using namespace out;
     const uint32_t el = now - enteredAt_;
-    const int32_t t = countdown_ ? static_cast<int32_t>(now) - t0_ : 0;
+    const int32_t t = countdown_ ? sinceT0(now) : 0;
     uint16_t o = 0;
 
     const uint16_t pressurized = bit(V1_HE_ISOLATION) | bit(V4_LOX_VENT) | bit(V6_FUEL_VENT);
