@@ -47,6 +47,10 @@ target_compile_options(helios_plant PRIVATE ${HELIOS_WARNINGS})
 
 # --- Tests -------------------------------------------------------------------
 enable_testing()
+# Compile-only: the core headers the firmware includes after <Arduino.h> must
+# survive its bit() macro (tests/arduino_macros.cpp). Fails the build, not a test.
+add_library(helios_arduino_macros OBJECT tests/arduino_macros.cpp)
+target_link_libraries(helios_arduino_macros PRIVATE helios_core)
 add_executable(helios_tests tests/test_main.cpp)
 target_link_libraries(helios_tests PRIVATE helios_plant)
 target_compile_options(helios_tests PRIVATE ${HELIOS_WARNINGS})

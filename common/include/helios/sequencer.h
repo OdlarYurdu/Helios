@@ -13,7 +13,6 @@
 
 #include "helios/channels.h"
 #include "helios/config.h"
-#include "helios/io.h"
 #include "helios/limits.h"
 #include "helios/protocol.h"
 #include "helios/redlines.h"
@@ -189,7 +188,9 @@ private:
     // SAFE check-out outputs the operator switched on (SetOutput). Off on
     // ABORT, on heartbeat loss, and kManualMaxMs after the last ON of each.
     uint16_t manual_ = 0;
-    uint32_t manualOnMs_[out::COUNT] = {};
+    // One per output bit (u16). Sized without helios/io.h: its bit() clashes
+    // with the Arduino bit() macro in firmware files that include this header.
+    uint32_t manualOnMs_[16] = {};
     void manualOff(uint16_t bits, ManualOffReason why);
     bool outputStageOk_ = true;
     bool sdLogOk_ = true;  // PcuRuntime sets it; the Sequencer alone (tests) has a log

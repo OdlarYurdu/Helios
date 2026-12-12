@@ -378,6 +378,8 @@ void Sequencer::setOutputStageOk(bool ok, uint32_t nowMs) {
     if (!ok) abort(AbortReason::OutputStageLost, kNoChannel, nowMs);
 }
 
+static_assert(out::COUNT <= 16, "manualOnMs_ has one slot per output bit");
+
 void Sequencer::manualOff(uint16_t bits, ManualOffReason why) {
     const uint16_t off = manual_ & bits;
     if (off == 0) return;
