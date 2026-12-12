@@ -2,12 +2,13 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — fixes from the outside code review
+## v0.9.14 — 12 Dec — fixes from the outside code review
 
 Protocol **v10** and SD log format **4** as in v0.9.13; no new settings
 key, so a v0.9.13 console and PCU still work with these. Copy the new
 `config/helios1-limits.txt` to the SD card: its PT-04 and PT-07 limits now
-list PURGE (an older file keeps them off in PURGE). 241 tests.
+list PURGE (an older file keeps them off in PURGE). Wiring Rev B.4,
+HEL1-ELEC-002 Rev C.4, sensor list Rev A. 241 tests.
 
 - **Tank limit in PURGE.** PT-04 / PT-07 above MEOP in PURGE now opens the
   vents and closes He V1, as in SHUTDOWN; before, the limit was off in PURGE
