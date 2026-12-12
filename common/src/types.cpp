@@ -47,6 +47,15 @@ const char* abortReasonText(AbortReason r) {
     return "?";
 }
 
+const char* manualOffReasonText(ManualOffReason r) {
+    switch (r) {
+        case ManualOffReason::Abort: return "operator pressed ABORT";
+        case ManualOffReason::LinkLost: return "no heartbeat from the ground station";
+        case ManualOffReason::TimeLimit: return "on for 60 s: switched off by itself";
+    }
+    return "?";
+}
+
 const char* cmdName(Cmd c) {
     switch (c) {
         case Cmd::Arm: return "ARM";

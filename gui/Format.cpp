@@ -117,6 +117,15 @@ QString event(const Event& e) {
         case EventCode::LimitBypassed:
             return QStringLiteral("BYPASS: abort limit OFF for %1 (limits file says: sensor not fitted)")
                 .arg(channelLabel(e.channel));
+        case EventCode::ManualOff: {
+            QStringList tags;
+            for (uint8_t i = 0; i < out::COUNT; ++i) {
+                if (e.arg & (1u << i)) tags << QString::fromUtf8(kOutputs[i].tag);
+            }
+            return QStringLiteral("PCU closed the check-out outputs %1: %2")
+                .arg(tags.join(QLatin1Char(' ')))
+                .arg(QString::fromUtf8(manualOffReasonText(static_cast<ManualOffReason>(static_cast<int>(e.value)))));
+        }
     }
     return QStringLiteral("Event %1").arg(static_cast<int>(e.code));
 }

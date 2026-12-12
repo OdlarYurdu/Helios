@@ -68,6 +68,7 @@ struct Stand {
     // (gauge/absolute, FT-14 calculated), as PcuRuntime::tick does.
     uint8_t broken = kNoChannel;  // a channel whose wire is cut
     int events[32] = {};          // per EventCode
+    Event lastManualOff;
     // Raw sensor readings changed by a test before Sequencer::condition().
     std::function<void(Snapshot&, State)> tweak;
     // Values changed after Sequencer::condition(): what the PCU itself sees
@@ -108,7 +109,10 @@ struct Stand {
             ++mainstageMs;
         }
         Event e;
-        while (seq.popEvent(e)) ++events[static_cast<int>(e.code) & 31];
+        while (seq.popEvent(e)) {
+            ++events[static_cast<int>(e.code) & 31];
+            if (e.code == EventCode::ManualOff) lastManualOff = e;
+        }
     }
     void run(uint32_t n) {
         for (uint32_t i = 0; i < n; ++i) step();
@@ -945,6 +949,62 @@ TEST(operator_abort_in_safe_changes_nothing) {
     CHECK(s.seq.state() == State::Safe);
     CHECK(s.seq.abortReason() == AbortReason::None);
     CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);  // nothing latched
+}
+
+// SAFE check-out: open the He isolation V1 and the LOX main V10 by hand.
+static void openTwoByHand(Stand& s) {
+    s.run(10);
+    CHECK(s.cmd(Cmd::SetOutput, (out::V1_HE_ISOLATION << 1) | 1u) == AckResult::Ok);
+    CHECK(s.cmd(Cmd::SetOutput, (out::V10_LOX_MAIN << 1) | 1u) == AckResult::Ok);
+    s.step();
+    CHECK(s.seq.outputs() == (bit(out::V1_HE_ISOLATION) | bit(out::V10_LOX_MAIN)));
+}
+
+TEST(operator_abort_in_safe_closes_the_valves_opened_by_hand) {
+    Stand s;
+    openTwoByHand(s);
+    CHECK(s.cmd(Cmd::Abort) == AckResult::Ok);
+    s.step();
+    CHECK(s.seq.outputs() == 0);
+    CHECK(s.seq.state() == State::Safe);
+    CHECK(s.events[static_cast<int>(EventCode::ManualOff)] == 1);
+    CHECK(s.lastManualOff.arg == (bit(out::V1_HE_ISOLATION) | bit(out::V10_LOX_MAIN)));
+    CHECK(s.lastManualOff.value == static_cast<float>(ManualOffReason::Abort));
+    // A second ABORT with nothing open says nothing more.
+    CHECK(s.cmd(Cmd::Abort) == AckResult::Ok);
+    s.step();
+    CHECK(s.events[static_cast<int>(EventCode::ManualOff)] == 1);
+}
+
+TEST(link_loss_in_safe_closes_the_valves_opened_by_hand) {
+    Stand s;
+    openTwoByHand(s);
+    s.heartbeat = false;  // PcuRuntime: no heartbeat for link.heartbeat_timeout_ms
+    s.step();
+    CHECK(s.seq.outputs() == 0);
+    CHECK(s.seq.state() == State::Safe);
+    CHECK(s.lastManualOff.value == static_cast<float>(ManualOffReason::LinkLost));
+    // Link back: nothing opens again by itself.
+    s.heartbeat = true;
+    s.run(10);
+    CHECK(s.seq.outputs() == 0);
+}
+
+TEST(a_valve_opened_by_hand_closes_by_itself_after_60_s) {
+    Stand s;
+    openTwoByHand(s);
+    s.run(30000);
+    // V10 again: its 60 s start over, V1 keeps its own.
+    CHECK(s.cmd(Cmd::SetOutput, (out::V10_LOX_MAIN << 1) | 1u) == AckResult::Ok);
+    s.run(Sequencer::kManualMaxMs - 30000 - 3);
+    CHECK(s.seq.outputs() == (bit(out::V1_HE_ISOLATION) | bit(out::V10_LOX_MAIN)));
+    s.run(3);
+    CHECK(s.seq.outputs() == bit(out::V10_LOX_MAIN));
+    CHECK(s.lastManualOff.arg == bit(out::V1_HE_ISOLATION));
+    CHECK(s.lastManualOff.value == static_cast<float>(ManualOffReason::TimeLimit));
+    s.run(30000);
+    CHECK(s.seq.outputs() == 0);
+    CHECK(s.events[static_cast<int>(EventCode::ManualOff)] == 2);
 }
 
 TEST(arm_key_off_aborts_cold) {

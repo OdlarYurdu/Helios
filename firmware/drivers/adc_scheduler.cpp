@@ -88,7 +88,11 @@ void AdcScheduler::unlockBus() {
 
 void AdcScheduler::service(uint32_t nowUs) {
     if (!running_.load()) return;
-    if (nowUs - lastEdgeUs_.load() < kStallUs) return;
+    // A DRDY may come between reading the clock and here: its edge is then
+    // "after" nowUs and the difference wraps to a huge number. That is a
+    // fresh edge, not a stall, so a wrapped difference returns too.
+    const uint32_t sinceEdge = nowUs - lastEdgeUs_.load();
+    if (sinceEdge < kStallUs || sinceEdge > 0x7FFFFFFFu) return;
     if (nowUs - lastPollUs_.load() < kPeriodUs) return;
     lastPollUs_.store(nowUs);
     if (owner_.load() != kIdle) return;

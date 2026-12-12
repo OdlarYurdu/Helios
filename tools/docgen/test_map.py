@@ -38,6 +38,10 @@ PROGRAMS = [
     ("helios_limits_tests", "tests/test_limits.cpp",
      "Settings file: parser, one error per line, round trip, comma-decimal locale, BOM, CRC, "
      "refused values, bypass, gauge / absolute, burn estimate, lock once armed."),
+    ("helios_recorder_tests", "tests/test_recorder.cpp",
+     "Console recorder (built with the console, needs Qt): every packet to a file, SAFE included; a TEST "
+     "file from leaving SAFE to 10 s after SAFE again; a new SAFE file every hour; on the disk within "
+     "a second; event log file; a folder that cannot be written."),
     ("fw_test_sensors", "firmware/test/test_sensors.cpp",
      "ADC drivers against fake chips (ADS131M08, ADS1220, AD7606, RTD, thermocouple), front end "
      "scaling and health, DMA reads, brown-out and CRC recovery, pin map."),

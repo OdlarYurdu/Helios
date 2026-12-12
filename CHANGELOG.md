@@ -2,6 +2,41 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+Protocol **v10** (one new event code, 14: a v0.9.15 console shows it as
+"Event 14"), SD log format **4** and the settings keys as in v0.9.15.
+253 tests in 10 programs.
+
+- **Valves opened by hand close on ABORT and on a lost link.** In SAFE the
+  check-out outputs (V1, V10 …) stayed on after the operator pressed ABORT
+  (abort() does nothing in SAFE) and after the console went silent (the
+  heartbeat abort is skipped in SAFE); only the VALVES switch or the E-stop
+  closed them. Now ABORT in SAFE and heartbeat loss in SAFE switch every
+  check-out output off, and so does a 60 s time limit per output (a new ON
+  starts it again). New event *ManualOff* (code 14) says which outputs and
+  why. Tests `operator_abort_in_safe_closes_the_valves_opened_by_hand`,
+  `link_loss_in_safe_closes_the_valves_opened_by_hand`,
+  `a_valve_opened_by_hand_closes_by_itself_after_60_s`. TRACEABILITY R-10, R-27.
+- **Console: a valve ON needs two clicks.** Like ARM: the first click turns
+  the button amber and asks, a second click within 3 s sends it. OFF is one
+  click. A hand that slips onto a valve button opens nothing.
+- **Console records everything, SAFE included.** Every telemetry packet
+  (50 a second) goes to a CSV file from the first packet on: a `_safe.csv`
+  (a new one every hour) and a `_test.csv` from leaving SAFE until 10 s after
+  SAFE again. The event log goes to an `_events.txt` file. On the disk at
+  least once a second. New **Recording** tab: the file being written, rows,
+  size, folder, the list of files, *Open the recordings folder*, and whether
+  the PCU's SD card is writing; the header shows `● REC SAFE/TEST hh:mm:ss`
+  or `● NOT RECORDING`. Before, only ARMED … SAFE was recorded and the event
+  log was not saved. New test program `helios_recorder_tests` (7 tests).
+  TRACEABILITY R-28.
+- **ADC: a DRDY just after the loop read the clock is not a stall.** In
+  `AdcScheduler::service()` the unsigned difference wrapped when the DRDY
+  interrupt updated the edge time after `nowUs` was read, and a needless
+  polled burst started (harmless: the bus lock kept it from clashing). Test
+  `dma_edge_newer_than_the_loop_clock_is_not_a_stall`.
+
 ## v0.9.15 — 12 Dec — T0 clock across the millis() wraps
 
 Protocol **v10**, SD log format **4** and the settings keys as in v0.9.14:

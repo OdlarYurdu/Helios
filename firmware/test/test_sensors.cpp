@@ -1103,6 +1103,20 @@ TEST(dma_both_drdy_lines_dead_loop_reads_on_its_own) {
     CHECK(r.status(ch::IT36_2B) == st(ChannelStatus::Ok));
 }
 
+// loop() reads the clock, then a DRDY interrupt comes before service():
+// the edge is 3 µs "after" nowUs. A fresh edge, not a stall: no polled burst.
+TEST(dma_edge_newer_than_the_loop_clock_is_not_a_stall) {
+    DmaRig r;
+    r.run(5);
+    const uint32_t edge = r.clock.us + 200;
+    r.sched.onDrdy(edge, 0);
+    r.bus.drain();
+    r.sched.service(edge - 3);
+    CHECK(r.sched.polledBursts() == 0);
+    r.sched.service(edge + AdcScheduler::kStallUs);  // a real stall still reads
+    CHECK(r.sched.polledBursts() == 1);
+}
+
 TEST(dma_drdy_during_a_slow_transfer_is_late_not_lost) {
     DmaRig r;
     r.slowDuringEdge = true;

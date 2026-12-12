@@ -70,7 +70,7 @@ a new sequence number, so a command typed again always runs.
 | Type | Name | Direction | Rate | Payload |
 |---:|---|---|---|---|
 | 1 | Telemetry | PCU → ground | 50 Hz | see below |
-| 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 |
+| 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 (`EventCode` in `types.h`; 14 = check-out outputs switched off by the PCU, arg = output bits, value = why: 1 ABORT, 2 heartbeat lost, 3 60 s limit. Added in v0.9.16 without a version change: an older console shows it as "Event 14") |
 | 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 (`AckResult`; version 9: 6 = NoLog, ARM without an SD card log) |
 | 4 | Limits | PCU → ground | one page every 100 ms | the settings in use, see below (version 4; pages with a kind byte and the channel pages since version 5; START hold time and pressure reference since version 6) |
 | 16 | Command | ground → PCU | on operator action | command u8, argument u32 |
@@ -149,7 +149,7 @@ The SD log stores the same pages (record type 9).
 | 4 | ABORT | — | any state |
 | 5 | SAFE | — | ARMED, or SAFING once the pumps have stopped |
 | 6 | SET STAGE | 1, 3, 5 or 10 s | SAFE |
-| 7 | SET OUTPUT | `(output << 1) \| on` | SAFE, valves and beacon/siren only (check-out) |
+| 7 | SET OUTPUT | `(output << 1) \| on` | SAFE, valves and beacon/siren only (check-out). Off again on ABORT, on heartbeat loss and 60 s after the last ON: Event 14 ([SEQUENCE.md](SEQUENCE.md#valve-check-out-in-safe-since-v0916)) |
 | 8 | HOLD | — | TERMINAL before T-1.5 s |
 | 100, 101 | reserved | — | were the v0.8 simulator's SIM SWITCH / SIM FAULT; the PCU answers *unknown command* |
 
