@@ -2,7 +2,12 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.15 — 12 Dec — T0 clock across the millis() wraps
+
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.14:
+a v0.9.14 console works with this PCU, and the SD card keeps the v0.9.14
+`config/helios1-limits.txt`. Wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor
+list Rev A. 242 tests.
 
 - **T0 clock across the `millis()` wraps.** T−/T+ was computed with signed
   ints: a count or burn crossing 2^31 ms (24.8 days powered) overflowed
