@@ -30,6 +30,7 @@
 #include <string>
 #include <vector>
 
+#include "helios/io.h"
 #include "helios/limits.h"
 #include "helios/sdlog.h"
 
@@ -52,6 +53,7 @@ const char* eventName(EventCode c) {
         case EventCode::OutputSet: return "OutputSet";
         case EventCode::LimitBypassed: return "LimitBypassed";
         case EventCode::FlowMismatch: return "FlowMismatch";
+        case EventCode::ManualOff: return "ManualOff";
     }
     return "Unknown";
 }
@@ -82,6 +84,17 @@ std::string eventDetail(const Event& e) {
         case EventCode::FlowMismatch:
             std::snprintf(b, sizeof b, "FT-14 vs LT-06 level: %g L/s from the level", static_cast<double>(e.value));
             break;
+        case EventCode::ManualOff: {
+            std::string tags;
+            for (uint8_t i = 0; i < out::COUNT; ++i) {
+                if (!(e.arg & (1u << i))) continue;
+                if (!tags.empty()) tags += ' ';
+                tags += kOutputs[i].tag;
+            }
+            std::snprintf(b, sizeof b, "check-out outputs OFF: %s (%s)", tags.c_str(),
+                          manualOffReasonText(static_cast<ManualOffReason>(static_cast<int>(e.value))));
+            break;
+        }
         default:
             std::snprintf(b, sizeof b, "%s arg=%u value=%g",
                           e.channel < kChannelCount ? kChannels[e.channel].tag : "-",

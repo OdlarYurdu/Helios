@@ -86,4 +86,10 @@ private:
     QVector<QLabel*> switchLabels_;
     QVector<QPushButton*> manual_;
     QWidget* manualBox_ = nullptr;
+    // Valve check-out: ON needs a second click on the same button within 3 s.
+    QPushButton* manualAsk_ = nullptr;
+    QLabel* manualHint_ = nullptr;
+    QTimer manualTimeout_;
+    void askManualConfirm(QPushButton* b);
+    void cancelManualConfirm();
 };

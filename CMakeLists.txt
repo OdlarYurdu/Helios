@@ -96,6 +96,12 @@ if(HELIOS_BUILD_GUI)
     set_target_properties(helios1-ground PROPERTIES WIN32_EXECUTABLE ON)
   endif()
 
+  # The console's recorder: which file each packet goes to (Qt Core only).
+  add_executable(helios_recorder_tests tests/test_recorder.cpp gui/Recorder.cpp gui/Recorder.h)
+  target_link_libraries(helios_recorder_tests PRIVATE helios_core Qt6::Core)
+  target_compile_options(helios_recorder_tests PRIVATE ${HELIOS_WARNINGS})
+  add_test(NAME helios_recorder_tests COMMAND helios_recorder_tests)
+
   # PCU simulator: the PCU's code with the test stand model, for trying the
   # console without hardware (docs/PCU_SIM.md). A PC tool, never firmware.
   add_executable(helios1-pcu-sim tools/pcu-sim/pcu_sim.cpp)

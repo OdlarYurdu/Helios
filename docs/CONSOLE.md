@@ -82,9 +82,36 @@ no SD card, a VESC fault, a drifting pair, a gauge sensor set as absolute, a los
 | **Gauge or absolute** | The *Range* tooltip in **All channels** says whether a pressure transmitter is `gauge` or `absolute` (`range.TAG.reference`); the PCU converts with `ambient.bar_a` to the channel's unit. |
 | **Burn time vs propellant** | Under **Test stage**: `Propellant for about 8.2 s of burn`. If the burn time does not fit, it turns amber (`expect an LT-06 abort near T+8 s`), **Set** needs a second click, and the READY hint repeats it. From the limits file (`tank.*`, `burn.*`) and the tank levels now. |
 
-Every test is recorded to `~/helios1-recordings/helios1_<date>_<time>.csv`
-(one row per telemetry packet, 50 per second, with the abort reason and channel). Recording starts when the stand
-leaves SAFE and stops when it is SAFE again. The PCU's own SD log keeps every 1 ms sample.
+**Valve check-out (SAFE).** The buttons V10 … HA1 switch one output for the
+click test. **ON needs two clicks**: the first turns the button amber (`V1 ?`)
+and the line under it asks `Open V1 (He isolation valve)? Click it again
+within 3 s.`; OFF is one click. The PCU switches a check-out output off by
+itself on ABORT, when it stops hearing the console, and 60 s after its last
+ON; the event log says which and why ([SEQUENCE.md](SEQUENCE.md#valve-check-out-in-safe-since-v0916)).
+
+## Recording
+
+The console writes **every telemetry packet** (50 a second: all channels and
+their status, state, T time, valves, switches, checks, pump and TVC commands,
+abort reason) to CSV files in `~/helios1-recordings` (`--record-dir` to
+change), **SAFE included**, from the first packet until the console closes:
+
+| File | When |
+|---|---|
+| `helios1_<date>_<time>_safe.csv` | while the stand is SAFE; a new one every hour |
+| `helios1_<date>_<time>_test.csv` | from the moment the stand leaves SAFE until it has been SAFE again for 10 s (the end of an abort is in it) |
+| `helios1_<date>_<time>_events.txt` | the whole event log of this console session, one line each with the date and time |
+
+The rows reach the disk at least once a second, so a crash or a power cut
+loses at most the last second. A lost link leaves a gap: the rows have the
+laptop time (`ground_s`) and the PCU time (`pcu_ms`).
+
+The **Recording** tab shows the file being written, its rows and size, the
+event log file and the folder, a list of the files there (double-click opens
+one) and **Open the recordings folder**. The header shows `● REC SAFE
+00:12:34` or `● REC TEST …`, and `● NOT RECORDING` in red if the folder
+cannot be written. The PCU's own SD log keeps every 1 ms sample outside SAFE
+([SDLOG.md](SDLOG.md)); the tab shows whether it is writing.
 
 ## Backup laptop (Windows)
 
@@ -149,7 +176,7 @@ list, event log.
 
 ```bash
 ./build/helios1-ground --replay LOG0007.H1L                 # the PCU's SD log
-./build/helios1-ground --replay ~/helios1-recordings/helios1_20261211_101500.csv   # the console's own recording
+./build/helios1-ground --replay ~/helios1-recordings/helios1_20261211_101500_test.csv   # the console's own recording
 ./build/helios1-ground --replay LOG0007.H1L --at 52.5       # start 52.5 s into the log
 ```
 

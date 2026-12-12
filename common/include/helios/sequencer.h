@@ -13,6 +13,7 @@
 
 #include "helios/channels.h"
 #include "helios/config.h"
+#include "helios/io.h"
 #include "helios/limits.h"
 #include "helios/protocol.h"
 #include "helios/redlines.h"
@@ -29,6 +30,10 @@ struct Snapshot {
 
 class Sequencer {
 public:
+    // A SAFE check-out output (SetOutput) switches itself off this long after
+    // its last ON command, in case it is forgotten (EventCode::ManualOff).
+    static constexpr uint32_t kManualMaxMs = 60000;
+
     // Built-in redlines with these timings (tests). ARM allowed.
     explicit Sequencer(const SequencerConfig& cfg = SequencerConfig{});
     // Limits from the SD card file (or the built-in ones marked unusable).
@@ -181,7 +186,11 @@ private:
     bool countdown_ = false;
 
     uint16_t outputs_ = 0;
+    // SAFE check-out outputs the operator switched on (SetOutput). Off on
+    // ABORT, on heartbeat loss, and kManualMaxMs after the last ON of each.
     uint16_t manual_ = 0;
+    uint32_t manualOnMs_[out::COUNT] = {};
+    void manualOff(uint16_t bits, ManualOffReason why);
     bool outputStageOk_ = true;
     bool sdLogOk_ = true;  // PcuRuntime sets it; the Sequencer alone (tests) has a log
     uint8_t vescFault_[2] = {0, 0};

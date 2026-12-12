@@ -174,6 +174,17 @@ void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
 
     watchSensors(s);
 
+    // SAFE check-out: a valve opened by hand closes when the console goes
+    // silent, and on its own kManualMaxMs after its last ON.
+    if (state_ == State::Safe && manual_ != 0) {
+        if (!heartbeatOk_) manualOff(manual_, ManualOffReason::LinkLost);
+        uint16_t old = 0;
+        for (uint8_t i = 0; i < out::COUNT; ++i) {
+            if ((manual_ & bit(i)) && nowMs - manualOnMs_[i] >= kManualMaxMs) old |= bit(i);
+        }
+        manualOff(old, ManualOffReason::TimeLimit);
+    }
+
     // Safety layer L3: no heartbeat for cfg.heartbeatTimeoutMs (250 ms built-in).
     if (!heartbeatOk_ && state_ != State::Safe && state_ != State::Safing &&
         state_ != State::Shutdown && state_ != State::Purge) {
@@ -248,7 +259,9 @@ AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s
             break;
 
         case Cmd::Abort:
-            // Always accepted. In SAFE there is nothing to stop.
+            // Always accepted. In SAFE there is no sequence to stop, but the
+            // valves opened by hand for the check-out close.
+            if (state_ == State::Safe) manualOff(manual_, ManualOffReason::Abort);
             abort(AbortReason::Operator, kNoChannel, nowMs);
             break;
 
@@ -280,8 +293,12 @@ AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s
                 r = AckResult::Interlock;
                 break;
             }
-            if (on) manual_ |= bit(static_cast<uint8_t>(idx));
-            else manual_ &= static_cast<uint16_t>(~bit(static_cast<uint8_t>(idx)));
+            if (on) {
+                manual_ |= bit(static_cast<uint8_t>(idx));
+                manualOnMs_[idx] = nowMs;  // every ON starts the kManualMaxMs time again
+            } else {
+                manual_ &= static_cast<uint16_t>(~bit(static_cast<uint8_t>(idx)));
+            }
             push(EventCode::OutputSet, kNoChannel, static_cast<uint16_t>(idx), on ? 1.0f : 0.0f);
             break;
         }
@@ -359,6 +376,13 @@ void Sequencer::enter(State s, uint32_t now) {
 void Sequencer::setOutputStageOk(bool ok, uint32_t nowMs) {
     outputStageOk_ = ok;
     if (!ok) abort(AbortReason::OutputStageLost, kNoChannel, nowMs);
+}
+
+void Sequencer::manualOff(uint16_t bits, ManualOffReason why) {
+    const uint16_t off = manual_ & bits;
+    if (off == 0) return;
+    manual_ = static_cast<uint16_t>(manual_ & ~off);
+    push(EventCode::ManualOff, kNoChannel, off, static_cast<float>(static_cast<uint8_t>(why)));
 }
 
 void Sequencer::abort(AbortReason r, uint8_t channel, uint32_t now) {

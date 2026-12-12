@@ -214,29 +214,82 @@ QWidget* CommandPanel::buildSwitches() {
     return box;
 }
 
+namespace {
+const QString kManualStyle = QStringLiteral("QPushButton:checked { background:#2e7d32; color:white; }");
+const QString kManualAskStyle =
+    QStringLiteral("QPushButton { background:#f9a825; color:black; font-weight:bold; }");
+}  // namespace
+
 QWidget* CommandPanel::buildManual() {
     auto* box = new QGroupBox(QStringLiteral("Valve check-out (SAFE only)"));
-    box->setToolTip(QStringLiteral("Click test from HEL1-ELEC-002 §7.5 step 4: one output at a time."));
-    auto* l = new QGridLayout(box);
+    box->setToolTip(QStringLiteral(
+        "Click test from HEL1-ELEC-002 §7.5 step 4: one output at a time.\n"
+        "ON needs two clicks within 3 s; OFF is one click.\n"
+        "The PCU switches an output off by itself 60 s after its last ON,\n"
+        "on ABORT, and when it stops hearing the console."));
+    auto* v = new QVBoxLayout(box);
+    auto* l = new QGridLayout;
     l->setSpacing(3);
+    v->addLayout(l);
     int k = 0;
     for (uint8_t i = 0; i < out::COUNT; ++i) {
         if (!kOutputs[i].manualAllowed) continue;
         auto* b = new QPushButton(QString::fromUtf8(kOutputs[i].tag));
         b->setCheckable(true);
         b->setToolTip(QString::fromUtf8(kOutputs[i].name));
-        b->setStyleSheet(QStringLiteral("QPushButton:checked { background:#2e7d32; color:white; }"));
+        b->setStyleSheet(kManualStyle);
         b->setProperty("output", i);
         connect(b, &QPushButton::clicked, this, [this, b, i](bool on) {
             b->setChecked(!on);  // telemetry sets the real state
-            emit command(Cmd::SetOutput, (static_cast<quint32>(i) << 1) | (on ? 1u : 0u));
+            if (!on) {  // OFF: one click, it is the safe way
+                cancelManualConfirm();
+                emit command(Cmd::SetOutput, static_cast<quint32>(i) << 1);
+                return;
+            }
+            // ON: the first click only asks, like ARM. A hand that slips
+            // onto a valve button opens nothing.
+            if (manualAsk_ != b) {
+                askManualConfirm(b);
+                return;
+            }
+            cancelManualConfirm();
+            emit command(Cmd::SetOutput, (static_cast<quint32>(i) << 1) | 1u);
         });
         l->addWidget(b, k / 5, k % 5);
         manual_.push_back(b);
         ++k;
     }
+    manualHint_ = new QLabel(QStringLiteral("ON: two clicks. Off by itself after 60 s."));
+    manualHint_->setWordWrap(true);
+    manualHint_->setStyleSheet(QStringLiteral("color:#8a949e;"));
+    v->addWidget(manualHint_);
+    manualTimeout_.setSingleShot(true);
+    manualTimeout_.setInterval(3000);
+    connect(&manualTimeout_, &QTimer::timeout, this, &CommandPanel::cancelManualConfirm);
     manualBox_ = box;
     return box;
+}
+
+void CommandPanel::askManualConfirm(QPushButton* b) {
+    cancelManualConfirm();
+    manualAsk_ = b;
+    const int o = b->property("output").toInt();
+    b->setText(QStringLiteral("%1 ?").arg(QString::fromUtf8(kOutputs[o].tag)));
+    b->setStyleSheet(kManualAskStyle);
+    manualHint_->setText(QStringLiteral("<span style='color:#f9a825'><b>Open %1 (%2)?</b> Click it again within 3 s.</span>")
+                             .arg(QString::fromUtf8(kOutputs[o].tag), QString::fromUtf8(kOutputs[o].name).toHtmlEscaped()));
+    manualTimeout_.start();
+}
+
+void CommandPanel::cancelManualConfirm() {
+    manualTimeout_.stop();
+    if (manualAsk_) {
+        const int o = manualAsk_->property("output").toInt();
+        manualAsk_->setText(QString::fromUtf8(kOutputs[o].tag));
+        manualAsk_->setStyleSheet(kManualStyle);
+        manualAsk_ = nullptr;
+    }
+    if (manualHint_) manualHint_->setText(QStringLiteral("ON: two clicks. Off by itself after 60 s."));
 }
 
 void CommandPanel::setLinkUp(bool up) {
@@ -275,6 +328,7 @@ void CommandPanel::setTelemetry(const Telemetry& t) {
         fire_->reset();
         safe_->reset();
         resetSetStage();
+        cancelManualConfirm();
     }
     updateBurnWarning();
     updateEnabled();
@@ -368,6 +422,7 @@ void CommandPanel::updateEnabled() {
     hold_->setEnabled(ok && s == State::Terminal);
     safe_->setEnabled(ok && (s == State::Armed || s == State::Safing));
     manualBox_->setEnabled(ok && s == State::Safe);
+    if (!manualBox_->isEnabled()) cancelManualConfirm();
     updateHint();
 }
 

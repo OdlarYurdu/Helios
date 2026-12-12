@@ -30,6 +30,26 @@ check abort limits → step the state machine → write outputs.
 **HOT ABORT** = an abort in START or MAINSTAGE: the controlled shutdown (S9),
 which keeps the chamber fuel-rich. An abort in any other state goes straight to SAFING.
 
+### Valve check-out in SAFE (since v0.9.16)
+
+In SAFE the operator can switch single outputs for the click test
+(HEL1-ELEC-002 §7.5 step 4): V10, V15, V8, V13, V11, V1, V4, V6, HL1, HA1
+(never the igniter, contactors or pre-charge). A valve needs the E-stop chain
+and the VALVES switch on. They switch off again:
+
+| When | Event log |
+|---|---|
+| the operator switches it off (one click) | `Manual: … OFF` |
+| operator **ABORT**, in SAFE too | `PCU closed the check-out outputs V1 V10: operator pressed ABORT` |
+| the PCU stops hearing the console (`link.heartbeat_timeout_ms`, 250 ms built-in) | `… no heartbeat from the ground station` |
+| 60 s after its last ON (`Sequencer::kManualMaxMs`); a new ON starts the 60 s again | `… on for 60 s: switched off by itself` |
+| ARM, or any return to SAFE | — (all off) |
+
+The console asks for a second click within 3 s before it sends an ON, as for
+ARM, so a hand that slips onto a button opens nothing. OFF is one click.
+Before v0.9.16 a valve opened by hand stayed open after ABORT and after a
+lost link (only the VALVES switch or the E-stop closed it).
+
 ### Switches the sequencer watches
 
 | Switch off | In states | Result |

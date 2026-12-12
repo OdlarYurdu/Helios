@@ -5,6 +5,9 @@
 #include <iterator>
 
 #include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QUrl>
 #include <QTimeZone>
 #include <QFontDatabase>
 #include <QGridLayout>
@@ -77,6 +80,7 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
     table->setSelectionMode(QAbstractItemView::NoSelection);
     tabs->addTab(buildLog(), QStringLiteral("Event log"));
     connect(tabs, &QTabWidget::currentChanged, this, [this](int i) {
+        if (tabs_->widget(i) == recPage_) refreshRecordingFiles();
         if (tabs_->widget(i) != logPage_) return;
         unread_ = 0;
         tabs_->setTabText(0, QStringLiteral("Event log"));
@@ -84,6 +88,7 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
     });
     tabs->addTab(table, QStringLiteral("All channels (%1)").arg(kChannelCount));
     tabs->addTab(buildRedlineTable(), QStringLiteral("Abort limits"));
+    tabs->addTab(buildRecording(), QStringLiteral("Recording"));
 
     auto* centre = new QSplitter(Qt::Vertical);
     centre->addWidget(top);
@@ -126,7 +131,9 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
     };
     connect(panel_, &CommandPanel::note, this, [this](const QString& text) { log(text, QStringLiteral("#ffd54f"), Warning); });
     if (link_) {
-        statusBar()->showMessage(QStringLiteral("PCU at %1   ·   recordings go to %2").arg(link_->pcuText(), recorder_.directory()));
+        auto* where = new QLabel(QStringLiteral("PCU at %1   ·   recording every packet to %2")
+                                     .arg(link_->pcuText(), QDir::toNativeSeparators(recorder_.directory())));
+        statusBar()->addPermanentWidget(where, 1);
         connect(link_, &Link::telemetryReceived, this, &MainWindow::onTelemetry);
         connect(link_, &Link::eventReceived, this, &MainWindow::onEvent);
         connect(link_, &Link::ackReceived, this, &MainWindow::onAck);
@@ -171,6 +178,16 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
         if (displayDirty_) pushDisplay();
     });
     display_.start();
+
+    // The recording reaches the disk at least once a second, packets or not;
+    // the Recording tab shows how it goes.
+    recFlush_.setInterval(1000);
+    connect(&recFlush_, &QTimer::timeout, this, [this] {
+        if (!replay_) recorder_.flush();
+        updateRecording();
+        if (tabs_ && tabs_->currentWidget() == recPage_) refreshRecordingFiles();  // sizes grow while it writes
+    });
+    recFlush_.start();
 
     if (link_) log(QStringLiteral("Ground station started. Waiting for the PCU at %1.").arg(link_->pcuText()));
     else log(QStringLiteral("REPLAY: %1 (%2). Nothing is sent to any PCU.").arg(replay_->path(), replay_->summary()),
@@ -445,6 +462,135 @@ QWidget* MainWindow::buildLog() {
     return logPage_;
 }
 
+// ------------------------------------------------------------ Recording --
+
+QWidget* MainWindow::buildRecording() {
+    auto* w = new QWidget;
+    recPage_ = w;
+    auto* v = new QVBoxLayout(w);
+    recInfo_ = new QLabel;
+    recInfo_->setTextFormat(Qt::RichText);
+    recInfo_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    recInfo_->setWordWrap(true);
+    recInfo_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+    v->addWidget(recInfo_);
+
+    auto* row = new QHBoxLayout;
+    auto* open = new QPushButton(QStringLiteral("Open the recordings folder"));
+    open->setEnabled(!replay_);
+    connect(open, &QPushButton::clicked, this, [this] {
+        QDir().mkpath(recorder_.directory());
+        QDesktopServices::openUrl(QUrl::fromLocalFile(recorder_.directory()));
+    });
+    auto* refresh = new QPushButton(QStringLiteral("Refresh the list"));
+    connect(refresh, &QPushButton::clicked, this, &MainWindow::refreshRecordingFiles);
+    row->addWidget(open);
+    row->addWidget(refresh);
+    row->addStretch(1);
+    v->addLayout(row);
+
+    recFiles_ = new QTableWidget(0, 3);
+    recFiles_->setHorizontalHeaderLabels({QStringLiteral("File (double-click opens it)"), QStringLiteral("Size"),
+                                          QStringLiteral("Last written")});
+    recFiles_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    recFiles_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    recFiles_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    recFiles_->verticalHeader()->setDefaultSectionSize(20);
+    recFiles_->verticalHeader()->setVisible(false);
+    recFiles_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    recFiles_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    connect(recFiles_, &QTableWidget::cellDoubleClicked, this, [this](int r, int) {
+        const QString path = QDir(recorder_.directory()).filePath(recFiles_->item(r, 0)->text());
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+    });
+    v->addWidget(recFiles_, 1);
+    refreshRecordingFiles();
+    updateRecording();
+    return w;
+}
+
+void MainWindow::updateRecording() {
+    if (!recInfo_) return;
+    const QString grey = QStringLiteral("#8a949e");
+    auto line = [](const QString& k, const QString& val) {
+        return QStringLiteral("<tr><td style='color:#8a949e; padding-right:12px'>%1</td><td>%2</td></tr>").arg(k, val);
+    };
+    QString html;
+    if (replay_) {
+        html = QStringLiteral("<b>REPLAY</b>: nothing is recorded. The file played back is %1.")
+                   .arg(QDir::toNativeSeparators(replay_->path()).toHtmlEscaped());
+    } else {
+        html += QStringLiteral("<b>This computer</b>: every telemetry packet from the PCU (50 a second, all %1 channels, "
+                               "state, valves, switches) goes to a CSV file, SAFE included.<table>")
+                    .arg(kChannelCount);
+        if (recorder_.isRecording()) {
+            const qint64 nowWall = QDateTime::currentMSecsSinceEpoch();
+            const qint64 sec = (nowWall - recorder_.startedWallMs()) / 1000;
+            const qint64 quiet = nowWall - recorder_.lastRowWallMs();
+            html += line(QStringLiteral("Now writing"),
+                         QStringLiteral("<span style='color:#ef5350'>●</span> <b>%1</b> (%2 file)")
+                             .arg(QDir::toNativeSeparators(recorder_.fileName()).toHtmlEscaped(),
+                                  recorder_.kind() == Recorder::Kind::Test ? QStringLiteral("TEST") : QStringLiteral("SAFE")));
+            html += line(QStringLiteral("So far"),
+                         QStringLiteral("%1 rows · %2 MB · started %3 · %4 min %5 s")
+                             .arg(recorder_.rows())
+                             .arg(static_cast<double>(recorder_.bytes()) / 1e6, 0, 'f', 1)
+                             .arg(QDateTime::fromMSecsSinceEpoch(recorder_.startedWallMs()).toString(QStringLiteral("HH:mm:ss")))
+                             .arg(sec / 60)
+                             .arg(sec % 60));
+            if (recorder_.rows() > 0 && quiet > 1000) {
+                html += line(QStringLiteral("Gap"),
+                             QStringLiteral("<span style='color:#ffd54f'>no packet for %1 s: the link is down, the file waits "
+                                            "for it (the row times show the gap)</span>")
+                                 .arg(quiet / 1000));
+            }
+        } else if (!recorder_.lastError().isEmpty()) {
+            html += line(QStringLiteral("Now writing"),
+                         QStringLiteral("<span style='color:#ff8a80'><b>NOTHING — %1</b></span>").arg(recorder_.lastError().toHtmlEscaped()));
+        } else {
+            html += line(QStringLiteral("Now writing"),
+                         QStringLiteral("<span style='color:%1'>nothing yet: the first packet from the PCU opens the file</span>").arg(grey));
+        }
+        html += line(QStringLiteral("Event log"),
+                     recorder_.eventsFileName().isEmpty() ? QStringLiteral("—")
+                                                          : QDir::toNativeSeparators(recorder_.eventsFileName()).toHtmlEscaped());
+        html += line(QStringLiteral("Folder"), QDir::toNativeSeparators(recorder_.directory()).toHtmlEscaped());
+        html += line(QStringLiteral("New file"),
+                     QStringLiteral("when the stand leaves SAFE (a TEST file, kept until 10 s after SAFE again, so the end "
+                                    "of an abort is in it); in SAFE one file an hour. On the disk at least once a second."));
+        html += QStringLiteral("</table>");
+    }
+    // The PCU's own log, on its SD card.
+    const bool sd = have_ && (last_.flags & flag::SdOk);
+    html += QStringLiteral("<br><b>PCU SD card</b> (on the stand): %1<table>")
+                .arg(!have_ ? QStringLiteral("<span style='color:#8a949e'>no telemetry yet</span>")
+                     : sd   ? QStringLiteral("<span style='color:#43a047'>● writing</span>")
+                            : QStringLiteral("<span style='color:#ff8a80'>● NOT WRITING</span>"));
+    html += line(QStringLiteral("Rate"), QStringLiteral("1000 rows a second outside SAFE (and 10 s after), 50 a second in SAFE"));
+    html += line(QStringLiteral("Files"), QStringLiteral("LOG0001.H1L, LOG0002.H1L … on the card"));
+    html += line(QStringLiteral("Read it"),
+                 QStringLiteral("helios1-logdecode LOGnnnn.H1L (to CSV), or this console: helios1-ground --replay LOGnnnn.H1L"));
+    html += QStringLiteral("</table>");
+    recInfo_->setText(html);
+}
+
+void MainWindow::refreshRecordingFiles() {
+    if (!recFiles_) return;
+    const QFileInfoList files =
+        QDir(recorder_.directory())
+            .entryInfoList({QStringLiteral("helios1_*.csv"), QStringLiteral("helios1_*.txt")}, QDir::Files, QDir::Time);
+    const int n = static_cast<int>(std::min<qsizetype>(files.size(), 200));
+    recFiles_->setRowCount(n);
+    for (int r = 0; r < n; ++r) {
+        const QFileInfo& f = files[r];
+        recFiles_->setItem(r, 0, new QTableWidgetItem(f.fileName()));
+        auto* size = new QTableWidgetItem(QStringLiteral("%1 MB").arg(static_cast<double>(f.size()) / 1e6, 0, 'f', 1));
+        size->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        recFiles_->setItem(r, 1, size);
+        recFiles_->setItem(r, 2, new QTableWidgetItem(f.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))));
+    }
+}
+
 QWidget* MainWindow::buildRedlineTable() {
     auto* box = new QWidget;
     auto* v = new QVBoxLayout(box);
@@ -595,7 +741,6 @@ void MainWindow::checkActuators(const Telemetry& t, bool first) {
 
 void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
     const bool first = !have_;
-    const State before = last_.state;
     const Telemetry last = last_;
     last_ = t;
     have_ = true;
@@ -651,19 +796,19 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
         t.inputs != last.inputs || t.outputs != last.outputs || t.flags != last.flags || t.actHealth != last.actHealth)
         pushDisplay();
 
-    // Record from the moment the stand leaves SAFE until it is SAFE again.
-    // Not in a replay: the file is the record.
+    // Every packet goes to a file, SAFE included (see Recorder.h for when a
+    // new file starts). Not in a replay: the file is the record.
     if (replay_) return;
-    if (t.state != State::Safe && !recorder_.isRecording()) {
-        QString err;
-        if (recorder_.start(&err)) log(QStringLiteral("Recording to %1").arg(recorder_.fileName()), QStringLiteral("#80cbc4"));
-        else log(QStringLiteral("Cannot record: %1").arg(err), QStringLiteral("#ff8a80"), Error);
+    const Recorder::Change c = recorder_.write(QDateTime::currentMSecsSinceEpoch(), now, pcuMs, t);
+    if (!c.saved.isEmpty()) log(QStringLiteral("Recording saved: %1").arg(c.saved), QStringLiteral("#80cbc4"));
+    if (!c.opened.isEmpty()) {
+        log(QStringLiteral("Recording %1 to %2")
+                .arg(recorder_.kind() == Recorder::Kind::Test ? QStringLiteral("the TEST") : QStringLiteral("SAFE"),
+                     c.opened),
+            QStringLiteral("#80cbc4"));
+        refreshRecordingFiles();
     }
-    recorder_.write(now, pcuMs, t);
-    if (!first && t.state == State::Safe && before != State::Safe && recorder_.isRecording()) {
-        log(QStringLiteral("Recording saved: %1").arg(recorder_.fileName()), QStringLiteral("#80cbc4"));
-        recorder_.stop();
-    }
+    if (!c.error.isEmpty()) log(QStringLiteral("CANNOT RECORD: %1").arg(c.error), QStringLiteral("#ff8a80"), Error);
 }
 
 void MainWindow::checkNominal(const Telemetry& t, const Limits* l) {
@@ -735,7 +880,8 @@ void MainWindow::onEvent(const Event& e, quint32 pcuMs) {
         color = QStringLiteral("#ff8a80");
         level = Error;
     } else if (e.code == EventCode::CommandRejected || e.code == EventCode::PairDisagree ||
-               e.code == EventCode::FlowMismatch || e.code == EventCode::HeartbeatLost) {
+               e.code == EventCode::FlowMismatch || e.code == EventCode::HeartbeatLost ||
+               e.code == EventCode::ManualOff) {
         color = QStringLiteral("#ffd54f");
         level = Warning;
     } else if (e.code == EventCode::StateChanged) {
@@ -779,6 +925,12 @@ void MainWindow::log(const QString& text, const QString& color, Level level) {
     const QString html = QStringLiteral("<span style='color:#6b7680'>%1</span>  %2").arg(time, body);
     logLines_.push_back({html, level});
     if (logLines_.size() > 5000) logLines_.pop_front();
+    // The whole event log also goes to a text file (not in a replay).
+    if (!replay_) {
+        static const char* const kLevelNames[] = {"INFO", "COMMAND", "WARNING", "ERROR", "ABORT"};
+        recorder_.event(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")),
+                        QString::fromLatin1(kLevelNames[level]), text);
+    }
     if (level >= logFilter_->currentData().toInt()) appendLogLine(html);
 
     // Warnings and errors while another tab is open: count them on the tab.
@@ -951,7 +1103,22 @@ void MainWindow::refreshHeader() {
                                                 : QStringLiteral("Outside their nominal band (warning only, no abort): ") +
                                                       offNominal_.join(QStringLiteral(", ")));
     }
-    rec_->setText(recorder_.isRecording() ? QStringLiteral("<span style='color:#ef5350'>● REC</span>") : QString());
+    if (replay_) {
+        rec_->clear();
+    } else if (recorder_.isRecording()) {
+        const qint64 sec = (QDateTime::currentMSecsSinceEpoch() - recorder_.startedWallMs()) / 1000;
+        rec_->setText(QStringLiteral("<span style='color:#ef5350'>● REC</span> %1 %2")
+                          .arg(recorder_.kind() == Recorder::Kind::Test ? QStringLiteral("TEST") : QStringLiteral("SAFE"))
+                          .arg(QStringLiteral("%1:%2:%3")
+                                   .arg(sec / 3600, 2, 10, QLatin1Char('0'))
+                                   .arg(sec / 60 % 60, 2, 10, QLatin1Char('0'))
+                                   .arg(sec % 60, 2, 10, QLatin1Char('0'))));
+        rec_->setToolTip(QDir::toNativeSeparators(recorder_.fileName()));
+    } else {
+        rec_->setText(recorder_.lastError().isEmpty() ? QStringLiteral("<span style='color:#8a949e'>REC: waiting for the PCU</span>")
+                                                      : QStringLiteral("<span style='color:#ff8a80'>● NOT RECORDING</span>"));
+        rec_->setToolTip(recorder_.lastError());
+    }
 
     if (replay_) {
         setCss(linkLabel_, QStringLiteral("background:#00695c; color:white; font-weight:bold; border-radius:4px; padding:4px 10px;"));

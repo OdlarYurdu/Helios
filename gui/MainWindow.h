@@ -77,6 +77,13 @@ private:
     History history_;
     ChannelModel channels_;
     Recorder recorder_;
+    QTimer recFlush_;
+    QWidget* recPage_ = nullptr;
+    QLabel* recInfo_ = nullptr;
+    QTableWidget* recFiles_ = nullptr;
+    QWidget* buildRecording();
+    void updateRecording();
+    void refreshRecordingFiles();
     QElapsedTimer clock_;
     QTimer repaint_;
     // Numbers, tables, schematic and lamps: at most kDisplayMs apart (5 per

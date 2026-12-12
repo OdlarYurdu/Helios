@@ -100,7 +100,17 @@ enum class EventCode : uint8_t {
     LimitBypassed = 12,   // channel = sensor whose limit is OFF (limits file), at boot and at each ARM
     FlowMismatch = 13,    // FT-14 (calculated) and the LT-06 fall apart by more than ft14.check_pct for a window;
                           // value = flow from the level [L/s]. Warning only
+    ManualOff = 14,       // SAFE: the PCU switched manual check-out outputs off by itself;
+                          // arg = output bits (out::), value = ManualOffReason
 };
+
+// Why the PCU switched manual check-out outputs off (EventCode::ManualOff).
+enum class ManualOffReason : uint8_t {
+    Abort = 1,       // operator ABORT in SAFE
+    LinkLost = 2,    // no heartbeat from the console (link.heartbeat_timeout_ms)
+    TimeLimit = 3,   // on for Sequencer::kManualMaxMs without a new ON
+};
+const char* manualOffReasonText(ManualOffReason r);
 
 // Bits of Telemetry::checks: the go/no-go list shown before FIRE.
 namespace check {
