@@ -162,7 +162,8 @@ take its 0 against the underspeed limit and stop the burn. The sequencer
 drops a speed sensor (ST-12-1/-2, ST-19-1/-2) that reads below
 `pump.stopped_krpm` (1 krpm) for 100 ms while its partner on the same
 pump reads at least 5 krpm: status *Stale*, one *SensorFault* event, and the
-group goes on with the partner, as for any failed unit (team decision D5).
+group goes on with the partner, as for any failed unit (team decision D5;
+dropping rather than aborting confirmed by the team on 12 Dec).
 It stays dropped until SAFE. If both read 0, neither is dropped (nothing to
 compare with) and the underspeed limit stops the burn. A pump that slows
 down but still turns is not affected (neither sensor reads below 1 krpm, so

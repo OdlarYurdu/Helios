@@ -2,6 +2,12 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased — docs
+
+- **Dead speed sensor: decision recorded.** The team confirmed on 12 Dec that
+  a dead speed sensor is dropped (as v0.9.14 does), not an abort: D5 in
+  TRACEABILITY.md, OPEN_ITEMS 21, SEQUENCE.md. No code change.
+
 ## v0.9.14 — 12 Dec — fixes from the outside code review
 
 Protocol **v10** and SD log format **4** as in v0.9.13; no new settings
