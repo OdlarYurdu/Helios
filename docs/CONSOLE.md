@@ -10,6 +10,12 @@ The header shows which limits the PCU uses (`Limits: file v1 · CRC …`, or in 
 refused), whether the SD card is writing (no log: no ARM, and the PCU aborts if it stops before
 ignition, see [SDLOG.md](SDLOG.md#when-the-card-fails-protocol-v9)), and any actuator problem.
 
+**PCU HEARS NO HEARTBEAT** (orange): telemetry arrives, but the PCU says it does not hear the
+console's heartbeat (one fiber direction broken, or a laptop firewall dropping outgoing UDP 5005).
+Commands do not reach it either: ARM is refused, and in a hot state the PCU aborts on the
+heartbeat timeout. The log notes when the PCU stops and starts hearing us. LINK DOWN (no
+telemetry for 500 ms) still wins over it.
+
 The PCU sends all the settings it uses to the console within a second of the link coming up
 (protocol v5), so the limit lines, the near-limit colours, the sensor ranges, the nominal bands and the
 **Abort limits** tab always show the PCU's own numbers. (`--limits my-limits.txt` still works: it is

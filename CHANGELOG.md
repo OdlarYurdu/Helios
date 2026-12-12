@@ -2,6 +2,43 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased — fixes from the outside code review
+
+Protocol **v10** and SD log format **4** as in v0.9.13; no new settings
+key, so a v0.9.13 console and PCU still work with these. Copy the new
+`config/helios1-limits.txt` to the SD card: its PT-04 and PT-07 limits now
+list PURGE (an older file keeps them off in PURGE). 241 tests.
+
+- **Tank limit in PURGE.** PT-04 / PT-07 above MEOP in PURGE now opens the
+  vents and closes He V1, as in SHUTDOWN; before, the limit was off in PURGE
+  and the vents stayed shut until SAFING (up to 5 s).
+- **Start checks name a sensor failure.** With PT-28 and both PT-29 failed at
+  the T+0.3 s or T+1.0 s check, the hot abort now says *no healthy sensor*
+  (channel PT-28), not *Pc low*.
+- **Dead speed sensor dropped.** A pulse input with no edges reads 0 krpm
+  with status Ok. A tach that reads below `pump.stopped_krpm` for 100 ms
+  while its partner on the same pump turns (≥ 5 krpm) is now dropped (Stale,
+  one SensorFault) and the group runs on the partner, as for any failed unit
+  (D5); until SAFE. Before, the safe-side vote took its 0 and the underspeed
+  limit stopped the burn. Both reading 0: nothing is dropped.
+- **Event queue 32 → 128.** A whole sensor bank failing at once lost most of
+  its SensorFault events; now every channel's event fits, with room to spare.
+- **Settings file: hex refused.** `0x1A` was read as 26; now a bad number.
+- **Settings file: `redline.states` / `redline.bypass`** (no tag between the
+  dots) wrote one byte before a stack buffer; now an unknown key. Found by
+  the new fuzzer.
+- **Fuzzing.** Every decoder of outside bytes (link, limits file, SD log)
+  gets fixed-seed mutation tests in ctest (also under ASan/UBSan) and
+  libFuzzer targets (`-DHELIOS_FUZZ=ON`, clang); CI job *fuzz* runs each for
+  60 s.
+- **Console: PCU HEARS NO HEARTBEAT.** Telemetry arriving while the PCU says
+  it does not hear our heartbeat (one fiber direction, a laptop firewall) now
+  shows in orange in the header and is logged when it changes.
+- **Docs:** link security model (no authentication, one console, ABORT
+  always runs) in PROTOCOL.md and README; pump overspeed in SAFE explained in
+  SEQUENCE.md.
+- **CI:** clang-tidy pinned to version 18.
+
 ## v0.9.13 — 11 Dec — grace for go/no-go checks in the count
 
 Protocol **v10** and SD log format **4** as in v0.9.12. Flash the Teensy and

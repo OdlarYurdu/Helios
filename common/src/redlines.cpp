@@ -12,7 +12,7 @@ constexpr uint16_t kMain = sb(State::Mainstage);
 constexpr uint16_t kHotRun = sb(State::Start) | sb(State::Mainstage);
 constexpr uint16_t kTanksPressed = sb(State::Pressurize) | sb(State::Chilldown) | sb(State::Ready) |
                                    sb(State::Terminal) | sb(State::Ignition) | sb(State::Start) |
-                                   sb(State::Mainstage) | sb(State::Shutdown);
+                                   sb(State::Mainstage) | sb(State::Shutdown) | sb(State::Purge);
 constexpr uint16_t kPowered = kAll & ~sb(State::Safe);
 
 constexpr float N = kNoLimit;

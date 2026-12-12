@@ -83,6 +83,8 @@ void Sequencer::condition(Snapshot& s, uint32_t nowMs) {
         if (u == Unit::Bar && ref == PressureRef::Absolute) s.value[c] -= cfg_.ambientBarA;
     }
 
+    checkTachs(s, nowMs);
+
     // FT-14 LOX flow from the injector pressure drop.
     const Reading pc = readGroup(s.value, s.status, grp::PC, false, voteTolerance());
     const Reading inj = readChannel(s.value, s.status, ch::PT15);
@@ -121,6 +123,30 @@ void Sequencer::condition(Snapshot& s, uint32_t nowMs) {
     const bool mismatch = std::fabs(calc - ft14LevelLps_) > cfg_.ft14CheckPct / 100.0f * ref;
     if (mismatch && !ft14Mismatch_) push(EventCode::FlowMismatch, ch::FT14, 0, ft14LevelLps_);
     ft14Mismatch_ = mismatch;
+}
+
+void Sequencer::checkTachs(Snapshot& s, uint32_t nowMs) {
+    const uint8_t ok = static_cast<uint8_t>(ChannelStatus::Ok);
+    const uint32_t gap = conditioned_ ? nowMs - lastConditionMs_ : 1;  // 0 when called twice in one ms
+    const uint32_t dt = gap > kMaxStepMs ? kMaxStepMs : gap;
+    lastConditionMs_ = nowMs;
+    conditioned_ = true;
+    const uint8_t tach[4] = {ch::ST12_1, ch::ST12_2, ch::ST19_1, ch::ST19_2};
+    for (uint8_t i = 0; i < 4; ++i) {
+        const uint8_t c = tach[i];
+        const uint8_t j = static_cast<uint8_t>(i ^ 1u);  // its partner on the same pump
+        if (tachDead_[i]) {
+            s.status[c] = static_cast<uint8_t>(ChannelStatus::Stale);
+            continue;
+        }
+        const bool stopped = s.status[c] == ok && s.value[c] < cfg_.pumpsStoppedKrpm;
+        const bool partnerTurning = !tachDead_[j] && s.status[tach[j]] == ok && s.value[tach[j]] >= kTachPartnerKrpm;
+        tachZeroMs_[i] = stopped && partnerTurning ? addMs(tachZeroMs_[i], dt) : 0;
+        if (tachZeroMs_[i] >= kTachDeadMs) {
+            tachDead_[i] = true;  // watchSensors reports it (SensorFault, Stale)
+            s.status[c] = static_cast<uint8_t>(ChannelStatus::Stale);
+        }
+    }
 }
 
 void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
@@ -277,6 +303,10 @@ void Sequencer::enter(State s, uint32_t now) {
             tMs_ = 0;
             for (auto& p : precharge_) p = Precharge{};
             contactorsOn_ = false;
+            for (int i = 0; i < 4; ++i) {
+                tachDead_[i] = false;
+                tachZeroMs_[i] = 0;
+            }
             break;
         case State::Armed:
             manual_ = 0;
@@ -599,13 +629,16 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             pump_[0] = ramp * cfg_.pumpSetpointKrpm[0];
             pump_[1] = ramp * cfg_.pumpSetpointKrpm[1];
 
-            const float pc = chamberPressure(s);
+            // No healthy chamber sensor left at a check: say so, not "Pc low".
+            const Reading pc = readGroup(s.value, s.status, grp::PC, false, voteTolerance());
             if (t >= cfg_.pcCheck1Ms && !pc1Checked_) {
                 pc1Checked_ = true;
-                if (!(pc > cfg_.pcCheck1Bar)) abort(AbortReason::StartPcLow, ch::PT28, now);
+                if (!pc.valid) abort(AbortReason::NoHealthySensor, ch::PT28, now);
+                else if (!(pc.value > cfg_.pcCheck1Bar)) abort(AbortReason::StartPcLow, ch::PT28, now);
             }
             if (state_ == State::Start && t >= cfg_.pcCheck2Ms) {
-                if (pc >= cfg_.pcCheck2Bar) enter(State::Mainstage, now);
+                if (!pc.valid) abort(AbortReason::NoHealthySensor, ch::PT28, now);
+                else if (pc.value >= cfg_.pcCheck2Bar) enter(State::Mainstage, now);
                 else abort(AbortReason::StartPcLow, ch::PT28, now);
             }
             break;
@@ -744,11 +777,6 @@ bool Sequencer::pumpsStopped(const Snapshot& s) const {
     const Reading a = readGroup(s.value, s.status, grp::ST12, true, voteTolerance());
     const Reading b = readGroup(s.value, s.status, grp::ST19, true, voteTolerance());
     return a.valid && b.valid && a.value < cfg_.pumpsStoppedKrpm && b.value < cfg_.pumpsStoppedKrpm;
-}
-
-float Sequencer::chamberPressure(const Snapshot& s) const {
-    const Reading pc = readGroup(s.value, s.status, grp::PC, false, voteTolerance());
-    return pc.valid ? pc.value : 0.0f;
 }
 
 // ------------------------------------------------------------ telemetry ----

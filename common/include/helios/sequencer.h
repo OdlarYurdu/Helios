@@ -151,7 +151,6 @@ private:
     bool loxChilled(const Snapshot& s) const;
     bool pumpsStopped(const Snapshot& s) const;
     bool tvcInPosition(const Snapshot& s) const;
-    float chamberPressure(const Snapshot& s) const;
     void push(EventCode code, uint8_t channel, uint16_t arg, float value);
     void reportBypass();
 
@@ -215,8 +214,23 @@ private:
     bool ft14Mismatch_ = false;
     uint16_t checks_ = 0;
     uint8_t stageSeconds_ = 1;
+    // Pulse speed sensors read 0 when no edges arrive, so a dead one (cable
+    // cut, sensor dead) looks like a stopped pump with status Ok. One that
+    // reads stopped while its partner reads a turning pump (kTachPartnerKrpm)
+    // for kTachDeadMs is dropped (status Stale) until SAFE: the group goes on
+    // with the partner, as for any failed unit.
+    static constexpr float kTachPartnerKrpm = 5.0f;
+    static constexpr uint32_t kTachDeadMs = 100;
+    uint32_t tachZeroMs_[4] = {};
+    bool tachDead_[4] = {};
+    uint32_t lastConditionMs_ = 0;
+    bool conditioned_ = false;
+    void checkTachs(Snapshot& s, uint32_t nowMs);
 
-    static constexpr uint8_t kEventSlots = 32;
+    // More than every channel failing in one tick (a whole ADC bank), plus
+    // the abort and state events that follow: none is dropped.
+    static constexpr uint8_t kEventSlots = 128;
+    static_assert(kEventSlots > kChannelCount + 16, "room for every channel's fault in one tick");
     Event events_[kEventSlots];
     uint8_t evHead_ = 0;
     uint8_t evCount_ = 0;

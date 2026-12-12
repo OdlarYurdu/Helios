@@ -48,7 +48,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Test report | `tools/analysis/` | `helios1_analyze.py` (Python): report, limit margins and plots of a test from the decoder's CSV or a console recording ([SDLOG.md](SDLOG.md#report-after-a-test)) |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 230 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests |
+| Tests | `tests/`, `firmware/test/` | 241 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -428,6 +428,13 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   spark-on; the settings file is refused when `start.ramp_end_ms` is later
   than `start.pc_check2_ms`; SAFING stops an unfinished pre-charge. 230
   tests. Protocol v10, log format 4, pins and channels unchanged.
+- **Unreleased (outside review):** tank limit also in PURGE (vents open);
+  start checks say *no healthy sensor* when every chamber sensor failed; a
+  dead speed sensor (0 krpm while its partner turns) is dropped; event queue
+  128; hex refused in the settings file; fuzz tests and a libFuzzer CI job
+  (found and fixed a stack write for the key `redline.states`); console
+  shows PCU HEARS NO HEARTBEAT; link security model in PROTOCOL.md. 241
+  tests. Protocol v10, log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 

@@ -1478,6 +1478,119 @@ TEST(tank_overpressure_in_shutdown_vents_after_a_normal_burn) {
     CHECK(!s.seq.tankVent());
 }
 
+// A tank above its limit in PURGE (the tanks still hold pressure there):
+// the vents open. Before, the limit was not active in PURGE and the vents
+// stayed shut until SAFING.
+TEST(tank_overpressure_in_purge_vents) {
+    for (bool lox : {true, false}) {
+        Stand s;
+        CHECK(fireUntil(s, State::Shutdown));
+        CHECK(s.runUntil(State::Purge, 5000));
+        s.step();
+        CHECK((s.seq.outputs() & kVents) == kVents);  // normal purge: vents shut
+        tankAbove(s, lox, 6.0f, State::Purge);
+        s.run(60);
+        CHECK(s.seq.state() == State::Purge);
+        CHECK(s.seq.abortReason() == AbortReason::None);
+        CHECK(s.seq.tankVent());
+        CHECK(!(s.seq.outputs() & kVents));
+        CHECK(s.runUntil(State::Safing, 10000));
+    }
+}
+
+// --------------------------------- external review items (v0.9.14) --
+
+// No healthy chamber sensor (PT-28 and both PT-29 out) at a start check:
+// the abort says NoHealthySensor, not "Pc low", so the crew looks at the
+// wiring, not the igniter.
+TEST(no_healthy_chamber_sensor_at_a_start_check_says_so) {
+    Stand s;
+    s.tweakSeen = [](Snapshot& n, State st) {
+        if (st != State::Start) return;
+        for (uint8_t c : {ch::PT28, ch::PT29_1, ch::PT29_2}) {
+            n.value[c] = 0;
+            n.status[c] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+        }
+    };
+    CHECK(fireUntil(s, State::Shutdown));
+    CHECK(s.seq.abortReason() == AbortReason::NoHealthySensor);
+    CHECK(s.seq.abortChannel() == ch::PT28);
+    CHECK(!s.sawState[kMainstage]);
+}
+
+// A whole bank failing at once (a cable or ADC): one SensorFault per channel,
+// none dropped. With 32 event slots most were lost.
+TEST(a_whole_bank_failing_drops_no_event) {
+    Sequencer q;
+    Snapshot n{};
+    for (int i = 0; i < kChannelCount; ++i) n.status[i] = static_cast<uint8_t>(ChannelStatus::Ok);
+    q.condition(n, 1);
+    q.step(1, n, true);
+    Event e;
+    while (q.popEvent(e)) {
+    }
+    for (int i = 0; i < kChannelCount; ++i) n.status[i] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+    q.condition(n, 2);
+    q.step(2, n, true);
+    int faults = 0;
+    bool seen[kChannelCount] = {};
+    while (q.popEvent(e)) {
+        if (e.code != EventCode::SensorFault || e.channel >= kChannelCount) continue;
+        ++faults;
+        seen[e.channel] = true;
+    }
+    int distinct = 0;
+    for (bool b : seen) distinct += b ? 1 : 0;
+    // Calculated FT-14 is Stale from the start (no Pc/PT-15 lock yet) and
+    // may not count as a new fault; every wired channel must.
+    CHECK(distinct >= kChannelCount - 1);
+    CHECK(faults == distinct);
+}
+
+namespace {
+int tachFaults(const Stand& s) { return s.events[static_cast<int>(EventCode::SensorFault)]; }
+}  // namespace
+
+// A speed sensor that dies (reads 0 with status Ok, as a pulse input with no
+// edges does) while its partner on the same pump turns: after 100 ms it is
+// dropped (Stale, one SensorFault) and the group runs on its partner. The
+// burn goes on (team decision D5). Back in SAFE it is trusted again.
+TEST(a_dead_speed_sensor_is_dropped_and_the_burn_goes_on) {
+    for (uint8_t dead : {ch::ST12_2, ch::ST19_1}) {
+        Stand s;
+        s.tweak = [dead](Snapshot& n, State) { n.value[dead] = 0; };
+        CHECK(fireUntil(s, State::Mainstage));
+        CHECK(s.snap.status[dead] == static_cast<uint8_t>(ChannelStatus::Stale));
+        CHECK(tachFaults(s) == 1);
+        CHECK(s.runUntil(State::Safing, 40000));
+        CHECK(s.seq.abortReason() == AbortReason::None);
+        CHECK(s.mainstageMs >= 3990);  // the full 5 s stage (1 s of START, 4 s of MAINSTAGE)
+        s.run(6000);
+        CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
+        s.run(10);
+        CHECK(s.snap.status[dead] == static_cast<uint8_t>(ChannelStatus::Ok));
+    }
+}
+
+// Both speed sensors of a pump reading 0: nothing to compare with, so neither
+// is dropped; the pump underspeed limit stops the burn.
+TEST(two_dead_speed_sensors_are_not_dropped) {
+    Stand s;
+    s.tweak = [](Snapshot& n, State) { n.value[ch::ST12_1] = n.value[ch::ST12_2] = 0; };
+    CHECK(fireUntil(s, State::Shutdown, 30000));
+    CHECK(s.seq.abortReason() != AbortReason::None);
+    CHECK(s.snap.status[ch::ST12_1] == static_cast<uint8_t>(ChannelStatus::Ok));
+    CHECK(s.snap.status[ch::ST12_2] == static_cast<uint8_t>(ChannelStatus::Ok));
+}
+
+// A nominal burn (pumps spin up and down together) never drops a tach.
+TEST(a_nominal_burn_drops_no_speed_sensor) {
+    Stand s;
+    CHECK(fireUntil(s, State::Safing, 40000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    CHECK(tachFaults(s) == 0);
+}
+
 int main() {
     for (const auto& t : registry()) {
         const int before = g_failures;

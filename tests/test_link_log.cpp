@@ -8,6 +8,7 @@
 #include <functional>
 #include <vector>
 
+#include "fuzz_targets.h"
 #include "plant/plant.h"
 #include "helios/crc32.h"
 #include "helios/io.h"
@@ -846,6 +847,155 @@ TEST(log_reader_refuses_other_formats) {
     card.close(w);
     LogFileHeader back;
     CHECK(logDecodeFileHeader(card.records()[0], back) && back.formatVersion == 4);
+}
+
+// ------------------------------------------------------------ fuzzing --
+// Mutated copies of valid packets and log files through every decoder
+// (tests/fuzz_targets.h). Fixed seed: the same inputs every run. Under
+// ASan/UBSan (CI "sanitizers") an out-of-bounds read fails the test.
+
+namespace {
+std::vector<std::vector<uint8_t>> seedPackets() {
+    std::vector<std::vector<uint8_t>> out;
+    uint8_t b[kMaxPacket];
+    Header h;
+    h.seq = 1234;
+    h.timeMs = 5678;
+    Telemetry t;
+    t.state = State::Mainstage;
+    for (uint8_t i = 0; i < kChannelCount; ++i) t.value[i] = 0.5f * i;
+    h.type = MsgType::Telemetry;
+    out.emplace_back(b, b + encodeTelemetry(h, t, b, sizeof b));
+    h.type = MsgType::Event;
+    out.emplace_back(b, b + encodeEvent(h, Event{EventCode::Aborted, ch::PT28, 3, 1.5f}, b, sizeof b));
+    h.type = MsgType::Ack;
+    Ack a;
+    out.emplace_back(b, b + encodeAck(h, a, b, sizeof b));
+    h.type = MsgType::Command;
+    out.emplace_back(b, b + encodeCommand(h, Command{Cmd::SetStage, 5}, b, sizeof b));
+    h.type = MsgType::Heartbeat;
+    out.emplace_back(b, b + encodeHeartbeat(h, b, sizeof b));
+    const Limits l = builtInLimits();
+    for (uint8_t page = 0; page < limitsPageCount(l); ++page) {
+        LimitsPage p;
+        if (!makeLimitsPage(l, page, p)) continue;
+        h.type = MsgType::Limits;
+        out.emplace_back(b, b + encodeLimitsPage(h, p, b, sizeof b));
+    }
+    return out;
+}
+}  // namespace
+
+TEST(fuzz_link_decoders_take_any_bytes) {
+    const auto seeds = seedPackets();
+    CHECK(seeds.size() >= 6);
+    fuzz::Rng g;
+    uint8_t buf[kMaxPacket + 64];
+    size_t accepted = 0, framed = 0;
+    for (const auto& seed : seeds) {
+        CHECK(fuzz::link(seed.data(), seed.size()) >= 1);  // the valid packet decodes
+        Header h;
+        const uint8_t* pl = nullptr;
+        size_t pn = 0;
+        CHECK(decodeFrame(seed.data(), seed.size(), h, pl, pn) == DecodeError::None);
+        for (int i = 0; i < 3000; ++i) {
+            // The whole datagram: the CRC must catch the change.
+            size_t len = seed.size();
+            std::memcpy(buf, seed.data(), len);
+            fuzz::mutate(g, buf, len, sizeof buf);
+            Header mh;
+            const uint8_t* mp = nullptr;
+            size_t mn = 0;
+            if (decodeFrame(buf, len, mh, mp, mn) == DecodeError::None) {
+                ++framed;
+                CHECK(len >= seed.size() && std::memcmp(buf, seed.data(), seed.size()) == 0);
+            }
+            fuzz::link(buf, len);
+            // The payload alone, as if the CRC had matched.
+            len = pn;
+            std::memcpy(buf, pl, len);
+            fuzz::mutate(g, buf, len, sizeof buf);
+            accepted += fuzz::link(buf, len);
+        }
+    }
+    CHECK(accepted > 0);  // some mutated payloads still decode: the run reached the decoders
+    std::printf("    (%zu packets mutated: %zu still framed, %zu payload decodes)\n", seeds.size() * 6000, framed,
+                accepted);
+}
+
+// The PCU's own entry point: junk on the link changes nothing in SAFE, is
+// counted as bad and gets no answer.
+TEST(fuzz_junk_datagrams_leave_the_pcu_in_safe) {
+    Pad pad;
+    const auto seeds = seedPackets();
+    fuzz::Rng g;
+    g.s = 12345;
+    uint8_t buf[kMaxPacket + 64];
+    for (int i = 0; i < 4000; ++i) {
+        const auto& seed = seeds[g.below(static_cast<uint32_t>(seeds.size()))];
+        size_t len = seed.size();
+        std::memcpy(buf, seed.data(), len);
+        fuzz::mutate(g, buf, len, sizeof buf);
+        pad.deliver(buf, len);
+        if (i % 50 == 0) pad.step();
+    }
+    CHECK(pad.seq.state() == State::Safe);
+    CHECK(pad.rt.linkStats().rxBad > 3000);
+    // Only a mutation that left a whole command intact (SetStage 5) is answered.
+    for (const Ack& a : pad.ground.acks) CHECK(a.cmd == Cmd::SetStage);
+}
+
+TEST(fuzz_log_reader_takes_any_bytes) {
+    std::vector<uint8_t> ring(32 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0xF00Du), 1);
+    Telemetry t;
+    for (uint8_t i = 0; i < kChannelCount; ++i) t.value[i] = 0.25f * i;
+    w.sample(2, 3, t);
+    w.event(3, Event{EventCode::SensorFault, ch::PT04, 1, 0.0f});
+    LogCommand lc;
+    lc.cmd = Command{Cmd::Arm, 0};
+    w.command(4, lc);
+    w.text(5, "fuzz seed");
+    const int32_t raw[4] = {1, -2, 3, 4};
+    LogRawAdc ra;
+    ra.channels = 2;
+    ra.samples = 2;
+    ra.data = raw;
+    w.rawAdc(6, ra);
+    w.link(7, LogLink{});
+    LimitsPage p;
+    makeLimitsPage(builtInLimits(), 0, p);
+    w.limits(8, p);
+    card.close(w);
+    const std::vector<uint8_t> seed = card.bytes;
+    CHECK(fuzz::logFile(seed.data(), seed.size()) >= 8);
+
+    // Record bodies, as if the record CRC had matched.
+    std::vector<LogRecord> recs = card.records();
+    CHECK(recs.size() == 8);
+    fuzz::Rng g;
+    g.s = 777;
+    std::vector<uint8_t> buf(seed.size() + 256);
+    size_t decodes = 0;
+    for (int i = 0; i < 3000; ++i) {
+        size_t len = seed.size();
+        std::memcpy(buf.data(), seed.data(), len);
+        fuzz::mutate(g, buf.data(), len, buf.size());
+        fuzz::logFile(buf.data(), len);
+        for (const LogRecord& r : recs) {
+            size_t n = r.len;
+            uint8_t body[2048];
+            if (n > sizeof body) continue;
+            std::memcpy(body, r.payload, n);
+            fuzz::mutate(g, body, n, sizeof body);
+            decodes += fuzz::logPayload(r.type, body, n);
+            // Any type on any body, too.
+            decodes += fuzz::logPayload(static_cast<LogType>(g.below(12)), body, n);
+        }
+    }
+    CHECK(decodes > 0);
 }
 
 int main() {
