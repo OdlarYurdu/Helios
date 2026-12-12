@@ -48,7 +48,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Test report | `tools/analysis/` | `helios1_analyze.py` (Python): report, limit margins and plots of a test from the decoder's CSV or a console recording ([SDLOG.md](SDLOG.md#report-after-a-test)) |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 241 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
+| Tests | `tests/`, `firmware/test/` | 242 tests in 9 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the

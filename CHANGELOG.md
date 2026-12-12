@@ -2,8 +2,14 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased — docs
+## Unreleased
 
+- **T0 clock across the `millis()` wraps.** T−/T+ was computed with signed
+  ints: a count or burn crossing 2^31 ms (24.8 days powered) overflowed
+  (undefined behaviour; UBSan stopped on it, GCC happened to give the right
+  number). T0 is now unsigned and T−/T+ the modular difference, right across
+  2^31 and 2^32 (49.7 days). New test
+  `the_count_and_the_burn_run_through_the_millis_wraps`. 242 tests.
 - **Dead speed sensor: decision recorded.** The team confirmed on 12 Dec that
   a dead speed sensor is dropped (as v0.9.14 does), not an abort: D5 in
   TRACEABILITY.md, OPEN_ITEMS 21, SEQUENCE.md. No code change.
