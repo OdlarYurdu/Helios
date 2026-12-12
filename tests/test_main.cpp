@@ -1449,7 +1449,7 @@ TEST(tank_overpressure_in_a_burn_closes_he_and_vents) {
 }
 
 // The same limit tripping in SHUTDOWN after a normal burn (the limit is
-// active up to SHUTDOWN): no abort reason (the test already ended), but V1
+// active up to PURGE): no abort reason (the test already ended), but V1
 // closes and the vents open. A normal shutdown keeps V1 and the vents as before.
 TEST(tank_overpressure_in_shutdown_vents_after_a_normal_burn) {
     Stand s;

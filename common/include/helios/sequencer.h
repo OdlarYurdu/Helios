@@ -99,8 +99,8 @@ public:
     }
     bool vescOk() const { return !vescBad(0) && !vescBad(1); }
 
-    // A tank pressure above its high limit (PT-04, PT-07) in a burn or in
-    // SHUTDOWN: He valve V1 closes at once and both vents open as soon as the
+    // A tank pressure above its high limit (PT-04, PT-07) in a burn, in
+    // SHUTDOWN or in PURGE: He valve V1 closes at once and both vents open as soon as the
     // mains are closed (stop.fuel_main_lag_ms), through SHUTDOWN and PURGE.
     // Before ignition the abort goes straight to SAFING, which does the same.
     bool tankVent() const { return tankVent_; }
