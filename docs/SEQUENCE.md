@@ -35,7 +35,9 @@ which keeps the chamber fuel-rich. An abort in any other state goes straight to 
 In SAFE the operator can switch single outputs for the click test
 (HEL1-ELEC-002 §7.5 step 4): V10, V15, V8, V13, V11, V1, V4, V6, HL1, HA1
 (never the igniter, contactors or pre-charge). A valve needs the E-stop chain
-and the VALVES switch on. They switch off again:
+and the VALVES switch on, and an ON needs the console's heartbeat: without it
+the PCU answers *interlock* (as for ARM), since it would switch the output off
+again at once. They switch off again:
 
 | When | Event log |
 |---|---|
@@ -45,8 +47,10 @@ and the VALVES switch on. They switch off again:
 | 60 s after its last ON (`Sequencer::kManualMaxMs`); a new ON starts the 60 s again | `… on for 60 s: switched off by itself` |
 | ARM, or any return to SAFE | — (all off) |
 
-The console asks for a second click within 3 s before it sends an ON, as for
-ARM, so a hand that slips onto a button opens nothing. OFF is one click.
+The console asks for a second click before it sends an ON, as for ARM, so a
+hand that slips onto a button opens nothing. The second click counts only
+0.5 … 3 s after the first: a double click or a bounce is not a confirmation.
+OFF is one click.
 Before v0.9.16 a valve opened by hand stayed open after ABORT and after a
 lost link (only the VALVES switch or the E-stop closed it).
 

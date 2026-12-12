@@ -6,7 +6,7 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 Protocol **v10** (one new event code, 14: a v0.9.15 console shows it as
 "Event 14"), SD log format **4** and the settings keys as in v0.9.15.
-253 tests in 10 programs.
+257 tests in 10 programs.
 
 - **Valves opened by hand close on ABORT and on a lost link.** In SAFE the
   check-out outputs (V1, V10 …) stayed on after the operator pressed ABORT
@@ -18,19 +18,41 @@ Protocol **v10** (one new event code, 14: a v0.9.15 console shows it as
   why. Tests `operator_abort_in_safe_closes_the_valves_opened_by_hand`,
   `link_loss_in_safe_closes_the_valves_opened_by_hand`,
   `a_valve_opened_by_hand_closes_by_itself_after_60_s`. TRACEABILITY R-10, R-27.
-- **Console: a valve ON needs two clicks.** Like ARM: the first click turns
-  the button amber and asks, a second click within 3 s sends it. OFF is one
-  click. A hand that slips onto a valve button opens nothing.
+- **No valve ON without the heartbeat.** SetOutput ON in SAFE while the PCU
+  does not hear the console is refused (*interlock*, as ARM), instead of being
+  accepted and switched off again 1 ms later. Test
+  `no_valve_opens_by_hand_without_a_heartbeat`. TRACEABILITY R-27.
+- **Console: a valve ON needs two clicks, at least 0.5 s apart.** Like ARM:
+  the first click turns the button amber and asks, a second click 0.5 … 3 s
+  later sends it. OFF is one click. A hand that slips onto a valve button
+  opens nothing, and a double click or a bounce is not a confirmation: the
+  0.5 s rule holds for ARM, PRESSURIZE, FIRE, SAFE and the second click of
+  Set too.
 - **Console records everything, SAFE included.** Every telemetry packet
   (50 a second) goes to a CSV file from the first packet on: a `_safe.csv`
   (a new one every hour) and a `_test.csv` from leaving SAFE until 10 s after
-  SAFE again. The event log goes to an `_events.txt` file. On the disk at
-  least once a second. New **Recording** tab: the file being written, rows,
-  size, folder, the list of files, *Open the recordings folder*, and whether
-  the PCU's SD card is writing; the header shows `● REC SAFE/TEST hh:mm:ss`
-  or `● NOT RECORDING`. Before, only ARMED … SAFE was recorded and the event
-  log was not saved. New test program `helios_recorder_tests` (7 tests).
-  TRACEABILITY R-28.
+  SAFE again. The event log goes to an `_events.txt` file. New **Recording**
+  tab: the file being written, rows, size, folder, free space, the list of
+  files, *Open the recordings folder*, and whether the PCU's SD card is
+  writing; the header shows `● REC SAFE/TEST hh:mm:ss` or `● NOT RECORDING`.
+  Before, only ARMED … SAFE was recorded and the event log was not saved.
+  New test program `helios_recorder_tests` (10 tests). TRACEABILITY R-28.
+- **Recording that holds up for days** (found by a long-run check):
+  - *fsync every second*: the rows were only handed to the operating system,
+    so a power cut could lose more than the last second, as the docs claimed;
+    now they are on the disk itself every second;
+  - *a full disk is reported*: before, the header kept showing `● REC` while
+    nothing was written. Now `CANNOT RECORD: … (disk full?)` in red, `● NOT
+    RECORDING`, a new file tried every 10 s, and `⚠ disk almost full` under
+    1 GB (test `a_full_disk_is_reported_and_recording_starts_again`);
+  - *the PC clock does not matter*: the TEST / SAFE rules used the PC clock,
+    so setting it back an hour kept a TEST file open an hour; now they use the
+    console's monotonic clock (test
+    `a_clock_set_back_does_not_keep_the_test_file_open`);
+  - *never overwrites a file*: an existing name gets `_2`, `_3` … (test
+    `a_file_is_never_overwritten`);
+  - the Recording tab is in two columns, so nothing is cut off on a small
+    screen.
 - **ADC: a DRDY just after the loop read the clock is not a stall.** In
   `AdcScheduler::service()` the unsigned difference wrapped when the DRDY
   interrupt updated the edge time after `nowUs` was read, and a needless

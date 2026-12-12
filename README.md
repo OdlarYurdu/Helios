@@ -42,6 +42,12 @@ off` or `fault overspeed on` shows an abort. All commands and the faults to
 try: [docs/PCU_SIM.md](docs/PCU_SIM.md). The simulator is a PC tool only:
 it is never part of the firmware.
 
+The console records **every telemetry packet** (50 a second, SAFE included)
+to CSV in `~/helios1-recordings`: a `_test.csv` for each test, a `_safe.csv`
+for the time in between, and the event log as `_events.txt`. The
+**Recording** tab and the `● REC` line in the header show what is being
+written; [docs/CONSOLE.md](docs/CONSOLE.md#recording).
+
 ## System overview
 
 ```mermaid
@@ -91,6 +97,11 @@ This software implements layers **L1–L3** of the safety design (HEL1-ELEC-001 
 - **L2** the operator ABORT button
 - **L3** heartbeat: if the PCU hears nothing from the console for 250 ms it aborts
 
+Valves opened by hand in SAFE for the click test (**Valve check-out**) need
+two clicks at least 0.5 s apart, are refused without the heartbeat, and close
+by themselves on ABORT, on a lost link and after 60 s
+([sequence](docs/SEQUENCE.md#valve-check-out-in-safe-since-v0916)).
+
 The hard-wired layers — the watchdog (L4), the E-stop chain (L5) and the
 passive design (L6) — work **without any software**: a frozen PCU loses every
 output within 57–69 ms. Never treat the console as the only way to stop the stand.
@@ -101,13 +112,13 @@ output within 57–69 ms. Never treat the console as the only way to stop the st
 |---|---|---|
 | **Shared core** | `common/` | Channel list (78 channels, with redundant groups and voting), outputs and inputs, link protocol, abort limits, settings file reader, test sequencer, SD log format, `PcuRuntime`. Plain C++17, **no Qt, no heap**: the Teensy and the PC compile the same files. |
 | **PCU firmware** | `firmware/` | Teensy 4.1 (PlatformIO): drivers for every chip above, the output and input stages, both VESCs, TVC servos, watchdog kick, SD log, Ethernet UDP. A separate **bench firmware** checks each chip and output from a terminal. See [sensors](firmware/SENSORS.md), [actuators](firmware/ACTUATORS.md), [bench](firmware/BENCH.md). |
-| **Console** | `gui/` | `helios1-ground` (Qt 6): flow diagram, live plots with the limits drawn, commands, go/no-go list, event log, CSV recording; `--replay LOG0001.H1L` plays a recorded test back (sends nothing). Operator guide: [docs/CONSOLE.md](docs/CONSOLE.md). |
+| **Console** | `gui/` | `helios1-ground` (Qt 6): flow diagram, live plots with the limits drawn, commands (two clicks for every risky one), go/no-go list, valve check-out in SAFE, event log; records every packet to CSV (on the disk every second, a full disk is shown, never overwrites a file); `--replay LOG0001.H1L` plays a recorded test back (sends nothing). Operator guide: [docs/CONSOLE.md](docs/CONSOLE.md). |
 | **PCU simulator** | `tools/pcu-sim/` | `helios1-pcu-sim`: the PCU's code with the stand model, on 127.0.0.1. [docs/PCU_SIM.md](docs/PCU_SIM.md). |
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L run1` turns the PCU's binary log into CSV ([docs/SDLOG.md](docs/SDLOG.md)); `--write-limits FILE` writes a fresh settings file. |
 | **Test report** | `tools/analysis/` | `helios1_analyze.py run1_samples.csv`: result, abort, limit margins, valve times and plots of one test, or `--compare` several ([docs/SDLOG.md](docs/SDLOG.md#report-after-a-test)). Python + matplotlib. |
 | **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file** — abort limits and their states, timings, pump speeds, sensor ranges, nominal bands, calibrations, the PCU's address. The PCU reads it from its SD card at power-on; no good file → no ARM. [docs/LIMITS.md](docs/LIMITS.md). |
 | **Wiring** | `hardware/` | KiCad schematic Rev B.4, 11 sheets ([PDF](hardware/HELIOS1_wiring_schematic_RevB4.pdf)); ERC 0 violations. |
-| **Tests** | `tests/`, `firmware/test/` | 253 tests in 10 programs, on every push (GitHub Actions), also under AddressSanitizer + UBSan: 3 s and 10 s burns and every abort reason against the stand model, the settings file, protocol and SD log, and each firmware driver against fake chips. The decoders of the link, the settings file and the SD log are also fuzzed (mutation tests in ctest, libFuzzer 60 s each in CI). What they cover and what they cannot show: [docs/TESTS.md](docs/TESTS.md). |
+| **Tests** | `tests/`, `firmware/test/` | 257 tests in 10 programs, on every push (GitHub Actions), also under AddressSanitizer + UBSan: 3 s and 10 s burns and every abort reason against the stand model, the settings file, protocol and SD log, and each firmware driver against fake chips. The decoders of the link, the settings file and the SD log are also fuzzed (mutation tests in ctest, libFuzzer 60 s each in CI). What they cover and what they cannot show: [docs/TESTS.md](docs/TESTS.md). |
 | **Docs** | `docs/` | [Handoff](docs/HANDOFF.md) (start here), [electronics HEL1-ELEC-002 Rev C.4](docs/electronics/) (EN + AZ), [protocol](docs/PROTOCOL.md), [sequence and abort logic](docs/SEQUENCE.md), [sensor list Rev A](docs/sensors/) (parts, prices, budget), [open items](docs/OPEN_ITEMS.md), [tests](docs/TESTS.md), [safety requirements → code → test](docs/TRACEABILITY.md), [outside review request](docs/REVIEW_REQUEST_AZ.md) (AZ). |
 
 ## Build

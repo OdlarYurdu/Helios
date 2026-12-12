@@ -84,6 +84,10 @@ private:
     QWidget* buildRecording();
     void updateRecording();
     void refreshRecordingFiles();
+    void checkDiskSpace();
+    bool lowDisk_ = false;
+    // About 50 rows a second of ~800 bytes: what an hour of recording takes.
+    static constexpr double kRecordBytesPerHour = 145e6;
     QElapsedTimer clock_;
     QTimer repaint_;
     // Numbers, tables, schematic and lamps: at most kDisplayMs apart (5 per

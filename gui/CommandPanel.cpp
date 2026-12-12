@@ -35,7 +35,7 @@ ConfirmButton::ConfirmButton(const QString& text, const QString& color, QWidget*
     setStyleSheet(buttonStyle(color_));
     setMinimumHeight(38);
     timeout_.setSingleShot(true);
-    timeout_.setInterval(3000);
+    timeout_.setInterval(kConfirmMaxMs);
     connect(&timeout_, &QTimer::timeout, this, &ConfirmButton::reset);
     connect(this, &QPushButton::clicked, this, &ConfirmButton::clickedOnce);
 }
@@ -43,11 +43,13 @@ ConfirmButton::ConfirmButton(const QString& text, const QString& color, QWidget*
 void ConfirmButton::clickedOnce() {
     if (!armed_) {
         armed_ = true;
+        armedAt_.start();
         setText(QStringLiteral("Confirm %1?").arg(text_));
         setStyleSheet(buttonStyle(QStringLiteral("#f9a825")));
         timeout_.start();
         return;
     }
+    if (armedAt_.elapsed() < kConfirmMinMs) return;  // too fast: a double click, not a confirm
     reset();
     emit confirmed();
 }
@@ -103,7 +105,7 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
     for (int s : {1, 3, 5, 10}) stage_->addItem(QStringLiteral("%1 s burn").arg(s), s);
     setStage_ = new QPushButton(QStringLiteral("Set"));
     setTimeout_.setSingleShot(true);
-    setTimeout_.setInterval(3000);
+    setTimeout_.setInterval(kConfirmMaxMs);
     connect(&setTimeout_, &QTimer::timeout, this, &CommandPanel::resetSetStage);
     // A burn time that does not fit the propellant needs a second click.
     connect(setStage_, &QPushButton::clicked, this, [this] {
@@ -111,11 +113,13 @@ CommandPanel::CommandPanel(QWidget* parent) : QWidget(parent) {
         const QString problem = burnProblem(s);
         if (!problem.isEmpty() && !setArmed_) {
             setArmed_ = true;
+            setArmedAt_.start();
             setStage_->setText(QStringLiteral("Set anyway?"));
             setStage_->setStyleSheet(QStringLiteral("background:#f9a825; color:black; font-weight:bold;"));
             setTimeout_.start();
             return;
         }
+        if (!problem.isEmpty() && setArmedAt_.elapsed() < kConfirmMinMs) return;  // too fast
         if (!problem.isEmpty()) emit note(QStringLiteral("Burn time %1 s set against the warning: %2.").arg(s).arg(problem));
         resetSetStage();
         emit command(Cmd::SetStage, static_cast<quint32>(s));
@@ -224,7 +228,7 @@ QWidget* CommandPanel::buildManual() {
     auto* box = new QGroupBox(QStringLiteral("Valve check-out (SAFE only)"));
     box->setToolTip(QStringLiteral(
         "Click test from HEL1-ELEC-002 §7.5 step 4: one output at a time.\n"
-        "ON needs two clicks within 3 s; OFF is one click.\n"
+        "ON needs two clicks, the second 0.5 .. 3 s after the first; OFF is one click.\n"
         "The PCU switches an output off by itself 60 s after its last ON,\n"
         "on ABORT, and when it stops hearing the console."));
     auto* v = new QVBoxLayout(box);
@@ -252,6 +256,7 @@ QWidget* CommandPanel::buildManual() {
                 askManualConfirm(b);
                 return;
             }
+            if (manualAskAt_.elapsed() < kConfirmMinMs) return;  // too fast: a double click, not a confirm
             cancelManualConfirm();
             emit command(Cmd::SetOutput, (static_cast<quint32>(i) << 1) | 1u);
         });
@@ -264,7 +269,7 @@ QWidget* CommandPanel::buildManual() {
     manualHint_->setStyleSheet(QStringLiteral("color:#8a949e;"));
     v->addWidget(manualHint_);
     manualTimeout_.setSingleShot(true);
-    manualTimeout_.setInterval(3000);
+    manualTimeout_.setInterval(kConfirmMaxMs);
     connect(&manualTimeout_, &QTimer::timeout, this, &CommandPanel::cancelManualConfirm);
     manualBox_ = box;
     return box;
@@ -273,10 +278,11 @@ QWidget* CommandPanel::buildManual() {
 void CommandPanel::askManualConfirm(QPushButton* b) {
     cancelManualConfirm();
     manualAsk_ = b;
+    manualAskAt_.start();
     const int o = b->property("output").toInt();
     b->setText(QStringLiteral("%1 ?").arg(QString::fromUtf8(kOutputs[o].tag)));
     b->setStyleSheet(kManualAskStyle);
-    manualHint_->setText(QStringLiteral("<span style='color:#f9a825'><b>Open %1 (%2)?</b> Click it again within 3 s.</span>")
+    manualHint_->setText(QStringLiteral("<span style='color:#f9a825'><b>Open %1 (%2)?</b> Click it again (after ½ s, within 3 s).</span>")
                              .arg(QString::fromUtf8(kOutputs[o].tag), QString::fromUtf8(kOutputs[o].name).toHtmlEscaped()));
     manualTimeout_.start();
 }

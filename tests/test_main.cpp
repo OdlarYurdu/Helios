@@ -976,6 +976,20 @@ TEST(operator_abort_in_safe_closes_the_valves_opened_by_hand) {
     CHECK(s.events[static_cast<int>(EventCode::ManualOff)] == 1);
 }
 
+TEST(no_valve_opens_by_hand_without_a_heartbeat) {
+    Stand s;
+    s.heartbeat = false;
+    s.run(10);
+    CHECK(s.cmd(Cmd::SetOutput, (out::V1_HE_ISOLATION << 1) | 1u) == AckResult::Interlock);
+    CHECK(s.cmd(Cmd::SetOutput, out::V1_HE_ISOLATION << 1) == AckResult::Ok);  // OFF always goes
+    s.step();
+    CHECK(s.seq.outputs() == 0);
+    CHECK(s.events[static_cast<int>(EventCode::ManualOff)] == 0);
+    s.heartbeat = true;
+    s.step();
+    CHECK(s.cmd(Cmd::SetOutput, (out::V1_HE_ISOLATION << 1) | 1u) == AckResult::Ok);
+}
+
 TEST(link_loss_in_safe_closes_the_valves_opened_by_hand) {
     Stand s;
     openTwoByHand(s);

@@ -41,7 +41,8 @@ PROGRAMS = [
     ("helios_recorder_tests", "tests/test_recorder.cpp",
      "Console recorder (built with the console, needs Qt): every packet to a file, SAFE included; a TEST "
      "file from leaving SAFE to 10 s after SAFE again; a new SAFE file every hour; on the disk within "
-     "a second; event log file; a folder that cannot be written."),
+     "a second (fsync); event log file; a folder that cannot be written; a full disk reported and "
+     "retried; a PC clock set back; a file never overwritten."),
     ("fw_test_sensors", "firmware/test/test_sensors.cpp",
      "ADC drivers against fake chips (ADS131M08, ADS1220, AD7606, RTD, thermocouple), front end "
      "scaling and health, DMA reads, brown-out and CRC recovery, pin map."),
