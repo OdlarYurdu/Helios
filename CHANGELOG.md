@@ -2,6 +2,17 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+- **Console recording: a disk already full when a file is due.** A full disk
+  still lets a new, empty file be made; only its header fails. The console then
+  logged "Recording SAFE to …" in green every 10 s while nothing was written
+  (the header did show `● NOT RECORDING`) and left an empty file each time,
+  about 360 an hour. Now the empty file is removed, nothing says "Recording",
+  and `CANNOT RECORD: … (disk full?)` is said once. Found by a Gemini review of
+  `gui/Recorder.cpp`, checked here against a real full disk. Test
+  `a_disk_full_before_the_header_opens_no_file`. 258 tests in 10 programs.
+
 ## v0.9.16 — 12 Dec — Valve check-out made safe; the console records everything
 
 Protocol **v10** (one new event code, 14: a v0.9.15 console shows it as

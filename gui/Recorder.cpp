@@ -73,11 +73,15 @@ bool Recorder::open(Kind k, qint64 nowMs, qint64 wallMs, Change& c) {
     head += QLatin1Char('\n');
     out_ << head;
     bytes_ = head.size();
-    c.opened = file_.fileName();
     if (!pushToOs()) {
+        // A full disk still lets a new, empty file be made: the header is what
+        // fails. Not "Recording to …" then, and no empty file left every kRetryMs.
+        const QString name = file_.fileName();
         failed(QStringLiteral("cannot write in %1 (disk full?): %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
+        QFile::remove(name);
         return false;
     }
+    c.opened = file_.fileName();
     lastError_.clear();
     return true;
 }

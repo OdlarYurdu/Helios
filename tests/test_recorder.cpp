@@ -239,6 +239,32 @@ TEST(a_full_disk_is_reported_and_recording_starts_again) {
     rec.sync();
     CHECK(lines(rec.fileName()).size() > 1);
 }
+
+// The disk is already full when a file is due: a new, empty file can still be
+// made, but its header cannot be written. Not "Recording to …", no empty files
+// left behind every 10 s, one CANNOT RECORD. (Found by a Gemini review.)
+TEST(a_disk_full_before_the_header_opens_no_file) {
+    QTemporaryDir dir;
+    Recorder rec(dir.path());
+    Feed f{rec, {}, {}, {}};
+    std::signal(SIGXFSZ, SIG_IGN);
+    rlimit old{};
+    getrlimit(RLIMIT_FSIZE, &old);
+    rlimit tiny = old;
+    tiny.rlim_cur = 16;  // shorter than the header
+    setrlimit(RLIMIT_FSIZE, &tiny);
+    f.run(0, 2 * Recorder::kRetryMs + 1000, State::Safe);  // three tries
+    setrlimit(RLIMIT_FSIZE, &old);
+    CHECK(!rec.isRecording());
+    CHECK(f.opened.isEmpty());
+    CHECK(f.errors.size() == 1);
+    CHECK(!rec.lastError().isEmpty());
+    CHECK(QDir(dir.path()).entryList(QDir::Files).isEmpty());
+    f.run(2 * Recorder::kRetryMs + 1000, 3 * Recorder::kRetryMs + 2000, State::Safe);  // space again
+    CHECK(rec.isRecording());
+    CHECK(f.opened.size() == 1);
+    CHECK(QDir(dir.path()).entryList(QDir::Files).size() == 1);
+}
 #endif
 
 int main() {
