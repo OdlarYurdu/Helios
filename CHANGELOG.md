@@ -2,6 +2,36 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+- **CI checks the viewer against a second program.** New
+  `helios1-viewer FILE --json out.json` writes the viewer's key numbers and
+  its problem list. `tools/ci/viewer_crosscheck.py` compares them with the
+  summary of `tools/analysis/helios1_analyze.py` (written separately) on the
+  same log: samples, T0, state times, abort reason, channel and time (to one
+  1.5 ms tick), mean Pc (2 %), the closest approach to each abort limit, and
+  that the verdict and problems name what happened. CI does it for four
+  simulator runs (`tools/ci/sim_toolchain.sh`): nominal, heartbeat loss, and
+  two new ones, a 10 s burn the LT-06 LOX level limit aborts and a LOX pump
+  overspeed the ST-12 limit aborts (148 checks, all agree). Fed seven kinds
+  of wrong viewer numbers, the check failed on each.
+- **The analysis report was one sample short at the end of each state.**
+  The cross-check found it on its second run: in a nominal test the
+  analysis put the LT-06 level's closest approach to its limit at 41.98 %
+  above it, the viewer at 41.90 %. The PCU checks the limits before the
+  sequencer, so a sample is judged in the state of the sample before it, and
+  the first SHUTDOWN sample still meets the MAINSTAGE limits (the viewer
+  does this since v0.9.19). `helios1_analyze.py` now does the same.
+- **Simulator `--fault NAME`** switches a fault on from the start, for
+  scripted runs; a wrong name stops it (exit code 2) before a log is opened.
+  `scripted_run.py` has the scenarios `lox-depletion` and `overspeed`.
+- **Plots: a limit label near the bottom of a lane stays inside it.** In
+  LOG0004 "LT-06 abort below 5" sat on the time axis over "T+1500"; it now
+  goes above its line when there is no room below (and below it at the top),
+  and the T0 / ABORT labels keep off it.
+- **Verdict: "1 more abort"**, not "1 more aborts" (test extended; fails on
+  v0.9.20).
+
 ## v0.9.20 — 15 Dec — Viewer: the state shows behind the plot lines again
 
 Protocol **v10**, SD log format **4** and the settings keys as in v0.9.19: the

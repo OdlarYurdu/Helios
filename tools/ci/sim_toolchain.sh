@@ -2,10 +2,13 @@
 # Whole tool chain on the simulator: helios1-pcu-sim writes an SD log while
 # tools/pcu-sim/scripted_run.py runs a test, helios1-logdecode turns the log into
 # CSV, tools/analysis/helios1_analyze.py writes the report, and the report must
-# say what really happened. Two runs: nominal (no abort) and heartbeat loss in
-# MAINSTAGE (hot abort, fuel main 200 ms after the LOX main). Then the console
-# replays the second log and saves a picture after the abort, and the log viewer
-# must find the same hot abort in it. About 2 minutes.
+# say what really happened. Four runs: nominal (no abort), heartbeat loss in
+# MAINSTAGE (hot abort, fuel main 200 ms after the LOX main), a 10 s burn that
+# runs the LOX tank low (LT-06 aborts it) and a LOX pump overspeed (ST-12
+# aborts it). Then the console replays the second log and saves a picture
+# after the abort, and the log viewer reads every log: its numbers must agree
+# with the analysis (tools/ci/viewer_crosscheck.py) and it must name what
+# happened. About 4 minutes.
 #
 #   tools/ci/sim_toolchain.sh [build-dir] [work-dir]      # defaults: build, sim-runs
 set -euo pipefail
@@ -15,10 +18,11 @@ here=$(cd "$(dirname "$0")/../.." && pwd)
 rm -rf "$work"
 mkdir -p "$work"
 
-run() {  # run <name> <scenario>
+run() {  # run <name> <scenario> [simulator options, e.g. --fault overspeed]
     local name=$1 scenario=$2
+    shift 2
     mkdir -p "$work/$name/logs"
-    "$build/helios1-pcu-sim" --log-dir "$work/$name/logs" > "$work/$name/sim.txt" 2>&1 &
+    "$build/helios1-pcu-sim" --log-dir "$work/$name/logs" "$@" > "$work/$name/sim.txt" 2>&1 &
     local sim=$!
     sleep 1
     python3 "$here/tools/pcu-sim/scripted_run.py" --scenario "$scenario" || { kill $sim; exit 1; }
@@ -33,6 +37,8 @@ run() {  # run <name> <scenario>
 
 run nominal nominal
 run hbloss heartbeat-loss
+run lox lox-depletion
+run overspeed overspeed --fault overspeed
 python3 "$here/tools/analysis/helios1_analyze.py" --compare \
     "$work/nominal/nominal_samples.csv" "$work/hbloss/hbloss_samples.csv" --out "$work/compare"
 
@@ -69,6 +75,19 @@ ok = data.startswith(b"%PDF-") and pages >= 6 and len(data) > 100_000
 print(("ok      " if ok else "FAILED  ") + f"viewer: PDF report, {pages} pages, {len(data) // 1024} kB")
 sys.exit(0 if ok else 1)
 EOF
+    # Every run: the viewer's numbers against the analysis of the same log.
+    check_viewer() {  # check_viewer <name> <none|heartbeat|redline> [channel]
+        local name=$1 abort=$2 channel=${3:-}
+        local log
+        log=$(ls "$work/$name/logs"/LOG*.H1L | tail -1)
+        QT_QPA_PLATFORM=offscreen "$build/helios1-viewer" "$log" --json "$work/$name/viewer.json" > /dev/null
+        python3 "$here/tools/ci/viewer_crosscheck.py" "$name" "$work/$name/${name}_analysis/summary.json" \
+            "$work/$name/viewer.json" --abort "$abort" ${channel:+--channel "$channel"}
+    }
+    check_viewer nominal none
+    check_viewer hbloss heartbeat
+    check_viewer lox redline LT-06
+    check_viewer overspeed redline ST-12-1
 fi
 
 python3 - "$work" <<'EOF'

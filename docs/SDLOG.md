@@ -135,5 +135,5 @@ To watch the test again in the console instead: `helios1-ground --replay
 LOG0007.H1L` ([CONSOLE.md](CONSOLE.md#replay-of-a-recorded-test)).
 
 The script only reads files; nothing that runs the stand uses it. CI runs it
-on two simulator tests each time (`tools/ci/sim_toolchain.sh`, see
-[TESTS.md](TESTS.md)).
+on four simulator tests each time, and checks the log viewer's numbers
+against its own (`tools/ci/sim_toolchain.sh`, see [TESTS.md](TESTS.md)).

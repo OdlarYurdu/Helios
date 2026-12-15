@@ -488,7 +488,8 @@ limits and SD log decoders (`tests/fuzz/`, 60 s each), both PlatformIO envs with
 Teensy memory table (`tools/ci/teensy_memory.py`, fails under 32 KB of
 stack room), `tools/docgen/test_map.py --check`: abort reasons, test count,
 version, protocol and log format numbers in the docs; `tools/ci/sim_toolchain.sh`:
-two scripted simulator tests through decoder and report),
+four scripted simulator tests through decoder and report, and the viewer's
+numbers checked against the report's: `tools/ci/viewer_crosscheck.py`),
 `windows.yml` (MSVC, tests, zip; attaches the zip on a `v*` tag). What each
 test program covers, every abort reason with its tests, and what the tests
 cannot show: [TESTS.md](TESTS.md). A new abort reason needs a test that

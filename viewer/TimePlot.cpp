@@ -414,6 +414,7 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
                tAxis_ ? QStringLiteral("time from T0 (ignition), seconds") : QStringLiteral("time from the start of the log, seconds"));
 
     // Each lane: y grid, unit, limit lines, traces, legend, frame.
+    QVector<QRectF> labels;  // limit and marker labels placed so far: the markers keep off them
     for (const Lane& l : lanes_) {
         const QRectF& r = l.rect;
         auto yOf = [&](double v) { return r.bottom() - (v - l.lo) / (l.hi - l.lo) * r.height(); };
@@ -459,7 +460,14 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
                                                  .arg(QString::fromUtf8(redlineTag(rl)), side == 0 ? QStringLiteral("below") : QStringLiteral("above"),
                                                       QString::number(v, 'g', 5));
                         const double w = fm.horizontalAdvance(text) + 8;
-                        const QRectF box(r.right() - w - 4, side == 0 ? y + 1 : y - 15, w, 14);
+                        // Under a low limit, over a high one; but always inside
+                        // the lane, so a line near its edge keeps the label off
+                        // the time axis and the next lane.
+                        double top = side == 0 ? y + 1 : y - 15;
+                        if (top + 14 > r.bottom()) top = y - 15;
+                        if (top < r.top()) top = y + 1;
+                        const QRectF box(r.right() - w - 4, top, w, 14);
+                        labels << box;
                         p.fillRect(box, pal.limitBg);
                         p.setPen(pal.limit);
                         p.drawText(box, Qt::AlignCenter, text);
@@ -544,7 +552,6 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
     // Markers: T0, abort, the selected problem.
     p.save();
     p.setClipRect(QRectF(area.left(), 0, area.width(), canvas_.height()));
-    QVector<QRectF> labels;  // placed so far: a label never covers another
     for (const Marker& m : markers_) {
         const double px = xToPixel(m.x);
         if (px < area.left() || px > area.right()) continue;
@@ -555,8 +562,8 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
         p.setFont(bold);
         const double w = QFontMetricsF(bold, p.device()).horizontalAdvance(m.label) + 8;
         // At the bottom (the legends are at the top of each lane), right of
-        // the line if there is room; if another label is there, left of it,
-        // then a row higher.
+        // the line if there is room; if another label (or a limit's) is
+        // there, left of it, then a row higher.
         const bool rightFirst = px + w + 2 < area.right();
         QRectF box;
         for (int k = 0; k < 8 && box.isNull(); ++k) {

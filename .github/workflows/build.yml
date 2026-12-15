@@ -38,6 +38,7 @@ jobs:
             sim-runs/*/*_analysis/
             sim-runs/compare/
             sim-runs/*/sim.txt
+            sim-runs/*/viewer.json
             sim-runs/hbloss/replay*
 
   core-only:
