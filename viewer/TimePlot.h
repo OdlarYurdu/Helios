@@ -13,6 +13,8 @@
 #include <QVector>
 #include <QWidget>
 
+class QFontMetricsF;
+
 namespace viewer {
 
 class LogData;
@@ -56,6 +58,9 @@ public:
     // The plot without the cursor as a picture (the PDF report): size in
     // logical pixels, drawn at scale times that.
     QImage render(const QSize& size, double scale, Theme theme);
+    // The height render() needs at this width so every lane has dataHeight
+    // for its lines below a legend that is not cut short.
+    double heightFor(double width, double dataHeight) const;
 
     QSize minimumSizeHint() const override { return {300, 200}; }
 
@@ -85,8 +90,11 @@ private:
         double lo = 0, hi = 1;
         QRectF box;   // legend and data
         QRectF rect;  // data
+        int legendShown = 0;  // legend rows that fit (all, unless the plot is too small)
     };
     void layoutLanes();
+    // Lane boxes in area: each legend whole, the data heights equal.
+    void placeLanes(const QRectF& area, const QFontMetricsF& fm);
     void autoscale(Lane& lane) const;
     void invalidate();
     void drawBase(QPainter& p, const Palette& pal, const QFont& font);
