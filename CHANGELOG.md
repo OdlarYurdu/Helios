@@ -2,7 +2,14 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.17 — 15 Dec — Log viewer
+
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.16: the
+PCU software is unchanged (nothing in `firmware/` or `common/` changed), so
+only the console and the new viewer need updating; the SD card keeps the
+v0.9.16 `config/helios1-limits.txt`. The Windows zip now has
+`helios1-viewer.exe`. Wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+273 tests in 11 programs.
 
 - **CI: the console's recorder and the log viewer tests run under ASan + UBSan
   too.** The sanitizer job built without Qt, so those two programs (the only
