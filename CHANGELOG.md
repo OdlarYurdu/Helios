@@ -2,7 +2,12 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.18 — 15 Dec — Viewer plots that keep up, X–Y plots, PDF report
+
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.17: the
+PCU software is unchanged (nothing in `firmware/` or `common/` changed), so
+only the viewer needs updating. The Windows zip has the new
+`helios1-viewer.exe`.
 
 - **Log viewer: the plots no longer freeze, say what they show, and the report
   is a PDF.** Reported on Windows: the Plots tab hung while the mouse moved,

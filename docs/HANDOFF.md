@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.17 (15 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.18 (15 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -280,7 +280,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.17)
+## 4. Software state (v0.9.18)
 
 ### 4.1 Firmware architecture
 
@@ -457,6 +457,11 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   fixed after the AI army full-check; console recording on a disk already
   full; recorder and viewer tests under ASan + UBSan. PCU unchanged. 273
   tests. Protocol v10, log format 4, settings keys unchanged.
+- **v0.9.18:** viewer plots no longer freeze (cached picture, 1 px pens:
+  0.40 s → 16 ms per redraw); TVC command unit equals ZT-40 so both share a
+  lane; named lines, axis titles and a cursor readout; X–Y plots; Save report
+  writes a PDF with every plot (`--report`, checked in CI); dark look. PCU
+  unchanged. 274 tests. Protocol v10, log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 
