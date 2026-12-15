@@ -61,11 +61,15 @@ jobs:
       UBSAN_OPTIONS: print_stacktrace=1
     steps:
       - uses: actions/checkout@v4
-      - name: Install a comma-decimal locale (limits file test)
-        run: sudo locale-gen az_AZ.UTF-8 de_DE.UTF-8
-      - name: Build core and tests with ASan + UBSan
+      - name: Install Qt 6 (recorder and log viewer tests) and a comma-decimal locale (limits file test)
         run: |
-          cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DCMAKE_BUILD_TYPE=Debug \
+          sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev locales
+          sudo locale-gen az_AZ.UTF-8 de_DE.UTF-8
+      - name: Build everything and the tests with ASan + UBSan
+        # With the console and viewer (Qt), so their tests run here too; the
+        # core-only job keeps the build without Qt honest.
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" \
             -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
           cmake --build build -j4

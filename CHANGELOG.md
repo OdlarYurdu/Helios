@@ -4,6 +4,12 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
+- **CI: the console's recorder and the log viewer tests run under ASan + UBSan
+  too.** The sanitizer job built without Qt, so those two programs (the only
+  ones that need Qt) never ran there although the docs said "every test". Now
+  the job installs Qt and runs all 11 programs; the core-only job still checks
+  the build without Qt. The test log headers are copied with `memcpy` instead of
+  `strncpy` (MSVC warning C4996; same bytes).
 - **Log viewer: four wrong reports fixed.** Found by the AI army full-check of
   `viewer/LogData.cpp` (gemini-4-hydrogen found all four, gemini-3.8-flash the
   first; 4 of its 9 claims held, 1 is open, 4 were wrong), each checked here on
