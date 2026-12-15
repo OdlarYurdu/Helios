@@ -260,17 +260,17 @@ bool StateTimeline::event(QEvent* e) {
 
 Tile::Tile(const QString& caption, QWidget* parent) : QFrame(parent) {
     setObjectName(QStringLiteral("tile"));
-    setStyleSheet(QStringLiteral("QFrame#tile { background:#232a31; border:1px solid #2e363f; border-radius:8px; }"));
+    setStyleSheet(QStringLiteral("QFrame#tile { background:#1a2027; border:1px solid #232b34; border-radius:8px; }"));
     auto* l = new QVBoxLayout(this);
     l->setContentsMargins(14, 10, 14, 10);
     l->setSpacing(2);
     auto* cap = new QLabel(caption.toUpper());
-    cap->setStyleSheet(QStringLiteral("color:#8a949e; font-size:11px; font-weight:bold; letter-spacing:1px;"));
+    cap->setStyleSheet(QStringLiteral("color:#7d8894; font-size:11px; font-weight:bold; letter-spacing:1px; background:transparent;"));
     value_ = new QLabel(QStringLiteral("—"));
     value_->setStyleSheet(QStringLiteral("font-size:24px; font-weight:bold;"));
     value_->setTextFormat(Qt::RichText);
     sub_ = new QLabel;
-    sub_->setStyleSheet(QStringLiteral("color:#b0b8c0; font-size:12px;"));
+    sub_->setStyleSheet(QStringLiteral("color:#a8b2bc; font-size:12px; background:transparent;"));
     sub_->setWordWrap(true);
     l->addWidget(cap);
     l->addWidget(value_);
@@ -280,7 +280,10 @@ Tile::Tile(const QString& caption, QWidget* parent) : QFrame(parent) {
 
 void Tile::set(const QString& value, const QString& sub, const QColor& accent) {
     value_->setText(value);
-    value_->setStyleSheet(QStringLiteral("font-size:24px; font-weight:bold; color:%1;").arg(accent.name()));
+    value_->setStyleSheet(QStringLiteral("font-size:25px; font-weight:bold; color:%1; background:transparent;").arg(accent.name()));
+    // A stripe in the colour of the number on the left.
+    setStyleSheet(QStringLiteral("QFrame#tile { background:#1a2027; border:1px solid #232b34; border-left:3px solid %1; border-radius:8px; }")
+                      .arg(accent.name()));
     sub_->setText(sub);
 }
 

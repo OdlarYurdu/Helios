@@ -1,22 +1,15 @@
-// helios1-viewer: a zoomable time plot of whole logs.
+// helios1-viewer: channels against time, one lane per unit, with the states
+// behind them, the abort limits, markers and a cursor readout.
 //
-// Traces are grouped by unit into lanes stacked one above the other (bar,
-// krpm, °C ... each get their own y axis); all lanes share the time axis.
-// Behind them: the states of the log as coloured bands, T0 and abort lines,
-// and the abort limits of the plotted channels as dashed red lines.
-//
-//   wheel            zoom in / out around the mouse
-//   left drag        pan
-//   right drag       zoom to the dragged span
-//   double click     whole log
-//   mouse over       every trace's value at that moment
-//
-// Thousands of samples per pixel are drawn as min/max columns, so a 1 kHz log
-// of an hour still draws at once.
+// Speed: the plot is drawn once into a picture and only redrawn when what it
+// shows changes (channels, view, size); moving the mouse redraws the cursor
+// alone. Lines are 1 px cosmetic pens: a wide antialiased pen made one paint of
+// eight channels take 0.4 s (the window froze while the mouse moved).
 #pragma once
 
 #include <QColor>
-#include <QString>
+#include <QImage>
+#include <QPixmap>
 #include <QVector>
 #include <QWidget>
 
@@ -32,25 +25,26 @@ public:
         int series = 0;
         QColor color;
         double offset = 0;  // display x = log seconds + offset (Compare: -T0)
-        QString label;      // legend; empty: the series tag
+        QString label;      // legend; empty: the series tag and name
     };
     struct Marker {
         double x;
         QColor color;
         QString label;
     };
+    enum class Theme { Screen, Print };
 
     explicit TimePlot(QWidget* parent = nullptr);
 
     void setTraces(const QVector<Trace>& traces);
     const QVector<Trace>& traces() const { return traces_; }
     // The log whose states are drawn behind the traces (nullptr: none).
-    void setStateLog(const LogData* log, double offset = 0) { stateLog_ = log; stateOffset_ = offset; update(); }
-    void setMarkers(const QVector<Marker>& m) { markers_ = m; update(); }
+    void setStateLog(const LogData* log, double offset = 0);
+    void setMarkers(const QVector<Marker>& m);
     // x labels: "T+1.5" from this origin when timeFromT0, else plain seconds.
-    void setAxis(double origin, bool timeFromT0) { origin_ = origin; tAxis_ = timeFromT0; update(); }
-    void setLimitLines(bool on) { limitLines_ = on; update(); }
-    void setEmptyText(const QString& text) { emptyText_ = text; update(); }
+    void setAxis(double origin, bool timeFromT0);
+    void setLimitLines(bool on);
+    void setEmptyText(const QString& text);
 
     // The span shown, in display seconds.
     void setView(double x0, double x1);
@@ -59,6 +53,10 @@ public:
     void fitAll();
     void zoom(double factor);  // < 1 zooms in, around the middle
 
+    // The plot without the cursor as a picture (the PDF report): size in
+    // logical pixels, drawn at scale times that.
+    QImage render(const QSize& size, double scale, Theme theme);
+
     QSize minimumSizeHint() const override { return {300, 200}; }
 
 signals:
@@ -66,6 +64,7 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent*) override;
+    void resizeEvent(QResizeEvent*) override;
     void wheelEvent(QWheelEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseMoveEvent(QMouseEvent*) override;
@@ -75,18 +74,28 @@ protected:
     void keyPressEvent(QKeyEvent*) override;
 
 private:
+    struct Palette {
+        QColor bg, laneBg, grid, frame, text, title, limit, limitBg, legendBg;
+        bool print;
+    };
+    static Palette palette(Theme t);
     struct Lane {
         QString unit;
         QVector<int> traces;  // into traces_
         double lo = 0, hi = 1;
-        QRectF rect;
+        QRectF box;   // legend and data
+        QRectF rect;  // data
     };
     void layoutLanes();
     void autoscale(Lane& lane) const;
+    void invalidate();
+    void drawBase(QPainter& p, const Palette& pal, const QFont& font);
+    void drawOverlay(QPainter& p, const QFont& font);
     QRectF plotArea() const;
     double xToPixel(double x) const;
     double pixelToX(double px) const;
     QString xLabel(double x, double step) const;
+    QString traceLabel(const Trace& tr) const;
     double fullStart() const;
     double fullEnd() const;
 
@@ -100,6 +109,11 @@ private:
     bool limitLines_ = true;
     QString emptyText_;
     double x0_ = 0, x1_ = 1;
+    QSizeF canvas_;  // the size being drawn on (the widget, or render())
+    double colScale_ = 1;  // device pixels per logical pixel there
+
+    QPixmap base_;  // everything but the cursor
+    bool dirty_ = true;
 
     // mouse
     bool hover_ = false;

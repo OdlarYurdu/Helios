@@ -123,9 +123,12 @@ if(HELIOS_BUILD_GUI)
     viewer/main.cpp
     viewer/ViewerWindow.cpp viewer/ViewerWindow.h
     viewer/TimePlot.cpp viewer/TimePlot.h
+    viewer/XYPlot.cpp viewer/XYPlot.h
+    viewer/Report.cpp viewer/Report.h viewer/Presets.h
     viewer/Widgets.cpp viewer/Widgets.h
   )
   target_link_libraries(helios1-viewer PRIVATE helios_viewer_log Qt6::Widgets)
+  target_compile_definitions(helios1-viewer PRIVATE HELIOS_VERSION="${PROJECT_VERSION}")
   target_compile_options(helios1-viewer PRIVATE ${HELIOS_WARNINGS})
   if(WIN32)
     set_target_properties(helios1-viewer PROPERTIES WIN32_EXECUTABLE ON)
