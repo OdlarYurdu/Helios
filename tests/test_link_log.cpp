@@ -2,6 +2,7 @@
 // format. Same tiny harness as test_main.cpp: prints each test, exits
 // non-zero if any check failed.
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -136,7 +137,9 @@ LogFileHeader makeHeader(uint32_t session) {
     h.sessionId = session;
     h.unixTime = 1796688000u;
     std::memcpy(h.firmware, "test", 4);
-    for (uint8_t i = 0; i < kChannelCount; ++i) std::strncpy(h.tags[i], kChannels[i].tag, kLogTagSize);
+    // tags[] starts zeroed; a tag as long as the field needs no terminator.
+    for (uint8_t i = 0; i < kChannelCount; ++i)
+        std::memcpy(h.tags[i], kChannels[i].tag, std::min(std::strlen(kChannels[i].tag), sizeof h.tags[i]));
     return h;
 }
 
