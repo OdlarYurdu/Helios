@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.20 (15 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.21 (15 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -280,7 +280,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.20)
+## 4. Software state (v0.9.21)
 
 ### 4.1 Firmware architecture
 
@@ -472,6 +472,13 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   lane background had been painted over the state bands since v0.9.18);
   found by the AI army full-check, test renders a plot offscreen. PCU
   unchanged. 277 tests. Protocol v10, log format 4, settings keys unchanged.
+- **v0.9.21:** CI checks the log viewer against the analysis script on four
+  simulator runs (`helios1-viewer --json`, `tools/ci/viewer_crosscheck.py`;
+  new runs: LT-06 LOX level abort, ST-12 overspeed abort, via simulator
+  `--fault`). It found the analysis judging each sample in its own state, not
+  the previous one as the PCU does; fixed. Plot limit labels stay inside
+  their lane; verdict "1 more abort". PCU unchanged. 277 tests. Protocol v10,
+  log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 
