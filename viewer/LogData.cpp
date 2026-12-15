@@ -246,6 +246,11 @@ struct LogData::Analyzer {
         double length = 0;   // seconds on, summed over the merged episodes
         double run = 0;      // seconds on in a row: this episode only
         double longestRun = 0;  // the longest episode of the finding
+        // Abort limits: a finding covers the time near the limit and over it.
+        // These count only the time over it, as the PCU does.
+        double overLength = 0, overRun = 0, overLongest = 0;
+        int overCount = 0;      // separate crossings in the finding
+        bool wasOver = false;   // the last sample was over
     };
 
     bool havePrev = false;
@@ -284,6 +289,8 @@ struct LogData::Analyzer {
             o.length = 0;
             o.longestRun = 0;
             o.extremeT = -1;
+            o.overLength = o.overRun = o.overLongest = 0;
+            o.overCount = 0;
         }
         o.on = true;
         o.since = t;
@@ -384,12 +391,17 @@ struct LogData::Analyzer {
 
     void checkLimits(const Telemetry& s, double t, double dt) {
         const Limits& l = *lim;
+        // The PCU checks its limits before it changes state in a step, and logs
+        // the new state: a sample is checked in the state of the one before.
+        // So the sample that trips an abort (logged in SHUTDOWN or SAFING)
+        // still counts, as it did on the PCU.
+        const State st = havePrev ? prev.state : s.state;
         for (uint8_t i = 0; i < l.redlineCount && i < limitMap.size(); ++i) {
             const Redline& r = l.redlines[i];
             const int k = limitMap[i];
             if (k < 0) continue;
             LimitUse& u = d.limitUse[static_cast<size_t>(k)];
-            const bool active = !r.bypassed && (r.states & stateBit(s.state));
+            const bool active = !r.bypassed && (r.states & stateBit(st));
             for (int side = 0; side < 2; ++side) {
                 Open& o = limitOpen[side][static_cast<size_t>(k)];
                 const bool has = side == 0 ? r.low > -kNoLimit : r.high < kNoLimit;
@@ -404,7 +416,7 @@ struct LogData::Analyzer {
                 const ChannelSetup& cs = l.chan[c];
                 const double range = cs.max > cs.min ? cs.max - cs.min : kChannels[c].max - kChannels[c].min;
                 const double margin = side == 0 ? rd.value - r.low : r.high - rd.value;
-                const bool inBand = nominalActive(cs, s.state) && rd.value >= cs.nomLow && rd.value <= cs.nomHigh;
+                const bool inBand = nominalActive(cs, st) && rd.value >= cs.nomLow && rd.value <= cs.nomHigh;
                 const bool over = margin < 0;
                 const bool near = !over && !inBand && margin < kNearFraction * range;
                 if (margin < u.closest) {
@@ -412,52 +424,81 @@ struct LogData::Analyzer {
                     u.closestFrac = range > 0 ? margin / range : 0;
                     u.closestT = t;
                     u.closestValue = rd.value;
-                    u.closestState = s.state;
+                    u.closestState = st;
                 }
                 if (over) u.overS += dt;
                 if (near) u.nearS += dt;
-                // One open finding per side: "over" replaces "near" while over.
+                // One finding per side for the time near the limit and over it:
+                // "came close" until the value crosses, then "crossed". A value
+                // swinging around the limit is one problem, not one per swing.
                 const double limit = side == 0 ? r.low : r.high;
                 const QString sideText = side == 0 ? QStringLiteral("low") : QStringLiteral("high");
+                const QString nearTitle = QStringLiteral("%1 came close to its %2 abort limit (%3)").arg(u.tag, sideText, num(limit, c));
+                const QString overTitle = QStringLiteral("%1 crossed its %2 abort limit (%3)").arg(u.tag, sideText, num(limit, c));
                 if (over || near) {
-                    Finding f;
-                    f.category = Category::Limit;
-                    f.series = c;
-                    f.t = t;
-                    f.state = s.state;
-                    f.severity = Severity::Warning;
-                    f.title = over ? QStringLiteral("%1 crossed its %2 abort limit (%3)").arg(u.tag, sideText, num(limit, c))
-                                   : QStringLiteral("%1 came close to its %2 abort limit (%3)").arg(u.tag, sideText, num(limit, c));
-                    const Finding* cur = finding(o);
-                    if (!o.on || !cur || cur->title != f.title) {
+                    Finding* cur = finding(o);
+                    const bool same = cur && (cur->title == nearTitle || cur->title == overTitle);
+                    if (!o.on && same && t - cur->tEnd <= kMergeGapS) {  // back within the merge gap: the same problem
+                        ++cur->count;
+                        o.on = true;
+                        o.since = t;
+                        o.run = 0;
+                        o.wasOver = false;
+                    } else if (!o.on || !same) {
                         close(o, t);
+                        Finding f;
+                        f.category = Category::Limit;
+                        f.series = c;
+                        f.t = t;
+                        f.state = st;
+                        f.severity = Severity::Warning;
+                        f.title = over ? overTitle : nearTitle;
                         open(o, t, f);  // a new finding: extremeT = -1, set just below
+                        o.wasOver = false;
                     }
                     extend(o, t, dt);
+                    if (over) {
+                        if (!o.wasOver) {
+                            ++o.overCount;
+                            o.overRun = 0;
+                        }
+                        o.overRun += dt;
+                        o.overLength += dt;
+                        o.overLongest = std::max(o.overLongest, o.overRun);
+                    }
+                    o.wasOver = over;
                     if (margin <= o.extreme || o.extremeT < 0) {
                         o.extreme = margin;
                         o.extremeT = t;
-                        o.extremeState = s.state;
+                        o.extremeState = st;
                     }
                     Finding& fd = *finding(o);
-                    const uint16_t need = s.state == State::Start && r.persistStartMs ? r.persistStartMs : r.persistMs;
+                    if (o.overCount > 0) {
+                        fd.title = overTitle;
+                        fd.count = o.overCount;  // "n times": the crossings
+                    }
+                    const uint16_t need = st == State::Start && r.persistStartMs ? r.persistStartMs : r.persistMs;
                     const double worst = side == 0 ? limit + o.extreme : limit - o.extreme;
-                    if (over) {
-                        // The PCU counts the time over the limit in a row: episodes
-                        // merged into one finding (count > 1) are not added up.
-                        const bool tripped = o.longestRun * 1000.0 + 0.5 >= need;
+                    if (o.overCount > 0) {
+                        // The PCU counts the time over the limit in a row: crossings
+                        // in one finding, and the near time between them, are not
+                        // added up.
+                        const bool tripped = o.overLongest * 1000.0 + 0.5 >= need;
                         if (tripped) fd.severity = Severity::Critical;
-                        const QString howLong = fd.count > 1 ? QStringLiteral("%1 in all, %2 times, the longest %3 in a row")
-                                                                   .arg(spanText(o.length))
-                                                                   .arg(fd.count)
-                                                                   .arg(spanText(o.longestRun))
-                                                             : spanText(o.length);
+                        const QString howLong = o.overCount > 1 ? QStringLiteral("%1 in all, %2 times, the longest %3 in a row")
+                                                                      .arg(spanText(o.overLength))
+                                                                      .arg(o.overCount)
+                                                                      .arg(spanText(o.overLongest))
+                                                                : spanText(o.overLength);
+                        const double nearS = o.length - o.overLength;
                         fd.detail = QStringLiteral("%1 reached %2 at %3 in %4: %5 past the limit. Over it for %6; the limit "
-                                                   "needs %7 ms in a row to abort%8.")
+                                                   "needs %7 ms in a row to abort%8.%9")
                                         .arg(u.tag, num(worst, c), d.timeText(o.extremeT), stateText(o.extremeState),
                                              num(-o.extreme, c), howLong)
                                         .arg(need)
-                                        .arg(tripped ? QStringLiteral(" (it did)") : QStringLiteral(" (no abort from this)"));
+                                        .arg(tripped ? QStringLiteral(" (it did)") : QStringLiteral(" (no abort from this)"))
+                                        .arg(nearS >= 0.0005 ? QStringLiteral(" Near it, just inside, for another %1.").arg(spanText(nearS))
+                                                             : QString());
                     } else {
                         fd.detail = QStringLiteral("Closest %1 at %2 in %3: %4 inside the limit (%5 % of the sensor range; "
                                                    "the console shows amber within %6 %). Near it for %7.")

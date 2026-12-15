@@ -2,8 +2,28 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.19 — 15 Dec — Viewer: one row per limit event, nothing drawn over anything
 
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.18: the
+PCU software is unchanged, so only the viewer needs updating.
+
+- **A value swinging around an abort limit is one problem.** In LOG0004 the
+  LOX level (LT-06) went over and back across its low limit seven times in
+  0.7 s; each swing gave a "came close" and a "crossed" row: 14 of the 26
+  problems. Now the time near the limit and over it is one finding per side,
+  "crossed … 7 times", with the time over it, the longest crossing in a row
+  and the time just inside. Test
+  `a_value_shaking_around_a_limit_is_one_problem_not_one_per_swing` (fails on
+  v0.9.18).
+- **The crossing that aborted the test now says so.** The same row read "over
+  it for 99 ms; the limit needs 100 ms in a row to abort (no abort from
+  this)" for the crossing that did abort. The PCU checks its limits before it
+  changes state in a step and logs the new state, so the sample that trips is
+  logged in SHUTDOWN, where the limit is off; the viewer skipped it. It now
+  checks each sample in the state the PCU checked it in (the state of the
+  sample before): "100 ms in a row … (it did)", critical. Test
+  `the_sample_that_trips_an_abort_counts_though_logged_in_the_next_state`
+  (fails on v0.9.18).
 - **Viewer and PDF report: nothing drawn over anything else.** Seen in a
   real report (LOG0004):
   - A legend of two or three rows was squeezed into 45 % of a short lane and
