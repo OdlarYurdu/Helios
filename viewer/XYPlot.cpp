@@ -5,6 +5,7 @@
 #include <QResizeEvent>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "../gui/Format.h"
 #include "LogData.h"
@@ -216,12 +217,25 @@ void XYPlot::drawBase(QPainter& p, bool print, const QFont& font) {
     }
     p.setFont(bold);
     p.setPen(title);
-    const QFontMetricsF fbm(bold, p.device());
-    p.drawText(QRectF(r.left(), r.bottom() + 22, r.width(), 18), Qt::AlignCenter, fbm.elidedText(axisTitle(x_), Qt::ElideMiddle, r.width()));
+    // The whole title if it fits, else in a smaller font, else the tag and unit.
+    auto drawTitle = [&](const QRectF& box, int s) {
+        QFont f = bold;
+        QString t = axisTitle(s);
+        if (QFontMetricsF(f, p.device()).horizontalAdvance(t) > box.width()) {
+            f.setPointSizeF(bold.pointSizeF() * 0.88);
+            if (QFontMetricsF(f, p.device()).horizontalAdvance(t) > box.width()) {
+                f = bold;
+                t = QStringLiteral("%1  (%2)").arg(seriesTag(s), seriesUnit(s));
+            }
+        }
+        p.setFont(f);
+        p.drawText(box, Qt::AlignCenter, QFontMetricsF(f, p.device()).elidedText(t, Qt::ElideMiddle, box.width()));
+    };
+    drawTitle(QRectF(r.left(), r.bottom() + 22, r.width(), 18), x_);
     p.save();
     p.translate(10, r.center().y());
     p.rotate(-90);
-    p.drawText(QRectF(-r.height() / 2, -8, r.height(), 16), Qt::AlignCenter, fbm.elidedText(axisTitle(y_), Qt::ElideMiddle, r.height()));
+    drawTitle(QRectF(-r.height() / 2, -8, r.height(), 16), y_);
     p.restore();
     p.setFont(small);
 
@@ -229,8 +243,6 @@ void XYPlot::drawBase(QPainter& p, bool print, const QFont& font) {
         const double a = std::max(xlo, ylo), b = std::min(xhi, yhi);
         p.setPen(QPen(text, 1.2, Qt::DashLine));
         p.drawLine(QPointF(px(a), py(a)), QPointF(px(b), py(b)));
-        p.setPen(text);
-        p.drawText(QRectF(px(b) - 70, py(b) + 2, 66, 14), Qt::AlignRight, QStringLiteral("y = x"));
     }
 
     // The dots, oldest first, in the colour of their state.
@@ -259,6 +271,32 @@ void XYPlot::drawBase(QPainter& p, bool print, const QFont& font) {
     p.setPen(QPen(frame, 0));
     p.drawRect(r);
 
+    // The y = x label beside the line, never on it: above and left of a
+    // point of the line or below and right of it, where the fewest dots are.
+    QRectF yxBox;
+    if (diagonal_) {
+        const double a = std::max(xlo, ylo), b = std::min(xhi, yhi);
+        const QString yx = QStringLiteral("y = x");
+        const double w = fm.horizontalAdvance(yx) + 6;
+        int fewest = std::numeric_limits<int>::max();
+        for (int step = 0; step <= 16; ++step) {
+            const double v = b - (b - a) * (0.08 + 0.05 * (step / 2));
+            const QRectF c = step % 2 == 0 ? QRectF(px(v) - 4 - w, py(v) - 4 - 15, w, 15) : QRectF(px(v) + 4, py(v) + 4, w, 15);
+            if (!r.adjusted(2, 2, -2, -2).contains(c)) continue;
+            const int hits = static_cast<int>(std::count_if(dots_.begin(), dots_.end(), [&](const QPointF& q) { return c.contains(q); }));
+            if (hits < fewest) {
+                fewest = hits;
+                yxBox = c;
+            }
+            if (hits == 0) break;
+        }
+        if (!yxBox.isNull()) {
+            p.fillRect(yxBox, print ? QColor(255, 255, 255, 200) : QColor(0x19, 0x1e, 0x24, 200));
+            p.setPen(text);
+            p.drawText(yxBox, Qt::AlignCenter, yx);
+        }
+    }
+
     // Which colour is which state, and how many samples.
     QStringList names;
     QVector<QColor> colors;
@@ -283,6 +321,8 @@ void XYPlot::drawBase(QPainter& p, bool print, const QFont& font) {
             const double v = std::max(xlo, ylo) + (std::min(xhi, yhi) - std::max(xlo, ylo)) * i / 40.0;
             for (int rep = 0; rep < 50; ++rep) avoid << QPointF(px(v), py(v));
         }
+    if (!yxBox.isNull())
+        for (int rep = 0; rep < 200; ++rep) avoid << yxBox.center();
     for (const QPointF& q : avoid)
         for (int c = 0; c < 4; ++c)
             if (corners[c].contains(q)) ++hits[c];

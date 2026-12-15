@@ -517,7 +517,6 @@ void plotPages(Doc& doc, const LogData& d) {
                                    "Coloured bands: the PCU state. Dashed red lines: abort limits.")
                   : QStringLiteral("The whole log (no ignition in it). Coloured bands: the PCU state. Dashed red lines: abort limits."),
              doc.font(8.5), kMuted, 8);
-    const double plotH = 292;
     for (const Preset& pr : presets()) {
         TimePlot tp;
         QVector<TimePlot::Trace> tr;
@@ -530,6 +529,8 @@ void plotPages(Doc& doc, const LogData& d) {
         const bool whole = !burn || pr.name == QStringLiteral("Tanks");
         if (whole) tp.fitAll();
         else tp.setView(burnFrom, burnTo);
+        // Tall enough for every legend row above 70 px of lines per lane.
+        const double plotH = std::ceil(std::max(292.0, tp.heightFor(doc.W, 70)));
         const QFont wf = doc.font(8.5), lf = doc.font(8.5, false, true);
         const double textH = doc.textHeight(pr.what, wf, doc.W) + doc.textHeight(QStringLiteral("Look for: ") + pr.lookFor, lf, doc.W) + 30;
         doc.need(textH + plotH + 10);
@@ -598,7 +599,7 @@ void problemPages(Doc& doc, const LogData& d) {
         r.cells.push_back({f.title + (f.count > 1 ? QStringLiteral(" (%1 times)").arg(f.count) : QString()), f.detail, {}});
         rows.push_back(std::move(r));
     }
-    doc.table({{QStringLiteral("Severity"), 62}, {QStringLiteral("Time"), 72}, {QStringLiteral("State"), 70}, {QStringLiteral("Kind"), 58}, {QStringLiteral("Problem"), 0}},
+    doc.table({{QStringLiteral("Severity"), 62}, {QStringLiteral("Time"), 80}, {QStringLiteral("State"), 70}, {QStringLiteral("Kind"), 58}, {QStringLiteral("Problem"), 0}},
               rows, true);
 }
 
@@ -640,7 +641,7 @@ void limitPages(Doc& doc, const LogData& d) {
         r.cells.push_back({note.join(QStringLiteral(" · ")), {}, col});
         rows.push_back(std::move(r));
     }
-    doc.table({{QStringLiteral("Limit"), 56},
+    doc.table({{QStringLiteral("Limit"), 62},
                {QStringLiteral("Low"), 40, Qt::AlignRight},
                {QStringLiteral("High"), 40, Qt::AlignRight},
                {QStringLiteral("Active in"), 104},
@@ -680,7 +681,7 @@ void channelPages(Doc& doc, const LogData& d) {
         r.cells.push_back({st.badSamples ? QStringLiteral("%1 %").arg(bad, 0, 'f', bad < 1 ? 2 : 1) : QString(), {}, kAmber});
         rows.push_back(std::move(r));
     }
-    doc.table({{QStringLiteral("Channel"), 56},
+    doc.table({{QStringLiteral("Channel"), 66},
                {QStringLiteral("Name"), 0},
                {QStringLiteral("Unit"), 40},
                {QStringLiteral("Min"), 46, Qt::AlignRight},

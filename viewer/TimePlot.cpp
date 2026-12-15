@@ -21,6 +21,7 @@ namespace viewer {
 namespace {
 constexpr double kLeft = 70, kRight = 14, kTop = 24, kBottom = 40, kLaneGap = 12;
 constexpr double kLegendRow = 18;
+constexpr double kMinData = 44;  // the least height a lane's lines get before its legend gives way
 
 // 1, 2 or 5 times a power of ten, about span / n.
 double niceStep(double span, int n) {
@@ -280,6 +281,50 @@ QImage TimePlot::render(const QSize& size, double scale, Theme theme) {
     return img;
 }
 
+double TimePlot::heightFor(double width, double dataHeight) const {
+    QImage device(1, 1, QImage::Format_ARGB32_Premultiplied);
+    QFont f = font();
+    f.setPointSizeF(9 * 0.9);  // as render() draws the legends
+    const QFontMetricsF fm(f, &device);
+    auto label = [this](int k) { return traceLabel(traces_[k]); };
+    double h = kTop + kBottom + kLaneGap * std::max(0, static_cast<int>(lanes_.size()) - 1);
+    for (const Lane& l : lanes_) {
+        const int rows = legendRows(fm, l.traces, label, width - kLeft - kRight - 12, {});
+        h += (rows ? rows * kLegendRow + 6 : 0) + dataHeight;
+    }
+    return h;
+}
+
+void TimePlot::placeLanes(const QRectF& area, const QFontMetricsF& fm) {
+    auto label = [this](int k) { return traceLabel(traces_[k]); };
+    const int n = std::max(1, static_cast<int>(lanes_.size()));
+    QVector<int> rows;
+    double legends = 0;
+    for (const Lane& l : lanes_) {
+        rows << legendRows(fm, l.traces, label, area.width() - 12, {});
+        legends += rows.back() ? rows.back() * kLegendRow + 6 : 0;
+    }
+    const double free = area.height() - kLaneGap * (n - 1);
+    const bool fits = free - legends >= n * kMinData;
+    double y = area.top();
+    for (int i = 0; i < lanes_.size(); ++i) {
+        Lane& l = lanes_[i];
+        if (fits) {  // every legend whole, the lines share what is left
+            l.legendShown = rows[i];
+            const double legendH = rows[i] ? rows[i] * kLegendRow + 6 : 0;
+            l.box = QRectF(area.left(), y, area.width(), legendH + (free - legends) / n);
+            l.rect = l.box.adjusted(0, legendH, 0, 0);
+        } else {  // a small window: equal lanes, as many legend rows as fit
+            const double laneH = free / n;
+            l.legendShown = std::clamp(static_cast<int>((laneH * 0.45 - 6) / kLegendRow), rows[i] ? 1 : 0, rows[i]);
+            l.box = QRectF(area.left(), y, area.width(), laneH);
+            l.rect = l.box.adjusted(0, l.legendShown ? l.legendShown * kLegendRow + 6 : 0, 0, 0);
+        }
+        y = l.box.bottom() + kLaneGap;
+        autoscale(l);
+    }
+}
+
 void TimePlot::resizeEvent(QResizeEvent* e) {
     dirty_ = true;
     QWidget::resizeEvent(e);
@@ -322,17 +367,8 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
     }
 
     // Lanes: a legend strip on top, the data below it.
-    const int n = std::max(1, static_cast<int>(lanes_.size()));
-    const double laneH = (area.height() - kLaneGap * (n - 1)) / n;
+    placeLanes(area, fm);
     auto label = [this](int k) { return traceLabel(traces_[k]); };
-    for (int i = 0; i < lanes_.size(); ++i) {
-        Lane& l = lanes_[i];
-        l.box = QRectF(area.left(), area.top() + i * (laneH + kLaneGap), area.width(), laneH);
-        const int rows = legendRows(fm, l.traces, label, l.box.width() - 12, {});
-        const double legendH = std::min(rows * kLegendRow + 4, l.box.height() * 0.45);
-        l.rect = l.box.adjusted(0, legendH, 0, 0);
-        autoscale(l);
-    }
 
     // States behind everything, and their names in the ribbon above.
     if (stateLog_) {
@@ -489,6 +525,7 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
         p.setClipRect(l.box);
         const double lx0 = l.box.left() + 8, ly0 = l.box.top() + 3;
         legendRows(fm, l.traces, label, l.box.width() - 12, [&](int k, double x, int row) {
+            if (row >= l.legendShown) return;  // never over the lines
             const Trace& tr = traces_[k];
             const double lx = lx0 + x, ly = ly0 + row * kLegendRow;
             p.fillRect(QRectF(lx, ly + 7, 16, 3), ink(tr.color, pal.print));
@@ -505,6 +542,7 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
     // Markers: T0, abort, the selected problem.
     p.save();
     p.setClipRect(QRectF(area.left(), 0, area.width(), canvas_.height()));
+    QVector<QRectF> labels;  // placed so far: a label never covers another
     for (const Marker& m : markers_) {
         const double px = xToPixel(m.x);
         if (px < area.left() || px > area.right()) continue;
@@ -514,8 +552,19 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
         if (m.label.isEmpty()) continue;
         p.setFont(bold);
         const double w = QFontMetricsF(bold, p.device()).horizontalAdvance(m.label) + 8;
-        // At the bottom: the legends are at the top of each lane.
-        const QRectF box(px + w + 2 < area.right() ? px + 2 : px - w - 2, area.bottom() - 17, w, 15);
+        // At the bottom (the legends are at the top of each lane), right of
+        // the line if there is room; if another label is there, left of it,
+        // then a row higher.
+        const bool rightFirst = px + w + 2 < area.right();
+        QRectF box;
+        for (int k = 0; k < 8 && box.isNull(); ++k) {
+            const bool right = (k % 2 == 0) == rightFirst;
+            const QRectF c(right ? px + 2 : px - w - 2, area.bottom() - 17 - (k / 2) * 17, w, 15);
+            if (c.left() < area.left() || c.right() > area.right()) continue;
+            if (std::none_of(labels.begin(), labels.end(), [&](const QRectF& o) { return o.adjusted(-2, 0, 2, 0).intersects(c); })) box = c;
+        }
+        if (box.isNull()) box = QRectF(rightFirst ? px + 2 : px - w - 2, area.bottom() - 17, w, 15);
+        labels << box;
         p.fillRect(box, m.color.darker(pal.print ? 120 : 160));
         p.setPen(Qt::white);
         p.drawText(box, Qt::AlignCenter, m.label);

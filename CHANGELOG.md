@@ -2,6 +2,24 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+- **Viewer and PDF report: nothing drawn over anything else.** Seen in a
+  real report (LOG0004):
+  - A legend of two or three rows was squeezed into 45 % of a short lane and
+    ran over the lines and the y numbers (Burn, Pumps, Power, TVC). Now each
+    legend gets all its rows and the lines share the height left; only a very
+    small window still shortens a legend, by whole rows. The report makes each
+    plot tall enough for 70 px of lines per lane.
+  - Marker labels close in time (T0 and an abort on the whole-log Tanks plot)
+    covered each other. A label now moves to the other side of its line, then
+    a row up.
+  - The "y = x" label of the X–Y plots sat on its own line. It now sits beside
+    the line where the fewest dots are.
+  - Long X–Y axis titles are shown whole in a smaller font, else as tag and
+    unit, before anything is cut; the report's Time and Channel columns no
+    longer break "T+1621.605 s" and "TT-38-CAN".
+
 ## v0.9.18 — 15 Dec — Viewer plots that keep up, X–Y plots, PDF report
 
 Protocol **v10**, SD log format **4** and the settings keys as in v0.9.17: the
