@@ -1,4 +1,4 @@
-# PCU actuators (Teensy 4.1, wiring Rev B.4)
+# PCU actuators (Teensy 4.1, wiring Rev B.5)
 
 What drives what, once per millisecond after the sequencer step:
 

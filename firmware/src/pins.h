@@ -1,6 +1,8 @@
-// HELIOS 1 PCU — Teensy 4.1 pin map: wiring schematic Rev B.4, HEL1-ELEC-002 Rev C.4 §6.3
-// (hardware/wiring, sheet PCU, A5 carrier). Pin numbers are Teensy 4.1 pin
-// numbers. Change a pin here only together with the schematic.
+// HELIOS 1 PCU — Teensy 4.1 pin map: wiring schematic Rev B.5 (pins as in B.4),
+// HEL1-ELEC-002 Rev C.4 §6.3 (hardware/wiring, sheet PCU, A5 carrier). Pin
+// numbers are Teensy 4.1 pin numbers. Change a pin here only together with the
+// schematic: CI runs tools/ci/wiring_check.py, which reads these constants and
+// fails when the schematic's netlist disagrees.
 #pragma once
 
 #include <cstdint>

@@ -1,4 +1,4 @@
-HELIOS 1 - System wiring schematic, Rev B (10 Dec 2026)
+HELIOS 1 - System wiring schematic, Rev B.5 (15 Dec 2026)
 KiCad 7 layihəsi (11 səhifə). EasyEDA Pro-da açmaq üçün:
 
 1. EasyEDA Pro-nu aç (pro.easyeda.com və ya desktop).
@@ -67,7 +67,27 @@ Rev B.4 (11 Dec 2026, v0.9.4 yoxlaması) — dəyişikliklər:
   sönülü, watchdog trip-dən sonra isə proqrama tabe olardı.
 - "PROPOSED" qeydləri və pin adlarındakı "*" silindi: pin xəritəsi sondur.
 - ERC (KiCad 10.0.8, --severity-all, 11 Dec): 11 vərəqdə 0 xəta,
-  0 xəbərdarlıq. Hesabat: erc/erc_B4.json, erc/erc_B4.rpt. Diqqət: bütün
+  0 xəbərdarlıq. (B.4 hesabatı B.5-in hesabatı ilə əvəz olundu: erc/erc_B5.*). Diqqət: bütün
   simvol pinləri passive-dir, ona görə ERC yalnız bağlantıları yoxlayır
   (açıq pin, boş naqil/label, ad toqquşması), çıxış-çıxış toqquşmasını yox.
-PDF: ../HELIOS1_wiring_schematic_RevB4.pdf
+Rev B.5 (15 Dec 2026, sxemin kodla tam tutuşdurulması) — dəyişikliklər:
+- XƏTA DÜZƏLDİLDİ: TT-37-1..4 (batareya NTC-ləri) qayıdış xətti NTC_AGND heç
+  bir lövhəyə getmirdi (yalnız 4 NTC bir-birinə bağlı idi). Teensy A0..A3
+  həmişə 3.3 V (açıq dövrə) oxuyardı: paket temperaturu yox, TT-37 abort
+  kanalları "broken wire". İndi NTC_AGND = A5 AGND (pin 45), pull-up-ların
+  yanında. KiCad ERC bunu tutmur (4 pinli net); wiring_check.py tutur.
+- U2 CAN bus tərəfi PS4-dən (izolə 5 V -> 5 V, 1 W, B0505S-1WR3, A5-də)
+  qidalanır, VESC 1-in CAN_5V-sindən yox. İndi hər VESC tək başına cavab
+  verir (ELEC-002 §11 bənd 17 bağlandı). A1/A2 CAN_5V pinləri no-connect.
+- DIO_INT-ə 10k pull-up +3V3_PCU-ya (TCA9555 INT open-drain; bənd 18).
+- Yazılar böyüdüldü: pin adları, komponent adları/dəyərləri 1.5 mm, qeydlər
+  1.6-1.75 mm, başlıqlar 3 mm. Label-lər 1.27 qaldı (2.54 mm addımda
+  1.5 mm-lik label qutuları üst-üstə düşür). Sığmayan pin adları qısaldıldı:
+  "0 CAN2_RX (rsvd)", U9 "/CLR", "/PRE", termopar "+", "-".
+- tools/ci/wiring_check.py: netlist-i (HELIOS1_wiring.netlist.xml) kodla
+  tutuşdurur: channels.cpp DAQ yerləri, pins.h, dekoder Y çıxışları, A20/A21,
+  üzən (floating) qayıdışlar, bir relsdə iki qida mənbəyi. CI-da işləyir.
+  Sxemi dəyişəndən sonra: python3 tools/ci/wiring_check.py --update
+- ERC (KiCad 10.0.9, --severity-all, 15 Dec): 0 xəta, 0 xəbərdarlıq.
+  Hesabat: erc/erc_B5.json, erc/erc_B5.rpt.
+PDF: ../HELIOS1_wiring_schematic_RevB5.pdf

@@ -25,7 +25,7 @@ partlayış və ya yanğın ola bilər.
 | Hissə | Versiya |
 |---|---|
 | Proqram | v0.9.21 |
-| Sxem | Rev B.4 |
+| Sxem | Rev B.5 |
 | Sənəd | HEL1-ELEC-002 Rev C.4 |
 | Protokol | v10 |
 | SD log formatı | 4 |
@@ -48,8 +48,8 @@ Testlər PC-də, saxta (fake) çiplərlə və sadə stend modeli ilə işləyir.
 | Çip drayverləri (ADS131M08, AD7606, ADS1220, MAX31865/31856, TCA9555, ADS7828, VESC) | `firmware/drivers/` |
 | Sensor və aktuator qeydləri | `firmware/SENSORS.md`, `firmware/ACTUATORS.md`, `firmware/BENCH.md` |
 | Testlər | `tests/`, `firmware/test/` (278 test, 11 proqram); nəyi yoxlayır, nəyi yoxlaya bilmir: `docs/TESTS.md`; hər təhlükəsizlik tələbi → mənbə → kod → test → bench: `docs/TRACEABILITY.md` |
-| Naqil sxemi (KiCad, 11 vərəq) | `hardware/wiring/*.kicad_sch`, PDF: `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
-| ERC hesabatı | `hardware/wiring/erc/erc_B4.rpt` |
+| Naqil sxemi (KiCad, 11 vərəq) | `hardware/wiring/*.kicad_sch`, PDF: `hardware/HELIOS1_wiring_schematic_RevB5.pdf` |
+| ERC hesabatı | `hardware/wiring/erc/erc_B5.rpt`; sxem ↔ kod: `tools/ci/wiring_check.py` (CI) |
 | Elektronika sənədi (EN + AZ) | `docs/electronics/HEL1-ELEC-002_RevC4_EN.md` / `_AZ.md` (+ .docx, .pdf) |
 | Dəyişikliklərin tarixçəsi | `CHANGELOG.md` |
 

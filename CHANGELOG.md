@@ -4,6 +4,35 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
+### Wiring schematic Rev B.5 and two firmware fixes (15 Dec)
+
+The schematic was checked net by net against the code (`channels.cpp`,
+`pins.h`, `io.cpp`); no pin or channel moves.
+
+- **Pack NTC returns connected.** TT-37-1..4 returned on a label
+  (`NTC_AGND`) that reached no board, so A0..A3 would have read 3.3 V: all
+  four pack-temperature abort channels Broken wire. Now A5 AGND (pin 45).
+- **CAN transceiver bus side from its own isolated 5 V (PS4)**, not from
+  ESC 1: one ESC off no longer silences the other (ELEC-002 §11 item 17).
+- **10 k pull-up on DIO_INT** (open-drain TCA9555 INT; item 18).
+- Bigger text in every sheet; new PDF `hardware/HELIOS1_wiring_schematic_RevB5.pdf`;
+  ERC (KiCad 10.0.9) 0 errors, 0 warnings.
+- **CI checks the schematic against the code**: `tools/ci/wiring_check.py`
+  reads the committed netlist (1351 checks: Teensy pins, every DAQ slot
+  through the decoders, A20/A21 maps, nets with only sensors on them, netlist
+  up to date with the sheets). The B.4 netlist fails it on NTC_AGND.
+- **Firmware: AD7606 on SPI mode 2** (was 3). The AD7606 shifts each bit on
+  the SCLK rising edge, so mode 3 read on the edge where the data changes;
+  mode 2 reads on the falling edge (as the Linux driver binding). Bench
+  check stays (BENCH_LOG 1c).
+- **Firmware: ADS1220 waits 60 µs after RESET** before writing its
+  registers (the chip ignores commands for 50 µs + 32 clocks). Before, the
+  write could be lost and the load cells never come up; the 1 s retry
+  repeated the same mistake. The fake chip in the tests now drops commands
+  in that window: the test fails on the old code.
+
+### Whole-project check
+
 From a whole-project check (clean build, all tests, sanitizers, the simulator
 chain, CI logs, doc links): nothing broken; these small things are tidied.
 

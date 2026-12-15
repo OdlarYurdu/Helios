@@ -77,6 +77,6 @@ Record each session in a copy of [BENCH_LOG.md](BENCH_LOG.md) (the same
 steps with their expected values, a column for what was measured, the
 firmware, boards and instruments used), kept in `firmware/bench-logs/`.
 
-The pin map in `src/pins.h` is the one of the wiring schematic Rev B.4
+The pin map in `src/pins.h` is the one of the wiring schematic Rev B.5 (same pins as B.4)
 ([`hardware/`](../hardware/)): check the board against the schematic before
 step 1. If A20 is not answering, DO_EN stays low and `out` switches nothing.

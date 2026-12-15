@@ -228,9 +228,12 @@ TEST(tc_faults) {
 // ---- ADS1220, AD7606 ------------------------------------------------------------
 
 TEST(ads1220_setup_and_bridge_reading) {
+    fake::Clock clock;
     fake::Ads1220 chip;
-    Ads1220 lc(chip);
+    chip.clock = &clock;
+    Ads1220 lc(chip, clock);
     CHECK(lc.begin());
+    CHECK(chip.ignored == 0);  // nothing sent inside the 58 us after RESET
     CHECK(chip.reg[0] == Ads1220::kReg0 && chip.reg[1] == Ads1220::kReg1 && chip.reg[2] == Ads1220::kReg2);
     CHECK(chip.started);
     chip.mvPerV = 1.234;
@@ -244,9 +247,11 @@ TEST(ads1220_setup_and_bridge_reading) {
 }
 
 TEST(ads1220_missing_or_reset_chip) {
+    fake::Clock clock;
     fake::Ads1220 chip;
+    chip.clock = &clock;
     chip.present = false;
-    Ads1220 lc(chip);
+    Ads1220 lc(chip, clock);
     CHECK(!lc.begin());
     CHECK(!lc.read().valid);
     chip.present = true;
@@ -379,7 +384,7 @@ struct Rig {
                                Max31865(rtdChip[4]), Max31865(rtdChip[5]), Max31865(rtdChip[6])};
     Max31856 tc[kTcCount] = {Max31856(tcChip[0]), Max31856(tcChip[1]), Max31856(tcChip[2]), Max31856(tcChip[3]),
                              Max31856(tcChip[4]), Max31856(tcChip[5]), Max31856(tcChip[6]), Max31856(tcChip[7])};
-    Ads1220 lc[kLcCount] = {Ads1220(lcChip[0]), Ads1220(lcChip[1]), Ads1220(lcChip[2])};
+    Ads1220 lc[kLcCount] = {Ads1220(lcChip[0], clock), Ads1220(lcChip[1], clock), Ads1220(lcChip[2], clock)};
     SensorFrontend fe;
     Snapshot snap;
     uint32_t ms = 0;
@@ -404,6 +409,7 @@ struct Rig {
         for (int i = 0; i < kAdcCount; ++i) adcChip[i].volts = midscale(i);
         for (auto& c : rtdChip) c.ohms = 110.0;
         for (auto& c : tcChip) c.tempC = 200.0;
+        for (auto& c : lcChip) c.clock = &clock;
         fe.begin(0);
     }
 

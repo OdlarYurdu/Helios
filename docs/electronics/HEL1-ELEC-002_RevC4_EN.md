@@ -106,7 +106,7 @@ These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B
 | Source | What we took from it |
 |---|---|
 | Sensor list Rev A (11 Dec 2026) | Sensor IDs, ranges, parts, which sensors are doubled. It is the latest sensor list and wins over Rev A §5.2. |
-| Wiring schematic Rev B.4 (11 Dec 2026) | Boards, chips, nets, pin map. 11 sheets. KiCad ERC (`--severity-all`): 0 violations on Rev B.4 (KiCad 10.0.8, 11 Dec; report in `hardware/wiring/erc/`). All symbol pins are passive, so ERC checks connectivity only; the pin map is checked by netlist compare (B.4 against B.3: only FAST_CONVST and CS_A0 moved) and by `pins.h`. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
+| Wiring schematic Rev B.4 (11 Dec 2026); Rev B.5 (15 Dec) changes no pin and no channel: it ties the TT-37 NTC returns to A5 AGND (they reached no board in B.4), feeds the U2 bus side from PS4 and adds the DIO_INT pull-up (§11 items 17, 18). Since B.5, CI checks the netlist against `channels.cpp`, `pins.h` and `io.h` (`tools/ci/wiring_check.py`). | Boards, chips, nets, pin map. 11 sheets. KiCad ERC (`--severity-all`): 0 violations on Rev B.4 (KiCad 10.0.8, 11 Dec; report in `hardware/wiring/erc/`). All symbol pins are passive, so ERC checks connectivity only; the pin map is checked by netlist compare (B.4 against B.3: only FAST_CONVST and CS_A0 moved) and by `pins.h`. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
 | PCU software v0.9.6 | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
 | Datasheets | TI TPS3431 (watchdog time), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 and MAX31856, TI AMC1311B. |
 
@@ -449,8 +449,8 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 | 14 | **New:** VT-33 crest factor. The AD7606 clips at 500 g pk (10 mV/g, ±5 V). A sine reaches that at 350 g rms, but broadband vibration has a crest factor of 3–5, so VT-33 may clip at 100–165 g rms, near its 150 g rms redline. A clipped window reads "Short", which also aborts: safe, but maybe early. Ask the injector team for the expected spectrum; if needed, use a lower-sensitivity sensor or attenuate on A18. PT-28D (69 bar pk) is display only. | EL + injector team |
 | 15 | **New:** bench check of FAST_CONVST: 20 kHz on pin 28 with an oscilloscope, and the bench `status` count of AD7606 conversions rising by about 20 000 a second. | EL |
 | 16 | **New in C.4:** Pc check at T+1.0 s (`start.pc_check2_bar` 16 bar(a), from ELEC-001) and the MAINSTAGE floor (PT-28 group, 18.2 bar(a), 20 ms). Between 16 and 18.2 bar the stand enters MAINSTAGE and must cross 18.2 within 20 ms, else it aborts. In the stand model Pc is still rising at T+1.0 s: 19.3 bar(a) nominal, 18.1 bar(a) with the fuel pump at 24 krpm, which crosses 18.2 about 15 ms later. So the 20 ms hold works as a short grace; raising the check to 18.2 would abort that burn. Kept as it is. P1 / P2: confirm the Pc rise time and decide whether the check moves (for example 18.2 bar at T+1.1 s). | P1 / P2 |
-| 17 | **New in C.4:** CAN power. The bus side of U2 takes its 5 V from VESC 1 only (A2 CAN_5V not connected). With channel 1 down (LK1 pulled, FU1 blown) VESC 2 has no CAN either, and VESC 2 is only reachable once VESC 1 is powered. Option: feed the bus side of U2 from an isolated DC-DC on the PCU. | EL |
-| 18 | **New in C.4:** DIO_INT (pin 24) has only the Teensy's internal pull-up. Add 4.7–10 kΩ to +3V3_PCU on A5. Safety does not depend on it: A21 is also read every 10 ms. | EL |
+| 17 | **Closed in wiring Rev B.5 (15 Dec).** CAN power: the bus side of U2 took its 5 V from VESC 1 only, so with channel 1 down VESC 2 had no CAN either. Now PS4 on A5 (isolated 5 V → 5 V, 1 W, B0505S-1WR3 class) feeds it from +5V; the CAN_5V pins of both VESCs are not connected. Each VESC answers on its own. | EL (closed) |
+| 18 | **Closed in wiring Rev B.5 (15 Dec).** DIO_INT (pin 24): 10 kΩ pull-up to +3V3_PCU on A5 (PCU sheet note 8). The firmware keeps INPUT_PULLUP as well. Safety never depended on it: A21 is also read every 10 ms. | EL (closed) |
 
 ## Appendix A. Where everything is in the repository
 
@@ -458,7 +458,7 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 |---|---|
 | This document (EN / AZ; Markdown, Word, PDF) | `docs/electronics/` |
 | Rev C as received from the team | `docs/electronics/original/HEL1-ELEC-002_RevC_EN.pdf` |
-| Wiring schematic Rev B.4 (KiCad) and its PDF | `hardware/wiring/`, `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
+| Wiring schematic Rev B.5 (KiCad) and its PDF | `hardware/wiring/`, `hardware/HELIOS1_wiring_schematic_RevB5.pdf` |
 | Pin map (with the build-time PWM check) | `firmware/src/pins.h` |
 | Channel list and DAQ map | `common/src/channels.cpp` |
 | Outputs and inputs | `common/include/helios/io.h`, `common/src/io.cpp` |

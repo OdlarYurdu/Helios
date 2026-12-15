@@ -7,6 +7,7 @@ bool Ads1220::begin() {
     uint8_t cmd[1] = {kCmdReset};
     uint8_t rx[5] = {};
     spi_.transfer(cmd, rx, 1);
+    clock_.delayMicros(kResetWaitUs);  // a WREG sent sooner is lost
     const uint8_t w[5] = {wreg(0, 4), kReg0, kReg1, kReg2, kReg3};
     spi_.transfer(w, rx, 5);
     const uint8_t r[5] = {rreg(0, 4), 0, 0, 0, 0};

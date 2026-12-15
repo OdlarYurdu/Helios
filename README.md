@@ -9,8 +9,9 @@ two electric pumps at **26 krpm**. It is the PCU firmware (Teensy 4.1) that
 runs the sequence and the abort logic on the pad, and the operator console on
 the laptop at the other end of a fiber link.
 
-**Status (Dec 2026).** The firmware matches the wiring schematic Rev B.4
-([`hardware/`](hardware/)) pin for pin and builds for the Teensy in CI. The
+**Status (Dec 2026).** The firmware matches the wiring schematic Rev B.5
+([`hardware/`](hardware/)) pin for pin (checked in CI by
+[`tools/ci/wiring_check.py`](tools/ci/wiring_check.py)) and builds for the Teensy in CI. The
 hardware is not built yet. Every driver is tested on a PC against fake chips,
 and the firmware has not run on a real PCU: the first step is the bench
 firmware ([firmware/BENCH.md](firmware/BENCH.md)). What is still open before a
@@ -118,7 +119,7 @@ output within 57–69 ms. Never treat the console as the only way to stop the st
 | **SD log decoder** | `tools/` | `helios1-logdecode LOG0001.H1L run1` turns the PCU's binary log into CSV ([docs/SDLOG.md](docs/SDLOG.md)); `--write-limits FILE` writes a fresh settings file. |
 | **Test report** | `tools/analysis/` | `helios1_analyze.py run1_samples.csv`: result, abort, limit margins, valve times and plots of one test, or `--compare` several ([docs/SDLOG.md](docs/SDLOG.md#report-after-a-test)). Python + matplotlib. |
 | **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file** — abort limits and their states, timings, pump speeds, sensor ranges, nominal bands, calibrations, the PCU's address. The PCU reads it from its SD card at power-on; no good file → no ARM. [docs/LIMITS.md](docs/LIMITS.md). |
-| **Wiring** | `hardware/` | KiCad schematic Rev B.4, 11 sheets ([PDF](hardware/HELIOS1_wiring_schematic_RevB4.pdf)); ERC 0 violations. |
+| **Wiring** | `hardware/` | KiCad schematic Rev B.5, 11 sheets ([PDF](hardware/HELIOS1_wiring_schematic_RevB5.pdf)); ERC 0 violations. CI checks its netlist against the code: every channel's DAQ slot, every Teensy pin, the chip-select decoders, A20 / A21 ([`tools/ci/wiring_check.py`](tools/ci/wiring_check.py)). |
 | **Tests** | `tests/`, `firmware/test/` | 278 tests in 11 programs, on every push (GitHub Actions), also under AddressSanitizer + UBSan: 3 s and 10 s burns and every abort reason against the stand model, the settings file, protocol and SD log, and each firmware driver against fake chips. The decoders of the link, the settings file and the SD log are also fuzzed (mutation tests in ctest, libFuzzer 60 s each in CI). What they cover and what they cannot show: [docs/TESTS.md](docs/TESTS.md). |
 | **Docs** | `docs/` | [Handoff](docs/HANDOFF.md) (start here), [electronics HEL1-ELEC-002 Rev C.4](docs/electronics/) (EN + AZ), [protocol](docs/PROTOCOL.md), [sequence and abort logic](docs/SEQUENCE.md), [sensor list Rev A](docs/sensors/) (parts, prices, budget), [open items](docs/OPEN_ITEMS.md), [tests](docs/TESTS.md), [safety requirements → code → test](docs/TRACEABILITY.md), [outside review request](docs/REVIEW_REQUEST_AZ.md) (AZ). |
 
@@ -183,7 +184,7 @@ a test and read the console: [docs/CONSOLE.md](docs/CONSOLE.md).
 - HEL1-ELEC-001 Rev A (5 Nov 2026) — sequencer states, firmware structure, safety layers
 - "Electronics: sensors and communication" (15 Nov 2026) — two-sensor averaging rule
 - Pump team (Dec 2026) — 26 krpm set point for both pumps
-- Wiring schematic Rev B.4 (Dec 2026, [`hardware/`](hardware/)) — pin map, DAQ map, front-end dividers, A20 / A21
+- Wiring schematic Rev B.5 (Dec 2026, [`hardware/`](hardware/)) — pin map, DAQ map, front-end dividers, A20 / A21
 
 What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 

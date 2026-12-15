@@ -106,7 +106,7 @@ Bunlar 10–11 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3 → B
 | Mənbə | Ondan nə götürdük |
 |---|---|
 | Sensor siyahısı Rev A (11 dek 2026) | Sensor ID-ləri, diapazonlar, hissələr, hansı sensorların ikiqat olduğu. Ən son sensor siyahısıdır və Rev A §5.2-dən üstündür. |
-| Naqil sxemi Rev B.4 (11 dek 2026) | Lövhələr, mikrosxemlər, şəbəkələr (net), pin xəritəsi. 11 vərəq. KiCad ERC (`--severity-all`): Rev B.4-də 0 pozuntu (KiCad 10.0.8, 11 dek; hesabat `hardware/wiring/erc/`-dədir). Bütün simvol pinləri passive-dir, ona görə ERC yalnız bağlantıları yoxlayır; pin xəritəsini netlist müqayisəsi (B.4 B.3 ilə: yalnız FAST_CONVST və CS_A0 yerini dəyişib) və `pins.h` yoxlayır. KiCad 7/8/9-da açılır, EasyEDA Pro-ya import olunur. |
+| Naqil sxemi Rev B.4 (11 dek 2026); Rev B.5 (15 dek) heç bir pini və kanalı dəyişmir: TT-37 NTC-lərinin qayıdışını A5 AGND-yə bağlayır (B.4-də heç bir lövhəyə getmirdi), U2-nin bus tərəfini PS4-dən qidalandırır və DIO_INT pull-up-ını əlavə edir (§11 bənd 17, 18). B.5-dən bəri CI netlist-i `channels.cpp`, `pins.h` və `io.h` ilə tutuşdurur (`tools/ci/wiring_check.py`). | Lövhələr, mikrosxemlər, şəbəkələr (net), pin xəritəsi. 11 vərəq. KiCad ERC (`--severity-all`): Rev B.4-də 0 pozuntu (KiCad 10.0.8, 11 dek; hesabat `hardware/wiring/erc/`-dədir). Bütün simvol pinləri passive-dir, ona görə ERC yalnız bağlantıları yoxlayır; pin xəritəsini netlist müqayisəsi (B.4 B.3 ilə: yalnız FAST_CONVST və CS_A0 yerini dəyişib) və `pins.h` yoxlayır. KiCad 7/8/9-da açılır, EasyEDA Pro-ya import olunur. |
 | PCU proqramı v0.9.6 | `firmware/src/pins.h` (pinlər), `common/src/channels.cpp` (kanal siyahısı və DAQ xəritəsi; §5.2-dəki cədvəl ondan `tools/docgen/channel_table.py` ilə yaradılır), `common/include/helios/io.h` (çıxışlar, girişlər), `config/helios1-limits.txt` (parametrlər və hədlər). |
 | Datasheet-lər | TI TPS3431 (watchdog vaxtı), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 və MAX31856, TI AMC1311B. |
 
@@ -448,8 +448,8 @@ Rev A-nın 6-cı addımından sonra əlavə et. Burada **bench firmware** istifa
 | 14 | **Yeni:** VT-33 crest factor. AD7606 500 g pk-də doyur (10 mV/g, ±5 V). Sinus buna 350 g rms-də çatır, amma geniş zolaqlı vibrasiyanın crest factor-u 3–5 olur, ona görə VT-33 100–165 g rms-də, 150 g rms redline-ın yaxınlığında doya bilər. Doymuş pəncərə "Short" göstərir və bu da abort edir: təhlükəsizdir, amma bəlkə vaxtından tez. İnjektor komandasından gözlənilən spektri soruş; lazım olsa, daha az həssas sensor götür və ya A18-də zəiflət. PT-28D (69 bar pk) yalnız ekranda göstərilir. | EL + injektor komandası |
 | 15 | **Yeni:** FAST_CONVST-u bench-də yoxla: osilloqrafla pin 28-də 20 kHz, bench `status`-da AD7606 çevirmə sayı saniyədə təxminən 20 000 artmalıdır. | EL |
 | 16 | **C.4-də yeni:** T+1.0 s-də Pc yoxlaması (`start.pc_check2_bar` 16 bar(a), ELEC-001-dən) və MAINSTAGE döşəməsi (PT-28 qrupu, 18.2 bar(a), 20 ms). Pc 16 ilə 18.2 bar arasında olarsa, stend MAINSTAGE-ə keçir və 20 ms ərzində 18.2-ni keçməlidir, yoxsa abort olur. Stend modelində Pc T+1.0 s-də hələ yüksəlir: nominal 19.3 bar(a), yanacaq nasosu 24 krpm-də olanda 18.1 bar(a), 18.2-ni təxminən 15 ms sonra keçir. Yəni 20 ms-lik gözləmə qısa möhlət rolunu oynayır; yoxlamanı 18.2-yə qaldırmaq həmin yanmanı abort edərdi. Olduğu kimi saxlanılıb. P1 / P2: Pc-nin yüksəlmə vaxtını təsdiqləsin və yoxlamanın dəyişib-dəyişməyəcəyinə qərar versin (məsələn, T+1.1 s-də 18.2 bar). | P1 / P2 |
-| 17 | **C.4-də yeni:** CAN qidası. U2-nin bus tərəfi 5 V-u yalnız VESC 1-dən alır (A2 CAN_5V qoşulmayıb). 1-ci kanal sönəndə (LK1 çıxarılıb, FU1 yanıb) VESC 2-də də CAN olmur, VESC 2-yə isə yalnız VESC 1 qidalananda çatmaq olur. Variant: U2-nin bus tərəfini PCU-dakı izolyasiyalı DC-DC-dən qidalandırmaq. | EL |
-| 18 | **C.4-də yeni:** DIO_INT-də (pin 24) yalnız Teensy-nin daxili pull-up-ı var. A5-də +3V3_PCU-ya 4.7–10 kΩ əlavə et. Təhlükəsizlik bundan asılı deyil: A21 həm də hər 10 ms-də oxunur. | EL |
+| 17 | **Naqil sxemi Rev B.5-də bağlandı (15 dek).** CAN qidası: U2-nin bus tərəfi 5 V-u yalnız VESC 1-dən alırdı, 1-ci kanal sönəndə VESC 2-də də CAN olmurdu. İndi onu A5-dəki PS4 (izolyasiyalı 5 V → 5 V, 1 W, B0505S-1WR3 sinfi) +5V-dan qidalandırır; hər iki VESC-in CAN_5V pini qoşulmayıb. Hər VESC tək başına cavab verir. | EL (bağlandı) |
+| 18 | **Naqil sxemi Rev B.5-də bağlandı (15 dek).** DIO_INT (pin 24): A5-də +3V3_PCU-ya 10 kΩ pull-up (PCU vərəqi, qeyd 8). Proqram INPUT_PULLUP-ı da saxlayır. Təhlükəsizlik heç vaxt bundan asılı olmayıb: A21 həm də hər 10 ms-də oxunur. | EL (bağlandı) |
 
 ## Əlavə A. Repoda nə haradadır
 
@@ -457,7 +457,7 @@ Rev A-nın 6-cı addımından sonra əlavə et. Burada **bench firmware** istifa
 |---|---|
 | Bu sənəd (EN / AZ; Markdown, Word, PDF) | `docs/electronics/` |
 | Komandadan gəldiyi kimi Rev C | `docs/electronics/original/HEL1-ELEC-002_RevC_EN.pdf` |
-| Naqil sxemi Rev B.4 (KiCad) və onun PDF-i | `hardware/wiring/`, `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
+| Naqil sxemi Rev B.5 (KiCad) və onun PDF-i | `hardware/wiring/`, `hardware/HELIOS1_wiring_schematic_RevB5.pdf` |
 | Pin xəritəsi (build zamanı PWM yoxlaması ilə) | `firmware/src/pins.h` |
 | Kanal siyahısı və DAQ xəritəsi | `common/src/channels.cpp` |
 | Çıxışlar və girişlər | `common/include/helios/io.h`, `common/src/io.cpp` |
