@@ -1,7 +1,9 @@
 // helios1-viewer's log model (viewer/LogData.cpp): what it reads from a real
 // SD log and a real console CSV, and the problems it finds. The logs come from
 // the PCU's own runtime and LogWriter with the plant model (as test_link_log),
-// and the CSV from the console's own Recorder. Qt Core only, no window.
+// and the CSV from the console's own Recorder. No window: the one plot test
+// draws into a picture (Qt's offscreen platform).
+#include <QApplication>
 #include <QFile>
 #include <QTemporaryDir>
 #include <algorithm>
@@ -15,6 +17,7 @@
 #include "../gui/Recorder.h"
 #include "LogData.h"
 #include "Presets.h"
+#include "TimePlot.h"
 #include "plant/plant.h"
 #include "helios/pcu_runtime.h"
 #include "helios/redlines.h"
@@ -880,7 +883,48 @@ TEST(a_file_that_is_not_a_log_is_refused_with_a_reason) {
     CHECK(!error.isEmpty());
 }
 
-int main() {
+// Found by the AI army full-check (gemini-hydrogen): in v0.9.18 each lane's
+// background was painted over the state bands, so no lane showed its state
+// (the report says "Coloured bands: the PCU state").
+TEST(a_plot_shows_the_state_behind_its_lines) {
+    std::vector<uint8_t> ring(64 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0008u), 0);
+    uint32_t tick = 1;
+    for (; tick <= 1000; ++tick) {
+        CHECK(w.sample(tick * 1000u, tick, quiet(tick <= 500 ? State::Safe : State::Mainstage)));
+        card.drain(w);
+    }
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    if (!l.ok) return;
+
+    viewer::TimePlot tp;
+    tp.setTraces({{&l.d, ch::PT28, QColor(0x1e, 0x88, 0xe5), 0, {}}});
+    tp.setStateLog(&l.d);
+    tp.fitAll();
+    for (const auto theme : {viewer::TimePlot::Theme::Print, viewer::TimePlot::Theme::Screen}) {
+        const QImage img = tp.render(QSize(800, 300), 1, theme).convertToFormat(QImage::Format_RGB32);
+        // Two columns of the lane: in SAFE (no band) and in MAINSTAGE (red).
+        // The MAINSTAGE one must be redder over most of the lane's height.
+        const int xSafe = 70 + (800 - 84) / 4, xMain = 70 + (800 - 84) * 3 / 4;
+        int rows = 0, redder = 0;
+        for (int y = 60; y < 300 - 50; ++y) {
+            const QColor a = img.pixelColor(xSafe, y), b = img.pixelColor(xMain, y);
+            ++rows;
+            if ((b.red() - b.blue()) - (a.red() - a.blue()) >= 4) ++redder;
+        }
+        CHECK(redder > rows / 2);
+        if (redder <= rows / 2) std::printf("    %d of %d rows show MAINSTAGE\n", redder, rows);
+    }
+}
+
+int main(int argc, char** argv) {
+    // The plot test needs a GUI application; no screen: draw offscreen.
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM")) qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
     for (const auto& t : registry()) {
         std::printf("%s\n", t.name);
         const int before = g_failures;

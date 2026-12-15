@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(helios1 VERSION 0.9.19 LANGUAGES CXX)
+project(helios1 VERSION 0.9.20 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -135,10 +135,12 @@ if(HELIOS_BUILD_GUI)
   endif()
 
   # The viewer's findings on SD logs written here with the PCU's own LogWriter.
-  add_executable(helios_viewer_tests tests/test_viewer_log.cpp gui/Recorder.cpp gui/Recorder.h)
-  target_link_libraries(helios_viewer_tests PRIVATE helios_viewer_log helios_plant)
+  add_executable(helios_viewer_tests tests/test_viewer_log.cpp gui/Recorder.cpp gui/Recorder.h
+    viewer/TimePlot.cpp viewer/TimePlot.h)
+  target_link_libraries(helios_viewer_tests PRIVATE helios_viewer_log helios_plant Qt6::Widgets)
   target_compile_options(helios_viewer_tests PRIVATE ${HELIOS_WARNINGS})
   add_test(NAME helios_viewer_tests COMMAND helios_viewer_tests)
+  set_tests_properties(helios_viewer_tests PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
 endif()
 
 # --- libFuzzer targets (cmake -DHELIOS_FUZZ=ON) ---------------------------------

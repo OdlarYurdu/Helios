@@ -2,6 +2,22 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## v0.9.20 — 15 Dec — Viewer: the state shows behind the plot lines again
+
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.19: the
+PCU software is unchanged, so only the viewer needs updating.
+
+- **Plots: the coloured state bands behind the lines were gone.** Since
+  v0.9.18 each lane's background was painted after the state bands and hid
+  them, on screen and in the PDF report (which says "Coloured bands: the PCU
+  state"); only the ribbon above the plot still showed the states. The lane
+  background is now painted first. Found by the AI army full-check
+  (gemini-hydrogen; of its three claims this run, the other two, from gemma,
+  were wrong). Test `a_plot_shows_the_state_behind_its_lines` draws a plot
+  offscreen and checks the MAINSTAGE part is red (fails on v0.9.19); the
+  viewer test program now links the plot widget and runs with Qt's offscreen
+  platform.
+
 ## v0.9.19 — 15 Dec — Viewer: one row per limit event, nothing drawn over anything
 
 Protocol **v10**, SD log format **4** and the settings keys as in v0.9.18: the

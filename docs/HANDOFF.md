@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.19 (15 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.20 (15 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -49,7 +49,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Test report | `tools/analysis/` | `helios1_analyze.py` (Python): report, limit margins and plots of a test from the decoder's CSV or a console recording ([SDLOG.md](SDLOG.md#report-after-a-test)) |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 276 tests in 11 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
+| Tests | `tests/`, `firmware/test/` | 277 tests in 11 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -280,7 +280,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.19)
+## 4. Software state (v0.9.20)
 
 ### 4.1 Firmware architecture
 
@@ -468,6 +468,10 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   abort counts (no more "99 ms ... no abort from this" for the abort);
   legends, marker labels and y = x no longer drawn over data. PCU
   unchanged. 276 tests. Protocol v10, log format 4, settings keys unchanged.
+- **v0.9.20:** viewer plots show the PCU state behind the lines again (the
+  lane background had been painted over the state bands since v0.9.18);
+  found by the AI army full-check, test renders a plot offscreen. PCU
+  unchanged. 277 tests. Protocol v10, log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 
