@@ -2,7 +2,11 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.21 — 15 Dec — CI checks the log viewer against a second program
+
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.20: the
+PCU software is unchanged. The viewer, the simulator and the analysis script
+changed; the Windows zip has the new viewer.
 
 - **CI checks the viewer against a second program.** New
   `helios1-viewer FILE --json out.json` writes the viewer's key numbers and
