@@ -2,6 +2,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
@@ -23,6 +24,7 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -37,8 +39,11 @@
 
 #include "../gui/Format.h"
 #include "LogData.h"
+#include "Presets.h"
+#include "Report.h"
 #include "TimePlot.h"
 #include "Widgets.h"
+#include "XYPlot.h"
 
 using namespace helios;
 using namespace viewer;
@@ -80,32 +85,6 @@ QString roleText(Role r) {
         case Role::ControlAbort: return QStringLiteral("control + abort");
     }
     return {};
-}
-
-// The states of a limit, consecutive ones as a range: "PRESSURIZE → PURGE".
-QString statesText(uint16_t mask) {
-    auto one = [](uint16_t m) {
-        char b[160] = "";
-        formatStates(m, b, sizeof b);
-        return QString::fromLatin1(b);
-    };
-    const QString all = one(mask);
-    if (all == QStringLiteral("ALL")) return all;
-    QStringList runs;
-    const int n = static_cast<int>(State::COUNT);
-    for (int s = 0; s < n;) {
-        if (!(mask & (1u << s))) {
-            ++s;
-            continue;
-        }
-        int e = s;
-        while (e + 1 < n && (mask & (1u << (e + 1)))) ++e;
-        const QString first = one(static_cast<uint16_t>(1u << s));
-        runs << (e == s ? first : e == s + 1 ? first + QStringLiteral(", ") + one(static_cast<uint16_t>(1u << e))
-                                             : first + QStringLiteral(" → ") + one(static_cast<uint16_t>(1u << e)));
-        s = e + 1;
-    }
-    return runs.join(QStringLiteral(", "));
 }
 
 // A tree row that sorts numbers as numbers (Qt::UserRole + column).
@@ -150,22 +129,6 @@ QLabel* heading(const QString& text) {
     return l;
 }
 
-// Plot presets: name and series.
-struct Preset {
-    const char* name;
-    QVector<int> series;
-};
-const QVector<Preset>& presets() {
-    static const QVector<Preset> p = {
-        {"Burn", {ch::PT28, ch::PT29_1, ch::PT29_2, ch::ST12_1, ch::ST19_1, kPump1Cmd, kPump2Cmd, ch::WT34}},
-        {"Tanks", {ch::PT04, ch::PT07_1, ch::PT07_2, ch::PT03_1, ch::PT03_2, ch::LT06, ch::LT09}},
-        {"Pumps", {ch::ST12_1, ch::ST12_2, ch::ST19_1, ch::ST19_2, kPump1Cmd, kPump2Cmd, ch::PT18_1, ch::PT20_1}},
-        {"Power", {ch::BUS1, ch::BUS2, ch::IT36_1A, ch::IT36_2A, ch::ET36_1A, ch::ET36_2A}},
-        {"TVC", {ch::ZT40_1, ch::ZT40_2, kTvc1Cmd, kTvc2Cmd}},
-    };
-    return p;
-}
-
 }  // namespace
 
 // ----------------------------------------------------------------- window
@@ -173,34 +136,72 @@ const QVector<Preset>& presets() {
 ViewerWindow::ViewerWindow(const Limits* csvLimits, QWidget* parent) : QMainWindow(parent), csvLimits_(csvLimits) {
     setWindowTitle(QStringLiteral("HELIOS 1 Log Viewer"));
     setAcceptDrops(true);
+    // One dark theme for the whole window: flat panels, an underline on the
+    // open tab, blue for what can be clicked.
     setStyleSheet(QStringLiteral(
-        "QTabWidget::pane { border:0; }"
-        "QTabBar::tab { background:#232a31; color:#b0b8c0; padding:8px 18px; margin-right:2px; border-top-left-radius:6px;"
-        "  border-top-right-radius:6px; font-weight:bold; }"
-        "QTabBar::tab:selected { background:#2f3943; color:#ffffff; }"
-        "QTabBar::tab:hover { color:#ffffff; }"
-        "QTreeWidget { border:1px solid #2e363f; }"
-        "QHeaderView::section { background:#232a31; color:#b0b8c0; padding:4px; border:0; border-right:1px solid #2e363f; }"
-        "QPushButton { background:#2b3138; border:1px solid #3a434d; border-radius:5px; padding:5px 12px; }"
-        "QPushButton:hover { background:#35404a; }"
-        "QLineEdit, QComboBox { background:#15191d; border:1px solid #3a434d; border-radius:5px; padding:4px 6px; }"
-        "QToolBar { background:#1b2025; border:0; spacing:6px; padding:4px; }"
-        "QToolButton { padding:4px 10px; border-radius:5px; }"
-        "QToolButton:hover { background:#2b3138; }"));
+        "QMainWindow, QStackedWidget, QScrollArea, QScrollArea > QWidget > QWidget { background:#111519; }"
+        "QTabWidget::pane { border:0; border-top:1px solid #222a32; top:-1px; }"
+        "QTabBar { qproperty-drawBase:0; }"
+        "QTabBar::tab { background:transparent; color:#8f9aa5; padding:9px 18px 8px 18px; margin-right:4px; font-weight:bold;"
+        "  border:0; border-bottom:3px solid transparent; }"
+        "QTabBar::tab:selected { color:#ffffff; border-bottom:3px solid #2196f3; }"
+        "QTabBar::tab:hover:!selected { color:#dfe6ec; border-bottom:3px solid #2c3640; }"
+        "QTreeWidget, QListWidget, QTextBrowser { background:#161b21; alternate-background-color:#1a2027; border:1px solid #232b34;"
+        "  border-radius:6px; selection-background-color:#1e5f9e; }"
+        "QTreeWidget::item { padding:3px 2px; }"
+        "QTreeView::indicator:unchecked { width:12px; height:12px; border:1px solid #4a5663; border-radius:3px; background:#161b21; }"
+        "QTreeView::indicator:unchecked:hover { border-color:#2196f3; }"
+        "QTreeView::indicator:checked { width:12px; height:12px; border:1px solid #2196f3; border-radius:3px; background:#1e88e5; }"
+        "QTreeWidget::item:hover { background:#1f2730; }"
+        "QHeaderView::section { background:#1a2027; color:#8f9aa5; padding:6px 6px; border:0; border-bottom:1px solid #2a333d;"
+        "  font-weight:bold; }"
+        "QPushButton { background:#222a32; color:#dfe6ec; border:1px solid #303a45; border-radius:6px; padding:6px 13px; }"
+        "QPushButton:hover { background:#2a3440; border-color:#3d4a57; }"
+        "QPushButton:pressed { background:#1b2229; }"
+        "QPushButton#segLeft, QPushButton#segRight { padding:7px 16px; font-weight:bold; color:#a8b2bc; }"
+        "QPushButton#segLeft { border-top-right-radius:0; border-bottom-right-radius:0; }"
+        "QPushButton#segRight { border-top-left-radius:0; border-bottom-left-radius:0; border-left:0; }"
+        "QPushButton#segLeft:checked, QPushButton#segRight:checked { background:#1e88e5; border-color:#1e88e5; color:white; }"
+        "QLineEdit, QComboBox { background:#161b21; color:#e6ebf0; border:1px solid #303a45; border-radius:6px; padding:5px 8px; }"
+        "QLineEdit:focus, QComboBox:focus { border-color:#2196f3; }"
+        "QComboBox QAbstractItemView { background:#1a2027; border:1px solid #303a45; selection-background-color:#1e5f9e; }"
+        "QCheckBox { spacing:6px; }"
+        "QLabel#help { background:#152230; color:#c9d4de; border:0; border-left:3px solid #2196f3; border-radius:4px; padding:8px 10px; }"
+        "QToolBar { background:#161b21; border:0; border-bottom:1px solid #222a32; spacing:6px; padding:6px 8px; }"
+        "QToolButton { color:#dfe6ec; padding:6px 12px; border-radius:6px; font-weight:bold; }"
+        "QToolButton:hover { background:#232c35; }"
+        "QToolButton#primary { background:#1e88e5; color:white; }"
+        "QToolButton#primary:hover { background:#2196f3; }"
+        "QScrollBar:vertical { background:transparent; width:10px; margin:2px; }"
+        "QScrollBar::handle:vertical { background:#2f3943; border-radius:4px; min-height:30px; }"
+        "QScrollBar::handle:vertical:hover { background:#41505e; }"
+        "QScrollBar:horizontal { background:transparent; height:10px; margin:2px; }"
+        "QScrollBar::handle:horizontal { background:#2f3943; border-radius:4px; min-width:30px; }"
+        "QScrollBar::add-line, QScrollBar::sub-line { width:0; height:0; }"
+        "QScrollBar::add-page, QScrollBar::sub-page { background:transparent; }"
+        "QSplitter::handle { background:#111519; }"
+        "QStatusBar { background:#161b21; color:#8f9aa5; border-top:1px solid #222a32; }"
+        "QToolTip { background:#1f2730; color:#e6ebf0; border:1px solid #3d4a57; padding:6px; }"));
 
     auto* tb = addToolBar(QStringLiteral("File"));
     tb->setMovable(false);
-    QAction* open = tb->addAction(QStringLiteral("📂  Open log…"), this, &ViewerWindow::openDialog);
+    auto* brand = new QLabel(QStringLiteral("<span style='color:#2196f3; font-weight:900;'>HELIOS 1</span>"
+                                            "<span style='color:#8f9aa5;'>&nbsp; LOG VIEWER&nbsp;&nbsp;&nbsp;</span>"));
+    tb->addWidget(brand);
+    QAction* open = tb->addAction(QStringLiteral("Open log…"), this, &ViewerWindow::openDialog);
     open->setShortcut(QKeySequence::Open);
-    QAction* add = tb->addAction(QStringLiteral("➕  Add to Compare…"), this, &ViewerWindow::addCompareDialog);
+    open->setToolTip(QStringLiteral("Open an SD log or a CSV recording (Ctrl+O)"));
+    QAction* add = tb->addAction(QStringLiteral("Add to Compare…"), this, &ViewerWindow::addCompareDialog);
     add->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+O")));
-    QAction* save = tb->addAction(QStringLiteral("💾  Save report…"), this, &ViewerWindow::saveReport);
+    QAction* save = tb->addAction(QStringLiteral("Save report (PDF)…"), this, &ViewerWindow::saveReport);
     save->setShortcut(QKeySequence::Save);
+    save->setToolTip(QStringLiteral("A4 PDF: the result, every problem, the plots, the limits and every channel (Ctrl+S)"));
+    if (QWidget* b = tb->widgetForAction(save)) b->setObjectName(QStringLiteral("primary"));
     auto* spacer = new QWidget;
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     tb->addWidget(spacer);
     auto* safe = new QLabel(QStringLiteral("Reads files only · opens no network port  "));
-    safe->setStyleSheet(QStringLiteral("color:#8a949e;"));
+    safe->setStyleSheet(QStringLiteral("color:#6f7b87;"));
     tb->addWidget(safe);
 
     stack_ = new QStackedWidget;
@@ -212,21 +213,22 @@ ViewerWindow::ViewerWindow(const Limits* csvLimits, QWidget* parent) : QMainWind
     pl->setSpacing(8);
     auto* head = new QWidget;
     head->setObjectName(QStringLiteral("head"));
-    head->setStyleSheet(QStringLiteral("QWidget#head { background:#232a31; border-radius:8px; }"));
+    head_ = head;
     auto* hl = new QHBoxLayout(head);
-    hl->setContentsMargins(16, 10, 16, 10);
+    hl->setContentsMargins(18, 12, 18, 12);
     auto* titles = new QVBoxLayout;
     headTitle_ = new QLabel;
-    headTitle_->setStyleSheet(QStringLiteral("font-size:20px; font-weight:bold;"));
+    headTitle_->setStyleSheet(QStringLiteral("font-size:21px; font-weight:bold; color:#ffffff; background:transparent;"));
     headInfo_ = new QLabel;
-    headInfo_->setStyleSheet(QStringLiteral("color:#b0b8c0;"));
+    headInfo_->setStyleSheet(QStringLiteral("color:#8f9aa5; background:transparent;"));
     titles->addWidget(headTitle_);
     titles->addWidget(headInfo_);
     hl->addLayout(titles, 1);
     verdict_ = new QLabel;
     verdict_->setWordWrap(true);
+    verdict_->setTextFormat(Qt::PlainText);
     verdict_->setMaximumWidth(760);
-    verdict_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    verdict_->setAlignment(Qt::AlignCenter);
     hl->addWidget(verdict_, 2);
     pl->addWidget(head);
 
@@ -359,7 +361,16 @@ void ViewerWindow::dropEvent(QDropEvent* e) {
 }
 
 void ViewerWindow::showTab(int index) {
-    if (!logs_.empty()) tabs_->setCurrentIndex(index);
+    if (logs_.empty()) return;
+    if (index == TabCompare + 1) {  // Plots, X–Y (the screenshots in docs/VIEWER.md)
+        tabs_->setCurrentIndex(TabPlots);
+        plotModes_->button(1)->setChecked(true);
+        plotStack_->setCurrentIndex(1);
+        xyPreset_->setCurrentIndex(2);
+        emit xyPreset_->activated(2);
+        return;
+    }
+    tabs_->setCurrentIndex(index);
 }
 
 void ViewerWindow::showMain() {
@@ -376,7 +387,16 @@ void ViewerWindow::showMain() {
     if (d.startUnixMs) info += QStringLiteral(" · %1").arg(QDateTime::fromMSecsSinceEpoch(d.startUnixMs).toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
     headInfo_->setText(info);
     const QColor vc = d.verdictLevel() == 2 ? kCritical : d.verdictLevel() == 1 ? kWarning : kGood;
-    verdict_->setText(QStringLiteral("<span style='font-size:16px; font-weight:bold; color:%1;'>%2</span>").arg(vc.name(), esc(d.verdict())));
+    const QString mark = d.verdictLevel() == 2 ? QStringLiteral("✖") : d.verdictLevel() == 1 ? QStringLiteral("⚠") : QStringLiteral("✔");
+    verdict_->setText(QStringLiteral("%1  %2").arg(mark, d.verdict()));
+    verdict_->setStyleSheet(QStringLiteral("font-size:15px; font-weight:bold; color:%1; background:rgba(%2,%3,%4,38); border:1px solid rgba(%2,%3,%4,110);"
+                                           " border-radius:8px; padding:9px 16px;")
+                                .arg(vc.lighter(115).name())
+                                .arg(vc.red())
+                                .arg(vc.green())
+                                .arg(vc.blue()));
+    head_->setStyleSheet(QStringLiteral("QWidget#head { background:#1a2027; border:1px solid #232b34; border-left:4px solid %1; border-radius:8px; }")
+                             .arg(vc.name()));
     statusBar()->showMessage(d.path);
 
     fillSummary();
@@ -386,7 +406,8 @@ void ViewerWindow::showMain() {
     fillLimits();
     picker_->setLog(&d);
     plot_->setStateLog(&d);
-    picker_->setChecked(presets()[d.t0 >= 0 ? 0 : 1].series);
+    showPreset(d.t0 >= 0 ? 0 : 1);
+    xy_->setLog(&d);
     markerT_ = -1;
     fromT0_->setEnabled(d.t0 >= 0);
     fromT0_->setChecked(d.t0 >= 0);
@@ -728,21 +749,32 @@ QWidget* ViewerWindow::buildPlots() {
     auto* left = new QWidget;
     auto* ll = new QVBoxLayout(left);
     ll->setContentsMargins(4, 8, 4, 4);
-    ll->addWidget(heading(QStringLiteral("QUICK SETS")));
+    ll->addWidget(heading(QStringLiteral("QUICK SETS  ·  hover for what each shows")));
     auto* pre = new QGridLayout;
     pre->setSpacing(4);
     int k = 0;
     for (const Preset& p : presets()) {
-        auto* b = flatButton(QString::fromUtf8(p.name));
-        const QVector<int> s = p.series;
-        connect(b, &QPushButton::clicked, this, [this, s] { picker_->setChecked(s); });
+        auto* b = flatButton(p.name, QStringLiteral("<b>%1</b><br>%2<br><br><i>Look for:</i> %3").arg(p.name.toHtmlEscaped(), p.what.toHtmlEscaped(),
+                                                                                                    p.lookFor.toHtmlEscaped()));
+        const int index = k;
+        connect(b, &QPushButton::clicked, this, [this, index] { showPreset(index); });
         pre->addWidget(b, k / 3, k % 3);
         ++k;
     }
     auto* clear = flatButton(QStringLiteral("Clear"));
-    connect(clear, &QPushButton::clicked, this, [this] { picker_->setChecked({}); });
+    connect(clear, &QPushButton::clicked, this, [this] {
+        picker_->setChecked({});
+        presetHelp_->clear();
+        presetHelp_->hide();
+    });
     pre->addWidget(clear, k / 3, k % 3);
     ll->addLayout(pre);
+    presetHelp_ = new QLabel;
+    presetHelp_->setObjectName(QStringLiteral("help"));
+    presetHelp_->setWordWrap(true);
+    presetHelp_->setTextFormat(Qt::RichText);
+    presetHelp_->hide();
+    ll->addWidget(presetHelp_);
     ll->addWidget(heading(QStringLiteral("CHANNELS  ·  tick to plot")));
     picker_ = new ChannelPicker;
     ll->addWidget(picker_, 1);
@@ -751,6 +783,34 @@ QWidget* ViewerWindow::buildPlots() {
     auto* right = new QWidget;
     auto* rl = new QVBoxLayout(right);
     rl->setContentsMargins(4, 8, 4, 4);
+
+    // Against time | X–Y
+    auto* modeBar = new QHBoxLayout;
+    modeBar->setSpacing(0);
+    auto* timeMode = new QPushButton(QStringLiteral("Against time"));
+    auto* xyMode = new QPushButton(QStringLiteral("X–Y: one against another"));
+    timeMode->setObjectName(QStringLiteral("segLeft"));
+    xyMode->setObjectName(QStringLiteral("segRight"));
+    for (QPushButton* b : {timeMode, xyMode}) {
+        b->setCheckable(true);
+        b->setCursor(Qt::PointingHandCursor);
+        modeBar->addWidget(b);
+    }
+    timeMode->setChecked(true);
+    auto* modes = plotModes_ = new QButtonGroup(right);
+    modes->setExclusive(true);
+    modes->addButton(timeMode, 0);
+    modes->addButton(xyMode, 1);
+    modeBar->addStretch(1);
+    rl->addLayout(modeBar);
+
+    plotStack_ = new QStackedWidget;
+    rl->addWidget(plotStack_, 1);
+
+    // Page 0: against time.
+    auto* timePage = new QWidget;
+    auto* tl = new QVBoxLayout(timePage);
+    tl->setContentsMargins(0, 6, 0, 0);
     auto* bar = new QHBoxLayout;
     auto* all = flatButton(QStringLiteral("Whole log"), QStringLiteral("Double-click on the plot does the same"));
     auto* burn = flatButton(QStringLiteral("Burn"), QStringLiteral("T-3 s to 4 s after the end of the burn"));
@@ -760,21 +820,64 @@ QWidget* ViewerWindow::buildPlots() {
     limitLines_ = new QCheckBox(QStringLiteral("Abort limits"));
     limitLines_->setChecked(true);
     auto* hint = new QLabel(QStringLiteral("wheel: zoom · drag: move · right-drag: zoom to span · double-click: whole log"));
-    hint->setStyleSheet(QStringLiteral("color:#8a949e;"));
+    hint->setStyleSheet(QStringLiteral("color:#7d8894;"));
     for (QWidget* x : {static_cast<QWidget*>(all), static_cast<QWidget*>(burn), static_cast<QWidget*>(in), static_cast<QWidget*>(out)}) bar->addWidget(x);
     bar->addSpacing(12);
     bar->addWidget(fromT0_);
     bar->addWidget(limitLines_);
     bar->addStretch(1);
     bar->addWidget(hint);
-    rl->addLayout(bar);
+    tl->addLayout(bar);
     plot_ = new TimePlot;
-    rl->addWidget(plot_, 1);
+    tl->addWidget(plot_, 1);
+    plotStack_->addWidget(timePage);
+
+    // Page 1: X–Y.
+    auto* xyPage = new QWidget;
+    auto* xl = new QVBoxLayout(xyPage);
+    xl->setContentsMargins(0, 6, 0, 0);
+    auto* xbar = new QHBoxLayout;
+    xyPreset_ = new QComboBox;
+    xyPreset_->addItem(QStringLiteral("Ready-made…"));
+    for (const XyPreset& p : xyPresets()) xyPreset_->addItem(p.name);
+    xyX_ = new QComboBox;
+    xyY_ = new QComboBox;
+    for (int s = 0; s < kSeriesCount; ++s) {
+        xyX_->addItem(seriesLabel(s), s);
+        xyY_->addItem(seriesLabel(s), s);
+    }
+    for (QComboBox* c : {xyX_, xyY_}) {
+        c->setMaxVisibleItems(24);
+        c->setMinimumContentsLength(22);
+        c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    }
+    xyDiag_ = new QCheckBox(QStringLiteral("y = x line"));
+    xbar->addWidget(xyPreset_);
+    xbar->addSpacing(10);
+    xbar->addWidget(new QLabel(QStringLiteral("X")));
+    xbar->addWidget(xyX_, 1);
+    xbar->addWidget(new QLabel(QStringLiteral("Y")));
+    xbar->addWidget(xyY_, 1);
+    xbar->addWidget(xyDiag_);
+    xl->addLayout(xbar);
+    xySpan_ = new QLabel;
+    xySpan_->setStyleSheet(QStringLiteral("color:#7d8894;"));
+    xl->addWidget(xySpan_);
+    xy_ = new XYPlot;
+    xl->addWidget(xy_, 1);
+    xyHelp_ = new QLabel;
+    xyHelp_->setObjectName(QStringLiteral("help"));
+    xyHelp_->setWordWrap(true);
+    xyHelp_->hide();
+    xl->addWidget(xyHelp_);
+    plotStack_->addWidget(xyPage);
+
     split->addWidget(right);
     split->setStretchFactor(0, 0);
     split->setStretchFactor(1, 1);
-    split->setSizes({300, 1200});
+    split->setSizes({320, 1200});
 
+    connect(modes, &QButtonGroup::idClicked, plotStack_, &QStackedWidget::setCurrentIndex);
     connect(picker_, &ChannelPicker::changed, this, &ViewerWindow::updatePlot);
     connect(all, &QPushButton::clicked, plot_, &TimePlot::fitAll);
     connect(burn, &QPushButton::clicked, this, [this] {
@@ -790,7 +893,47 @@ QWidget* ViewerWindow::buildPlots() {
     connect(out, &QPushButton::clicked, this, [this] { plot_->zoom(1.6); });
     connect(fromT0_, &QCheckBox::toggled, this, &ViewerWindow::updatePlot);
     connect(limitLines_, &QCheckBox::toggled, this, &ViewerWindow::updatePlot);
+
+    // X–Y follows the span of the time plot.
+    connect(plot_, &TimePlot::viewChanged, this, [this](double a, double b) {
+        xy_->setSpan(a, b);
+        if (logs_.empty()) return;
+        const LogData& d = *logs_[0];
+        xySpan_->setText(QStringLiteral("Samples from %1 to %2 — the span of the time plot: zoom there (or press Burn) to choose it.")
+                             .arg(d.timeText(std::max(a, 0.0)), d.timeText(std::min(b, d.duration()))));
+    });
+    connect(xyPreset_, &QComboBox::activated, this, [this](int i) {
+        if (i <= 0 || i > xyPresets().size()) return;
+        const XyPreset& p = xyPresets()[i - 1];
+        const QSignalBlocker b1(xyX_), b2(xyY_), b3(xyDiag_);
+        xyX_->setCurrentIndex(p.x);
+        xyY_->setCurrentIndex(p.y);
+        xyDiag_->setChecked(p.diagonal);
+        xy_->setSeries(p.x, p.y);
+        xy_->setDiagonal(p.diagonal);
+        xyHelp_->setText(QStringLiteral("<b>Look for:</b> %1").arg(p.lookFor.toHtmlEscaped()));
+        xyHelp_->show();
+    });
+    auto manual = [this] {
+        xy_->setSeries(xyX_->currentIndex(), xyY_->currentIndex());
+        xy_->setDiagonal(xyDiag_->isChecked());
+        const QSignalBlocker b(xyPreset_);
+        xyPreset_->setCurrentIndex(0);
+        xyHelp_->hide();
+    };
+    connect(xyX_, &QComboBox::activated, this, manual);
+    connect(xyY_, &QComboBox::activated, this, manual);
+    connect(xyDiag_, &QCheckBox::toggled, this, [this](bool on) { xy_->setDiagonal(on); });
     return split;
+}
+
+void ViewerWindow::showPreset(int index) {
+    if (index < 0 || index >= presets().size()) return;
+    const Preset& p = presets()[index];
+    picker_->setChecked(p.series);
+    presetHelp_->setText(QStringLiteral("<b>%1:</b> %2<br><span style='color:#9fd3ff'><b>Look for:</b> %3</span>")
+                             .arg(p.name.toHtmlEscaped(), p.what.toHtmlEscaped(), p.lookFor.toHtmlEscaped()));
+    presetHelp_->show();
 }
 
 void ViewerWindow::updatePlot() {
@@ -817,6 +960,8 @@ void ViewerWindow::plotSpan(double t0, double t1, const QVector<int>& add, doubl
     markerT_ = marker;
     updatePlot();
     tabs_->setCurrentIndex(TabPlots);
+    plotModes_->button(0)->setChecked(true);
+    plotStack_->setCurrentIndex(0);
     plot_->setView(t0, t1);
     plot_->setFocus();
 }
@@ -1233,14 +1378,28 @@ QString ViewerWindow::summaryHtml(bool) const {
 void ViewerWindow::saveReport() {
     if (logs_.empty()) return;
     const QFileInfo fi(logs_[0]->path);
+    QString filter = QStringLiteral("PDF report with plots (*.pdf)");
     const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("Save the report"),
-                                                      fi.absoluteDir().filePath(fi.completeBaseName() + QStringLiteral("_report.html")),
-                                                      QStringLiteral("HTML (*.html)"));
+                                                      fi.absoluteDir().filePath(fi.completeBaseName() + QStringLiteral("_report.pdf")),
+                                                      QStringLiteral("PDF report with plots (*.pdf);;Web page, no plots (*.html)"), &filter);
     if (path.isEmpty()) return;
-    QFile f(path);
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate) || f.write(summaryHtml(true).toUtf8()) < 0 || !f.flush()) {
-        QMessageBox::warning(this, QStringLiteral("HELIOS 1 Log Viewer"), QStringLiteral("Cannot write %1: %2").arg(path, f.errorString()));
+    const bool html = path.endsWith(QStringLiteral(".html"), Qt::CaseInsensitive) || path.endsWith(QStringLiteral(".htm"), Qt::CaseInsensitive);
+    QString why;
+    bool ok;
+    if (html) {
+        QFile f(path);
+        ok = f.open(QIODevice::WriteOnly | QIODevice::Truncate) && f.write(summaryHtml(true).toUtf8()) >= 0 && f.flush();
+        if (!ok) why = f.errorString();
+    } else {
+        statusBar()->showMessage(QStringLiteral("Writing the PDF report …"));
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        ok = writePdfReport(*logs_[0], path, &why);
+        QApplication::restoreOverrideCursor();
+    }
+    if (!ok) {
+        QMessageBox::warning(this, QStringLiteral("HELIOS 1 Log Viewer"), QStringLiteral("Cannot write %1: %2").arg(path, why));
+        statusBar()->clearMessage();
         return;
     }
-    statusBar()->showMessage(QStringLiteral("Report saved: %1 (open it in a browser, print it as PDF)").arg(path), 8000);
+    statusBar()->showMessage(QStringLiteral("Report saved: %1").arg(QDir::toNativeSeparators(path)), 10000);
 }

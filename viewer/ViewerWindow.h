@@ -1,7 +1,8 @@
 // helios1-viewer main window. Tabs:
 //   Summary   how the test ended, key numbers, the states, the worst problems
 //   Problems  every finding, filtered by severity / kind / text; "show on plot"
-//   Plots     any channels against time, zoomable, with states and limits
+//   Plots     any channels against time, zoomable, with states and limits;
+//             or one value against another (X–Y)
 //   Events    the PCU's events, commands, messages and link statistics
 //   Channels  min / max / mean of every channel (whole log and during the burn)
 //   Limits    every abort limit and how close the test came to it
@@ -16,6 +17,7 @@
 
 #include "helios/limits.h"
 
+class QButtonGroup;
 class QCheckBox;
 class QComboBox;
 class QLabel;
@@ -33,6 +35,7 @@ class LogData;
 class StateTimeline;
 class Tile;
 class TimePlot;
+class XYPlot;
 struct Finding;
 }  // namespace viewer
 
@@ -77,6 +80,7 @@ private:
     void fillCompareList();
     QString logName(size_t i) const;  // "LOG0001", with the session when two logs share a name
     void updatePlot();
+    void showPreset(int index);  // Plots tab: a quick set and what it shows
     void updateCompare();
     void showFinding(int index);
     // Plots tab: these series (added to what is plotted), the view around t0..t1.
@@ -88,6 +92,7 @@ private:
 
     QStackedWidget* stack_;
     QTabWidget* tabs_;
+    QWidget* head_;
     QLabel* headTitle_;
     QLabel* headInfo_;
     QLabel* verdict_;
@@ -113,6 +118,16 @@ private:
     QCheckBox* fromT0_;
     QCheckBox* limitLines_;
     double markerT_ = -1;
+    QLabel* presetHelp_;
+    QStackedWidget* plotStack_;
+    QButtonGroup* plotModes_;
+    viewer::XYPlot* xy_;
+    QComboBox* xyPreset_;
+    QComboBox* xyX_;
+    QComboBox* xyY_;
+    QCheckBox* xyDiag_;
+    QLabel* xySpan_;
+    QLabel* xyHelp_;
 
     // Events
     QVector<QCheckBox*> eventKinds_;

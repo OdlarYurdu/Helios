@@ -14,6 +14,7 @@
 #include "../gui/Format.h"
 #include "../gui/Recorder.h"
 #include "LogData.h"
+#include "Presets.h"
 #include "plant/plant.h"
 #include "helios/pcu_runtime.h"
 #include "helios/redlines.h"
@@ -714,6 +715,28 @@ TEST(the_console_csv_tells_the_same_story) {
     CHECK(d.limitsText.startsWith(QStringLiteral("built-in values")));
     CHECK(find(d, QStringLiteral("A CSV, not the PCU's SD log")) != nullptr);
     CHECK(d.missingSamples == 0);  // a CSV is 50 Hz: no "late loop" from it
+}
+
+// The plots draw one lane per unit: a command in another unit than its sensor
+// put the TVC position and its command on two scales (TVC command was "deg",
+// ZT-40 "°"), so the plot could not show one following the other.
+TEST(every_quick_set_plots_real_series_and_a_command_shares_its_sensor_unit) {
+    using namespace viewer;
+    CHECK(seriesUnit(kTvc1Cmd) == seriesUnit(ch::ZT40_1));
+    CHECK(seriesUnit(kTvc2Cmd) == seriesUnit(ch::ZT40_2));
+    CHECK(seriesUnit(kPump1Cmd) == seriesUnit(ch::ST12_1));
+    CHECK(seriesUnit(kPump2Cmd) == seriesUnit(ch::ST19_1));
+    for (const Preset& p : presets()) {
+        CHECK(!p.series.isEmpty() && !p.what.isEmpty() && !p.lookFor.isEmpty());
+        for (int s : p.series) CHECK(s >= 0 && s < kSeriesCount);
+        if (p.name == QStringLiteral("TVC"))
+            for (int s : p.series) CHECK(seriesUnit(s) == seriesUnit(ch::ZT40_1));  // one lane
+    }
+    for (const XyPreset& x : xyPresets()) {
+        CHECK(x.x >= 0 && x.x < kSeriesCount && x.y >= 0 && x.y < kSeriesCount && x.x != x.y);
+        CHECK(!x.lookFor.isEmpty());
+        if (x.diagonal) CHECK(seriesUnit(x.x) == seriesUnit(x.y));  // y = x needs one scale
+    }
 }
 
 TEST(a_file_that_is_not_a_log_is_refused_with_a_reason) {

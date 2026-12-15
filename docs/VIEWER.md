@@ -28,18 +28,35 @@ Drag several files at once: the first is shown, the rest go to **Compare**.
 |---|---|
 | **Summary** | How the test ended (completed, or ABORTED in which state, hot or cold, why), burn time, chamber pressure, pump speeds, thrust, the state sequence (click a state to plot it), what happened in order, the most important problems. |
 | **Problems** | Every problem found, critical first: filter by severity, kind or text; the details below; **Show on the plot** jumps to that moment with the channel drawn. |
-| **Plots** | Pick channels (search, or the quick sets Burn, Tanks, Pumps, Power, TVC); one lane per unit, states in the background, the abort limits dashed. Wheel: zoom at the mouse; drag: move; right-drag: zoom to a span; double-click: whole log. The box at the cursor reads every value and its sensor status. |
+| **Plots** | **Against time:** pick channels (search, or the quick sets Burn, Tanks, Pumps, Power, TVC: each says what is on it and what a good test looks like). One lane per unit, titled with what it measures ("pressure, bar(a)"); every line named with tag, name and colour above its lane; states in the background; the abort limits dashed and labelled ("PT-28 abort below 18.2"). Wheel: zoom at the mouse; drag: move; right-drag: zoom to a span; double-click: whole log. The box at the cursor reads every value with its unit and sensor status, and marks each line. **X–Y:** one value against another for the span of the time plot, a dot per sample in the colour of its state (TVC position against its command, pump speed against its command, thrust against Pc, …), the dashed y = x line for a value against its command; hover a dot for its time. |
 | **Events** | Every event, command (and the PCU's answer), limits change, PCU message and data loss, by time. Double-click: plot that moment. |
 | **Channels** | All 78 channels: min, max, mean over the log and during the burn, faulty samples, wiring. Click a header to sort. |
 | **Limits** | Every abort limit: where it is active, its persistence, the closest the value came (margin and % of the sensor range), time near it and over it. Sorted closest first. |
 | **Compare** | Several logs in one plot, one colour each, lined up at T0 (or at the start). |
 
-**Save report…** (Ctrl+S) writes one HTML page (key numbers, sequence,
-problems, limits) to keep with the test record.
+**Save report (PDF)…** (Ctrl+S) writes an A4 PDF to keep with the test
+record: the result and key numbers, the state sequence, what happened, the
+worst problems, every quick set plotted (with what to look for), the X–Y plots
+of the burn, every problem with its numbers, how close every abort limit came,
+and min / max / mean of every channel. Choose *Web page* in the dialog for the
+old one-page HTML (no plots).
 
 ![Problems of the same test](screenshot-viewer-problems.png)
 
 ![Plots: chamber pressure, pump speeds and thrust around T0](screenshot-viewer-plots.png)
+
+![X–Y: LOX pump speed against its command, START below the line, SHUTDOWN above](screenshot-viewer-xy.png)
+
+![The first two pages of the PDF report](screenshot-viewer-report.png)
+
+### Speed
+
+A plot is drawn once into a picture and drawn again only when what it shows
+changes; moving the mouse redraws the cursor alone. Lines are 1 px cosmetic
+pens. On the simulator's 60 s log with the Burn set (8 lines), at 1600 × 800:
+a full redraw takes about 16 ms (0.40 s in v0.9.17, where a wide
+antialiased pen froze the window while the mouse moved), a cursor move
+about 1.6 ms.
 
 ## What it reports
 
@@ -67,16 +84,21 @@ Gaps in SAFE are not reported: the PCU logs SAFE at 50 Hz by design
 ```bash
 helios1-viewer --check LOG0001.H1L               # the summary and every problem as text
 helios1-viewer --check run.csv --limits helios1-limits.txt
-helios1-viewer LOG0001.H1L --tab 2 --size 1600x1000 --screenshot plots.png
+helios1-viewer LOG0001.H1L --tab 2 --size 1600x1000 --screenshot plots.png   # --tab 7: Plots, X–Y
+helios1-viewer LOG0001.H1L --report LOG0001_report.pdf   # the PDF report
 ```
 
-`--check` exits 0 when the file was read, 1 when it could not be read.
-CI runs it on the simulator's heartbeat-loss log (`tools/ci/sim_toolchain.sh`).
+`--check` and `--report` exit 0 when done, 1 when the file could not be read
+or written, 2 for a wrong command line. CI runs both on the simulator's
+heartbeat-loss log (`tools/ci/sim_toolchain.sh`: the hot abort must be named,
+the PDF must have its pages).
 
 ## Source
 
 `viewer/LogData.cpp` reads the file and finds the problems (Qt Core only;
 tested by `tests/test_viewer_log.cpp` with logs written by the PCU's own
 runtime and the stand model, and a CSV written by the console's own
-recorder). `viewer/TimePlot.cpp` is the plot, `viewer/ViewerWindow.cpp` the
-window.
+recorder). `viewer/TimePlot.cpp` is the plot against time, `viewer/XYPlot.cpp`
+the X–Y plot, `viewer/Presets.h` the quick sets and what to look for,
+`viewer/Report.cpp` the PDF (Qt's own PDF writer), `viewer/ViewerWindow.cpp`
+the window.

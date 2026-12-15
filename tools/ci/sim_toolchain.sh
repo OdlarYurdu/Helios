@@ -59,6 +59,16 @@ if [ -x "$build/helios1-viewer" ]; then
     echo "ok      viewer: hot abort in MAINSTAGE, heartbeat"
     QT_QPA_PLATFORM=offscreen "$build/helios1-viewer" "$hlog" --tab 2 --size 1600x1000 \
         --screenshot "$work/hbloss/viewer_plots.png"
+    # The PDF report (Save report): a real PDF with the plot pages.
+    QT_QPA_PLATFORM=offscreen "$build/helios1-viewer" "$hlog" --report "$work/hbloss/report.pdf"
+    python3 - "$work/hbloss/report.pdf" <<'EOF'
+import sys
+data = open(sys.argv[1], "rb").read()
+pages = data.count(b"/Type /Page") - data.count(b"/Type /Pages")
+ok = data.startswith(b"%PDF-") and pages >= 6 and len(data) > 100_000
+print(("ok      " if ok else "FAILED  ") + f"viewer: PDF report, {pages} pages, {len(data) // 1024} kB")
+sys.exit(0 if ok else 1)
+EOF
 fi
 
 python3 - "$work" <<'EOF'

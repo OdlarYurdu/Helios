@@ -2,6 +2,36 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+- **Log viewer: the plots no longer freeze, say what they show, and the report
+  is a PDF.** Reported on Windows: the Plots tab hung while the mouse moved,
+  the TVC set most of all, and a plot did not say what depended on what.
+  - Speed: one paint of the Burn set took 0.40 s (a 1.5 px antialiased pen is
+    Qt's slow path) and every mouse move painted it all again. Now the plot is
+    kept as a picture and the mouse redraws the cursor alone: 16 ms for a full
+    redraw, 1.6 ms for a cursor move (60 s log, 1600 × 800).
+  - TVC: the command was in "deg", ZT-40 in "°", so position and command were
+    on two scales in two lanes. Now one unit, one lane. Test
+    `every_quick_set_plots_real_series_and_a_command_shares_its_sensor_unit`
+    (fails on the old unit).
+  - Clarity: each line is named with tag and name above its lane; lanes say
+    what they measure ("pressure, bar(a)"); the time axis says from where;
+    abort limits read "PT-28 abort below 18.2"; the cursor box gives each
+    value with its unit and marks it on its line; each quick set says what is
+    on it and what a good test looks like.
+  - X–Y plots: one value against another for the time span shown (TVC and
+    pumps against their command with the y = x line, thrust against Pc, …),
+    dots coloured by state, hover for the time.
+  - **Save report (PDF)**: A4 with the result, key numbers, sequence, the worst
+    problems, every quick set and the X–Y plots of the burn, every problem,
+    abort limit margins and channel statistics. `--report FILE.pdf` writes it
+    without a window; CI checks it. HTML is still offered.
+  - A darker, flatter look: tabs underlined, the result as a coloured card,
+    key numbers with a coloured edge, Save report as the main button.
+  Checked under ASan + UBSan (SD logs with and without a burn, an abort,
+  console and decoder CSVs). 274 tests in 11 programs.
+
 ## v0.9.17 — 15 Dec — Log viewer
 
 Protocol **v10**, SD log format **4** and the settings keys as in v0.9.16: the

@@ -158,7 +158,7 @@ QString seriesUnit(int s) {
         case kPump1Cmd:
         case kPump2Cmd: return QStringLiteral("krpm");
         case kTvc1Cmd:
-        case kTvc2Cmd: return QStringLiteral("deg");
+        case kTvc2Cmd: return QString::fromUtf8(unitText(Unit::Deg));  // as ZT-40: one lane for position and command
         case kFt14Level: return QStringLiteral("L/s");
         default: return {};
     }

@@ -1,12 +1,14 @@
 #include "TimePlot.h"
 
+#include <QHash>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPainterPath>
+#include <QResizeEvent>
 #include <QWheelEvent>
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
 
 #include "../gui/Format.h"
@@ -17,12 +19,8 @@ using namespace helios;
 namespace viewer {
 
 namespace {
-const QColor kBg(0x17, 0x1b, 0x20);
-const QColor kLaneBg(0x1b, 0x20, 0x26);
-const QColor kGrid(0x2c, 0x33, 0x3b);
-const QColor kText(0xb0, 0xb8, 0xc0);
-const QColor kLimit(0xff, 0x52, 0x52);
-constexpr double kLeft = 66, kRight = 14, kTop = 24, kBottom = 26, kLaneGap = 10;
+constexpr double kLeft = 70, kRight = 14, kTop = 24, kBottom = 40, kLaneGap = 12;
+constexpr double kLegendRow = 18;
 
 // 1, 2 or 5 times a power of ten, about span / n.
 double niceStep(double span, int n) {
@@ -57,7 +55,51 @@ QString valueText(int series, double v) {
     if (series >= 0 && series < kChannelCount) return fmt::value(series, static_cast<float>(v));
     return QStringLiteral("%1 %2").arg(v, 0, 'f', 2).arg(seriesUnit(series));
 }
+
+// What a lane measures, from its unit: "pressure, bar(a)".
+QString laneTitle(const QString& unit) {
+    static const QHash<QString, QString> what = {
+        {QStringLiteral("bar"), QStringLiteral("pressure")},       {QStringLiteral("bar(a)"), QStringLiteral("pressure")},
+        {QStringLiteral("°C"), QStringLiteral("temperature")},     {QStringLiteral("%"), QStringLiteral("level")},
+        {QStringLiteral("L/s"), QStringLiteral("flow")},           {QStringLiteral("krpm"), QStringLiteral("speed")},
+        {QStringLiteral("g rms"), QStringLiteral("vibration")},    {QStringLiteral("kN"), QStringLiteral("force")},
+        {QStringLiteral("A"), QStringLiteral("current")},          {QStringLiteral("V"), QStringLiteral("voltage")},
+        {QStringLiteral("°"), QStringLiteral("angle")},            {QStringLiteral("bar rms"), QStringLiteral("pressure ripple")},
+        {QStringLiteral("wet"), QStringLiteral("level switch")},
+    };
+    const QString w = what.value(unit);
+    return w.isEmpty() ? unit : QStringLiteral("%1, %2").arg(w, unit);
+}
+
+// On paper the light screen colours are too pale.
+QColor ink(const QColor& c, bool print) { return print ? c.darker(150) : c; }
+
+// One legend row after another: calls place(trace index, x, row) for each
+// trace of the lane; returns the rows used.
+int legendRows(const QFontMetricsF& fm, const QVector<int>& traces, const std::function<QString(int)>& text, double width,
+               const std::function<void(int, double, int)>& place) {
+    double x = 0;
+    int row = 0;
+    for (int k : traces) {
+        const double w = fm.horizontalAdvance(text(k)) + 26;
+        if (x > 0 && x + w > width) {
+            x = 0;
+            ++row;
+        }
+        if (place) place(k, x, row);
+        x += w + 6;
+    }
+    return traces.isEmpty() ? 0 : row + 1;
+}
 }  // namespace
+
+TimePlot::Palette TimePlot::palette(Theme t) {
+    if (t == Theme::Print)
+        return {Qt::white, QColor(0xfa, 0xfb, 0xfc), QColor(0xe3, 0xe7, 0xeb), QColor(0xb8, 0xc0, 0xc8), QColor(0x45, 0x4e, 0x57),
+                QColor(0x1b, 0x1f, 0x24), QColor(0xd3, 0x2f, 0x2f), QColor(0xff, 0xff, 0xff, 235), QColor(0xff, 0xff, 0xff, 0), true};
+    return {QColor(0x14, 0x18, 0x1d), QColor(0x19, 0x1e, 0x24), QColor(0x2a, 0x31, 0x39), QColor(0x33, 0x3c, 0x46), QColor(0xa8, 0xb2, 0xbc),
+            QColor(0xe6, 0xeb, 0xf0), QColor(0xff, 0x52, 0x52), QColor(0x14, 0x18, 0x1d, 225), QColor(0x14, 0x18, 0x1d, 0), false};
+}
 
 TimePlot::TimePlot(QWidget* parent) : QWidget(parent) {
     setAttribute(Qt::WA_OpaquePaintEvent);
@@ -66,10 +108,42 @@ TimePlot::TimePlot(QWidget* parent) : QWidget(parent) {
     setCursor(Qt::CrossCursor);
 }
 
+void TimePlot::invalidate() {
+    dirty_ = true;
+    update();
+}
+
 void TimePlot::setTraces(const QVector<Trace>& traces) {
     traces_ = traces;
     layoutLanes();
-    update();
+    invalidate();
+}
+
+void TimePlot::setStateLog(const LogData* log, double offset) {
+    stateLog_ = log;
+    stateOffset_ = offset;
+    invalidate();
+}
+
+void TimePlot::setMarkers(const QVector<Marker>& m) {
+    markers_ = m;
+    invalidate();
+}
+
+void TimePlot::setAxis(double origin, bool timeFromT0) {
+    origin_ = origin;
+    tAxis_ = timeFromT0;
+    invalidate();
+}
+
+void TimePlot::setLimitLines(bool on) {
+    limitLines_ = on;
+    invalidate();
+}
+
+void TimePlot::setEmptyText(const QString& text) {
+    emptyText_ = text;
+    invalidate();
 }
 
 void TimePlot::layoutLanes() {
@@ -85,6 +159,8 @@ void TimePlot::layoutLanes() {
         it->traces << i;
     }
 }
+
+QString TimePlot::traceLabel(const Trace& tr) const { return tr.label.isEmpty() ? seriesLabel(tr.series) : tr.label; }
 
 double TimePlot::fullStart() const {
     double s = 1e300;
@@ -113,7 +189,7 @@ void TimePlot::setView(double x0, double x1) {
     const double mid = (x0 + x1) / 2;
     x0_ = mid - span / 2;
     x1_ = mid + span / 2;
-    update();
+    invalidate();
     emit viewChanged(x0_, x1_);
 }
 
@@ -122,7 +198,7 @@ void TimePlot::fitAll() {
     const double pad = std::max((b - a) * 0.01, 0.001);
     x0_ = a - pad;
     x1_ = b + pad;
-    update();
+    invalidate();
     emit viewChanged(x0_, x1_);
 }
 
@@ -131,7 +207,9 @@ void TimePlot::zoom(double factor) {
     setView(mid - half, mid + half);
 }
 
-QRectF TimePlot::plotArea() const { return QRectF(kLeft, kTop, width() - kLeft - kRight, height() - kTop - kBottom); }
+QRectF TimePlot::plotArea() const {
+    return QRectF(kLeft, kTop, canvas_.width() - kLeft - kRight, canvas_.height() - kTop - kBottom);
+}
 
 double TimePlot::xToPixel(double x) const {
     const QRectF a = plotArea();
@@ -182,88 +260,142 @@ void TimePlot::autoscale(Lane& lane) const {
     lane.hi = hi;
 }
 
+QImage TimePlot::render(const QSize& size, double scale, Theme theme) {
+    const QSizeF keepCanvas = canvas_;
+    const QVector<Lane> keepLanes = lanes_;
+    const double keepCols = colScale_;
+    canvas_ = size;
+    colScale_ = scale;
+    QImage img(QSize(qRound(size.width() * scale), qRound(size.height() * scale)), QImage::Format_ARGB32_Premultiplied);
+    img.setDevicePixelRatio(scale);
+    {
+        QPainter p(&img);
+        QFont f = font();
+        f.setPointSizeF(9);
+        drawBase(p, palette(theme), f);
+    }
+    canvas_ = keepCanvas;
+    lanes_ = keepLanes;
+    colScale_ = keepCols;
+    return img;
+}
+
+void TimePlot::resizeEvent(QResizeEvent* e) {
+    dirty_ = true;
+    QWidget::resizeEvent(e);
+}
+
 void TimePlot::paintEvent(QPaintEvent*) {
+    canvas_ = size();
+    const qreal dpr = devicePixelRatioF();
+    const QSize px(qRound(width() * dpr), qRound(height() * dpr));
+    if (dirty_ || base_.size() != px) {
+        base_ = QPixmap(px);
+        base_.setDevicePixelRatio(dpr);
+        colScale_ = dpr;
+        QPainter bp(&base_);
+        drawBase(bp, palette(Theme::Screen), font());
+        dirty_ = false;
+    }
     QPainter p(this);
+    p.drawPixmap(0, 0, base_);
+    drawOverlay(p, font());
+}
+
+void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
     p.setRenderHint(QPainter::Antialiasing, true);
-    p.fillRect(rect(), kBg);
+    p.setRenderHint(QPainter::TextAntialiasing, true);
+    p.fillRect(QRectF(QPointF(0, 0), canvas_), pal.bg);
     const QRectF area = plotArea();
-    QFont small = font();
-    small.setPointSizeF(small.pointSizeF() * 0.85);
+    QFont small = font;
+    small.setPointSizeF(font.pointSizeF() * 0.9);
     QFont bold = small;
     bold.setBold(true);
     p.setFont(small);
+    const QFontMetricsF fm(small, p.device());
 
     if (traces_.isEmpty() && !stateLog_) {
-        p.setPen(kText);
-        p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap,
-                   emptyText_.isEmpty() ? QStringLiteral("Pick channels on the left") : emptyText_);
+        p.setPen(pal.text);
+        p.drawText(QRectF(QPointF(0, 0), canvas_), Qt::AlignCenter | Qt::TextWordWrap,
+                   emptyText_.isEmpty() ? QStringLiteral("Pick channels on the left, or a quick set") : emptyText_);
         return;
     }
 
-    // Lanes.
+    // Lanes: a legend strip on top, the data below it.
     const int n = std::max(1, static_cast<int>(lanes_.size()));
     const double laneH = (area.height() - kLaneGap * (n - 1)) / n;
+    auto label = [this](int k) { return traceLabel(traces_[k]); };
     for (int i = 0; i < lanes_.size(); ++i) {
-        lanes_[i].rect = QRectF(area.left(), area.top() + i * (laneH + kLaneGap), area.width(), laneH);
-        autoscale(lanes_[i]);
+        Lane& l = lanes_[i];
+        l.box = QRectF(area.left(), area.top() + i * (laneH + kLaneGap), area.width(), laneH);
+        const int rows = legendRows(fm, l.traces, label, l.box.width() - 12, {});
+        const double legendH = std::min(rows * kLegendRow + 4, l.box.height() * 0.45);
+        l.rect = l.box.adjusted(0, legendH, 0, 0);
+        autoscale(l);
     }
 
     // States behind everything, and their names in the ribbon above.
     if (stateLog_) {
         const QRectF ribbon(area.left(), 3, area.width(), kTop - 7);
         p.save();
-        p.setClipRect(QRectF(area.left(), 0, area.width(), height()));
+        p.setClipRect(QRectF(area.left(), 0, area.width(), canvas_.height()));
         for (const StateSpan& s : stateLog_->spans) {
             const double a = xToPixel(s.t0 + stateOffset_), b = xToPixel(s.t1 + stateOffset_);
             if (b < area.left() || a > area.right()) continue;
             QColor c = fmt::stateColor(s.state);
             QColor band = c;
-            band.setAlpha(s.state == State::Safe ? 0 : 34);
+            band.setAlpha(s.state == State::Safe ? 0 : pal.print ? 26 : 30);
             for (const Lane& l : lanes_) p.fillRect(QRectF(a, l.rect.top(), b - a, l.rect.height()), band);
             if (lanes_.isEmpty()) p.fillRect(QRectF(a, area.top(), b - a, area.height()), band);
             const QRectF r(std::max(a, ribbon.left()), ribbon.top(), std::min(b, ribbon.right()) - std::max(a, ribbon.left()),
                            ribbon.height());
-            c.setAlpha(200);
+            c.setAlpha(210);
             p.fillRect(r, c);
             p.setFont(bold);
             p.setPen(Qt::white);
-            if (r.width() > p.fontMetrics().horizontalAdvance(shortState(s.state)) + 6)
+            if (r.width() > QFontMetricsF(bold, p.device()).horizontalAdvance(shortState(s.state)) + 6)
                 p.drawText(r, Qt::AlignCenter, shortState(s.state));
         }
         p.restore();
         p.setFont(small);
     }
 
-    // Time grid and labels.
+    // Lane backgrounds, time grid and labels, the time axis title.
+    for (const Lane& l : lanes_) p.fillRect(l.box, pal.laneBg);
     const double step = niceStep(x1_ - x0_, std::max(2, static_cast<int>(area.width() / 110)));
     const double firstTick = std::ceil((x0_ - (tAxis_ ? origin_ : 0)) / step) * step + (tAxis_ ? origin_ : 0);
     for (double x = firstTick; x <= x1_; x += step) {
         const double px = xToPixel(x);
-        p.setPen(kGrid);
+        p.setPen(QPen(pal.grid, 0));
         for (const Lane& l : lanes_) p.drawLine(QPointF(px, l.rect.top()), QPointF(px, l.rect.bottom()));
-        p.setPen(kText);
-        p.drawText(QRectF(px - 50, area.bottom() + 4, 100, 18), Qt::AlignCenter, xLabel(x, step));
+        p.setPen(pal.text);
+        p.drawText(QRectF(px - 50, area.bottom() + 3, 100, 16), Qt::AlignCenter, xLabel(x, step));
     }
+    p.setPen(pal.text);
+    p.drawText(QRectF(area.left(), area.bottom() + 19, area.width(), 16), Qt::AlignCenter,
+               tAxis_ ? QStringLiteral("time from T0 (ignition), seconds") : QStringLiteral("time from the start of the log, seconds"));
 
-    // Each lane: frame, y grid, limit lines, traces, legend.
+    // Each lane: y grid, unit, limit lines, traces, legend, frame.
     for (const Lane& l : lanes_) {
         const QRectF& r = l.rect;
         auto yOf = [&](double v) { return r.bottom() - (v - l.lo) / (l.hi - l.lo) * r.height(); };
         const double ystep = niceStep(l.hi - l.lo, std::max(2, static_cast<int>(r.height() / 34)));
-        p.setPen(kText);
         for (double v = std::ceil(l.lo / ystep) * ystep; v <= l.hi; v += ystep) {
             const double y = yOf(v);
-            p.setPen(kGrid);
+            p.setPen(QPen(pal.grid, 0));
             p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
-            p.setPen(kText);
-            p.drawText(QRectF(0, y - 8, kLeft - 6, 16), Qt::AlignRight | Qt::AlignVCenter,
+            p.setPen(pal.text);
+            p.drawText(QRectF(18, y - 8, kLeft - 24, 16), Qt::AlignRight | Qt::AlignVCenter,
                        QString::number(std::fabs(v) < ystep / 1000 ? 0.0 : v, 'g', 5));
         }
         p.save();
-        p.translate(10, r.center().y());
+        p.translate(9, r.center().y());
         p.rotate(-90);
-        p.setPen(kText);
-        p.drawText(QRectF(-r.height() / 2, -9, r.height(), 14), Qt::AlignCenter, l.unit);
+        p.setFont(bold);
+        p.setPen(pal.title);
+        const QFontMetricsF fbm(bold, p.device());
+        const QString title = fbm.horizontalAdvance(laneTitle(l.unit)) <= r.height() ? laneTitle(l.unit) : l.unit;  // short lane: the unit
+        p.drawText(QRectF(-r.height() / 2, -8, r.height(), 16), Qt::AlignCenter, fbm.elidedText(title, Qt::ElideRight, r.height()));
         p.restore();
 
         // Abort limits of the channels in this lane (the log's limits).
@@ -282,22 +414,24 @@ void TimePlot::paintEvent(QPaintEvent*) {
                         if (v < l.lo || v > l.hi || drawn.contains(v)) continue;
                         drawn << v;
                         const double y = yOf(v);
-                        p.setPen(QPen(kLimit, 1.2, Qt::DashLine));
+                        QPen pen(pal.limit, 1.2, Qt::DashLine);
+                        p.setPen(pen);
                         p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
-                        const QString text = QStringLiteral("%1 %2 limit %3")
-                                                 .arg(QString::fromUtf8(redlineTag(rl)), side == 0 ? QStringLiteral("low") : QStringLiteral("high"),
+                        const QString text = QStringLiteral("%1 abort %2 %3")
+                                                 .arg(QString::fromUtf8(redlineTag(rl)), side == 0 ? QStringLiteral("below") : QStringLiteral("above"),
                                                       QString::number(v, 'g', 5));
-                        const double w = p.fontMetrics().horizontalAdvance(text) + 8;
+                        const double w = fm.horizontalAdvance(text) + 8;
                         const QRectF box(r.right() - w - 4, side == 0 ? y + 1 : y - 15, w, 14);
-                        p.fillRect(box, QColor(0x17, 0x1b, 0x20, 220));
-                        p.setPen(kLimit);
+                        p.fillRect(box, pal.limitBg);
+                        p.setPen(pal.limit);
                         p.drawText(box, Qt::AlignCenter, text);
                     }
                 }
             }
         }
 
-        // Traces.
+        // Traces: every sample when they fit, else the min and max of each
+        // pixel column (a spike of one sample still shows).
         p.save();
         p.setClipRect(r.adjusted(0, -1, 0, 1));
         for (int k : l.traces) {
@@ -307,20 +441,25 @@ void TimePlot::paintEvent(QPaintEvent*) {
             const auto& v = tr.log->v[static_cast<size_t>(tr.series)];
             const size_t i0 = tr.log->indexAt(x0_ - tr.offset);
             const size_t i1 = std::min(tr.log->indexAt(x1_ - tr.offset) + 1, tr.log->size() - 1);
-            p.setPen(QPen(tr.color, 1.5));
+            // Screen: a cosmetic pen (the fast path). Paper: a little wider.
+            QPen pen(ink(tr.color, pal.print), pal.print ? 1.3 : 0);
+            pen.setCosmetic(!pal.print);
+            pen.setJoinStyle(Qt::RoundJoin);
+            p.setPen(pen);
             QPolygonF line;
             auto flush = [&] {
                 if (line.size() > 1) p.drawPolyline(line);
                 else if (line.size() == 1) p.drawPoint(line.front());
                 line.clear();
             };
-            const bool dense = static_cast<double>(i1 - i0) > 2.5 * r.width();
+            const double cols = colScale_;  // pixel columns per logical pixel
+            const bool dense = static_cast<double>(i1 - i0) > 2.5 * r.width() * cols;
             int col = std::numeric_limits<int>::min();
             double cmin = 0, cmax = 0;
             for (size_t i = i0; i <= i1; ++i) {
                 const float y = v[i];
                 if (!std::isfinite(y)) {
-                    if (dense && col != std::numeric_limits<int>::min()) line << QPointF(col, yOf(cmin)) << QPointF(col, yOf(cmax));
+                    if (dense && col != std::numeric_limits<int>::min()) line << QPointF((col + 0.5) / cols, yOf(cmin)) << QPointF((col + 0.5) / cols, yOf(cmax));
                     col = std::numeric_limits<int>::min();
                     flush();
                     continue;
@@ -330,9 +469,9 @@ void TimePlot::paintEvent(QPaintEvent*) {
                     line << QPointF(px, yOf(y));
                     continue;
                 }
-                const int c = static_cast<int>(std::floor(px));
+                const int c = static_cast<int>(std::floor(px * cols));
                 if (c != col) {
-                    if (col != std::numeric_limits<int>::min()) line << QPointF(col, yOf(cmin)) << QPointF(col, yOf(cmax));
+                    if (col != std::numeric_limits<int>::min()) line << QPointF((col + 0.5) / cols, yOf(cmin)) << QPointF((col + 0.5) / cols, yOf(cmax));
                     col = c;
                     cmin = cmax = y;
                 } else {
@@ -340,97 +479,130 @@ void TimePlot::paintEvent(QPaintEvent*) {
                     cmax = std::max(cmax, static_cast<double>(y));
                 }
             }
-            if (dense && col != std::numeric_limits<int>::min()) line << QPointF(col, yOf(cmin)) << QPointF(col, yOf(cmax));
+            if (dense && col != std::numeric_limits<int>::min()) line << QPointF((col + 0.5) / cols, yOf(cmin)) << QPointF((col + 0.5) / cols, yOf(cmax));
             flush();
         }
         p.restore();
 
-        // Legend.
-        double lx = r.left() + 6;
-        const double ly = r.top() + 4;
-        for (int k : l.traces) {
+        // Legend: colour, tag and name of every line in this lane.
+        p.save();
+        p.setClipRect(l.box);
+        const double lx0 = l.box.left() + 8, ly0 = l.box.top() + 3;
+        legendRows(fm, l.traces, label, l.box.width() - 12, [&](int k, double x, int row) {
             const Trace& tr = traces_[k];
-            const QString text = tr.label.isEmpty() ? seriesTag(tr.series) : tr.label;
-            const double w = p.fontMetrics().horizontalAdvance(text) + 22;
-            if (lx + w > r.right() - 4) break;
-            p.fillRect(QRectF(lx - 3, ly, w, 16), QColor(0x17, 0x1b, 0x20, 200));
-            p.fillRect(QRectF(lx, ly + 7, 12, 3), tr.color);
-            p.setPen(tr.color.lighter(125));
-            p.drawText(QRectF(lx + 16, ly, w, 16), Qt::AlignLeft | Qt::AlignVCenter, text);
-            lx += w + 4;
-        }
-        p.setPen(kGrid);
-        p.drawRect(r);
+            const double lx = lx0 + x, ly = ly0 + row * kLegendRow;
+            p.fillRect(QRectF(lx, ly + 7, 16, 3), ink(tr.color, pal.print));
+            p.setPen(pal.print ? pal.title : tr.color.lighter(120));
+            p.drawText(QRectF(lx + 21, ly, fm.horizontalAdvance(label(k)) + 4, kLegendRow - 2), Qt::AlignLeft | Qt::AlignVCenter, label(k));
+        });
+        p.restore();
+        p.setPen(QPen(pal.frame, 0));
+        p.setBrush(Qt::NoBrush);
+        p.drawRect(l.box);
+        p.drawLine(QPointF(l.rect.left(), l.rect.top()), QPointF(l.rect.right(), l.rect.top()));
     }
 
     // Markers: T0, abort, the selected problem.
     p.save();
-    p.setClipRect(QRectF(area.left(), 0, area.width(), height()));
+    p.setClipRect(QRectF(area.left(), 0, area.width(), canvas_.height()));
     for (const Marker& m : markers_) {
         const double px = xToPixel(m.x);
         if (px < area.left() || px > area.right()) continue;
-        p.setPen(QPen(m.color, 1.6));
-        p.drawLine(QPointF(px, area.top()), QPointF(px, area.bottom()));
+        p.setPen(QPen(ink(m.color, pal.print), 1.6));
+        if (lanes_.isEmpty()) p.drawLine(QPointF(px, area.top()), QPointF(px, area.bottom()));
+        for (const Lane& l : lanes_) p.drawLine(QPointF(px, l.rect.top()), QPointF(px, l.rect.bottom()));  // not over the legends
         if (m.label.isEmpty()) continue;
         p.setFont(bold);
-        const double w = p.fontMetrics().horizontalAdvance(m.label) + 8;
-        const QRectF box(px + w + 2 < area.right() ? px + 2 : px - w - 2, area.top() + 2, w, 15);
-        p.fillRect(box, m.color.darker(160));
+        const double w = QFontMetricsF(bold, p.device()).horizontalAdvance(m.label) + 8;
+        // At the bottom: the legends are at the top of each lane.
+        const QRectF box(px + w + 2 < area.right() ? px + 2 : px - w - 2, area.bottom() - 17, w, 15);
+        p.fillRect(box, m.color.darker(pal.print ? 120 : 160));
         p.setPen(Qt::white);
         p.drawText(box, Qt::AlignCenter, m.label);
     }
     p.restore();
-    p.setFont(small);
+}
+
+void TimePlot::drawOverlay(QPainter& p, const QFont& font) {
+    const QRectF area = plotArea();
+    p.setRenderHint(QPainter::Antialiasing, true);
+    QFont small = font;
+    small.setPointSizeF(font.pointSizeF() * 0.9);
+    QFont bold = small;
+    bold.setBold(true);
 
     // Dragged span (right button).
     if (selecting_) {
         const double a = xToPixel(selFrom_), b = mouse_.x();
         p.fillRect(QRectF(std::min(a, b), area.top(), std::fabs(b - a), area.height()), QColor(0x1e, 0x88, 0xe5, 60));
     }
+    if (!hover_ || !area.contains(mouse_) || panning_ || traces_.isEmpty()) return;
 
-    // The cursor and every value under it.
-    if (hover_ && area.contains(mouse_) && !panning_) {
-        const double x = pixelToX(mouse_.x());
-        p.setPen(QPen(QColor(0xe0, 0xe6, 0xec, 150), 1, Qt::DashLine));
-        p.drawLine(QPointF(mouse_.x(), area.top()), QPointF(mouse_.x(), area.bottom()));
-        QStringList lines;
-        QVector<QColor> colors;
-        lines << xLabel(x, 0.001);
-        colors << QColor(0xe0, 0xe6, 0xec);
-        if (stateLog_ && stateLog_->size()) {
-            lines.back() += QStringLiteral("   ") + QString::fromUtf8(stateName(stateLog_->stateAt(x - stateOffset_)));
-        }
-        for (const Trace& tr : traces_) {
+    // The cursor, a dot on every line and every value under it.
+    const double x = pixelToX(mouse_.x());
+    p.setPen(QPen(QColor(0xe0, 0xe6, 0xec, 150), 1, Qt::DashLine));
+    p.drawLine(QPointF(mouse_.x(), area.top()), QPointF(mouse_.x(), area.bottom()));
+    QString head = xLabel(x, 0.001);
+    if (stateLog_ && stateLog_->size()) head += QStringLiteral("   ") + QString::fromUtf8(stateName(stateLog_->stateAt(x - stateOffset_)));
+    QStringList names, values;
+    QVector<QColor> colors;
+    for (const Lane& l : lanes_) {
+        for (int k : l.traces) {
+            const Trace& tr = traces_[k];
             QString val = QStringLiteral("—");
             if (tr.log && tr.log->size()) {
                 const double lt = x - tr.offset;
                 if (lt >= tr.log->t.front() && lt <= tr.log->t.back()) {
                     const size_t i = tr.log->indexAt(lt);
-                    val = valueText(tr.series, tr.log->v[static_cast<size_t>(tr.series)][i]);
+                    const float y = tr.log->v[static_cast<size_t>(tr.series)][i];
+                    val = valueText(tr.series, y);
                     if (tr.series < kChannelCount) {
                         const uint8_t st = tr.log->statusAt(tr.series, i);
                         if (st) val += QStringLiteral("  [%1]").arg(QString::fromUtf8(statusText(static_cast<ChannelStatus>(st))));
                     }
+                    if (std::isfinite(y) && l.hi > l.lo) {
+                        const double py = l.rect.bottom() - (y - l.lo) / (l.hi - l.lo) * l.rect.height();
+                        if (py >= l.rect.top() && py <= l.rect.bottom()) {
+                            p.setPen(QPen(QColor(0x14, 0x18, 0x1d), 1.5));
+                            p.setBrush(tr.color);
+                            p.drawEllipse(QPointF(mouse_.x(), py), 3.5, 3.5);
+                            p.setBrush(Qt::NoBrush);
+                        }
+                    }
                 }
             }
-            lines << QStringLiteral("%1   %2").arg(tr.label.isEmpty() ? seriesTag(tr.series) : tr.label, val);
-            colors << tr.color.lighter(130);
+            names << traceLabel(tr);
+            values << val;
+            colors << tr.color;
         }
-        double w = 0;
-        for (const QString& s : lines) w = std::max(w, static_cast<double>(p.fontMetrics().horizontalAdvance(s)));
-        w += 20;
-        const double h = lines.size() * 16 + 8;
-        double bx = mouse_.x() + 14, by = mouse_.y() + 10;
-        if (bx + w > width() - 4) bx = mouse_.x() - w - 14;
-        if (by + h > height() - 4) by = height() - h - 4;
-        p.fillRect(QRectF(bx, by, w, h), QColor(0x26, 0x2c, 0x33, 235));
-        p.setPen(kGrid);
-        p.drawRect(QRectF(bx, by, w, h));
-        for (int i = 0; i < lines.size(); ++i) {
-            p.setPen(colors[i]);
-            p.setFont(i == 0 ? bold : small);
-            p.drawText(QRectF(bx + 10, by + 4 + i * 16, w - 12, 16), Qt::AlignLeft | Qt::AlignVCenter, lines[i]);
-        }
+    }
+    const QFontMetricsF fm(small, p.device()), fb(bold, p.device());
+    double wn = 0, wv = 0;
+    for (const QString& s : names) wn = std::max(wn, fm.horizontalAdvance(s));
+    for (const QString& s : values) wv = std::max(wv, fb.horizontalAdvance(s));
+    const double w = std::max(wn + wv + 50, fb.horizontalAdvance(head) + 24), rowH = 17;
+    const double h = (names.size() + 1) * rowH + 12;
+    double bx = mouse_.x() + 16, by = mouse_.y() + 12;
+    if (bx + w > width() - 4) bx = mouse_.x() - w - 16;
+    if (bx < 2) bx = 2;
+    if (by + h > height() - 4) by = height() - h - 4;
+    if (by < 2) by = 2;
+    p.setPen(QPen(QColor(0x3d, 0x47, 0x52), 1));
+    p.setBrush(QColor(0x20, 0x26, 0x2d, 240));
+    p.drawRoundedRect(QRectF(bx, by, w, h), 6, 6);
+    p.setBrush(Qt::NoBrush);
+    p.setFont(bold);
+    p.setPen(QColor(0xe6, 0xeb, 0xf0));
+    p.drawText(QRectF(bx + 10, by + 5, w - 20, rowH), Qt::AlignLeft | Qt::AlignVCenter, head);
+    for (int i = 0; i < names.size(); ++i) {
+        const double y = by + 6 + (i + 1) * rowH;
+        p.fillRect(QRectF(bx + 10, y + 7, 12, 3), colors[i]);
+        p.setFont(small);
+        p.setPen(QColor(0xb8, 0xc2, 0xcc));
+        p.drawText(QRectF(bx + 28, y, wn + 4, rowH), Qt::AlignLeft | Qt::AlignVCenter, names[i]);
+        p.setFont(bold);
+        p.setPen(colors[i].lighter(125));
+        p.drawText(QRectF(bx + w - wv - 12, y, wv + 4, rowH), Qt::AlignRight | Qt::AlignVCenter, values[i]);
     }
 }
 
@@ -465,9 +637,10 @@ void TimePlot::mouseMoveEvent(QMouseEvent* e) {
         const double dx = (mouse_.x() - pressPos_.x()) / plotArea().width() * (panX1_ - panX0_);
         x0_ = panX0_ - dx;
         x1_ = panX1_ - dx;
+        dirty_ = true;
         emit viewChanged(x0_, x1_);
     }
-    update();
+    update();  // the cursor only, unless the view moved
 }
 
 void TimePlot::mouseReleaseEvent(QMouseEvent* e) {

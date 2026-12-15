@@ -5,6 +5,7 @@
 //   helios1-viewer [LOG0001.H1L | recording.csv ...]   the window (files optional)
 //   helios1-viewer --check LOG0001.H1L                 the summary and problems as text
 //   helios1-viewer FILE --screenshot out.png [--tab N] a picture of the window, then quit
+//   helios1-viewer FILE --report out.pdf               the PDF report (as Save report), then quit
 //   --limits helios1-limits.txt                        the limits to check a CSV against
 
 #include <QApplication>
@@ -18,6 +19,7 @@
 #include <cstring>
 
 #include "LogData.h"
+#include "Report.h"
 #include "ViewerWindow.h"
 
 namespace {
@@ -106,11 +108,12 @@ int main(int argc, char** argv) {
     QCommandLineOption limitsOpt(QStringLiteral("limits"), QStringLiteral("Limits file to check a CSV against (an SD log has its own)."),
                                  QStringLiteral("file"));
     QCommandLineOption shotOpt(QStringLiteral("screenshot"), QStringLiteral("Save the window as a PNG and quit."), QStringLiteral("png"));
-    QCommandLineOption tabOpt(QStringLiteral("tab"), QStringLiteral("With --screenshot: the tab to show (0 = Summary)."), QStringLiteral("n"),
+    QCommandLineOption tabOpt(QStringLiteral("tab"), QStringLiteral("With --screenshot: the tab to show (0 = Summary, 7 = Plots X–Y)."), QStringLiteral("n"),
                               QStringLiteral("0"));
     QCommandLineOption sizeOpt(QStringLiteral("size"), QStringLiteral("With --screenshot: window size, e.g. 1600x980."), QStringLiteral("wxh"),
                                QStringLiteral("1600x980"));
-    parser.addOptions({checkOpt, limitsOpt, shotOpt, tabOpt, sizeOpt});
+    QCommandLineOption reportOpt(QStringLiteral("report"), QStringLiteral("Write the PDF report of the file and quit."), QStringLiteral("pdf"));
+    parser.addOptions({checkOpt, limitsOpt, shotOpt, tabOpt, sizeOpt, reportOpt});
     parser.process(app);
 
     helios::Limits fileLimits;
@@ -130,6 +133,25 @@ int main(int argc, char** argv) {
             return 2;
         }
         return check(files.front(), limits);
+    }
+    if (parser.isSet(reportOpt)) {
+        if (files.size() != 1) {
+            std::fprintf(stderr, "--report needs one file\n");
+            return 2;
+        }
+        viewer::LogData d;
+        QString why;
+        if (!d.load(files.front(), limits, &why)) {
+            std::fprintf(stderr, "cannot read %s: %s\n", qPrintable(files.front()), qPrintable(why));
+            return 1;
+        }
+        const QString pdf = parser.value(reportOpt);
+        if (!viewer::writePdfReport(d, pdf, &why)) {
+            std::fprintf(stderr, "%s\n", qPrintable(why));
+            return 1;
+        }
+        std::printf("wrote %s\n", qPrintable(pdf));
+        return 0;
     }
 
     darkTheme(app);
