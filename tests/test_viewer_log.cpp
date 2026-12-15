@@ -581,6 +581,125 @@ TEST(two_short_crossings_close_together_are_not_an_abort) {
     if (!f || f->severity != Severity::Warning) dump(l.d);
 }
 
+// Seen in a real report (LOG0004): a level shaking around its limit gave a
+// "came close" and a "crossed" finding for every swing, 14 rows for one event.
+TEST(a_value_shaking_around_a_limit_is_one_problem_not_one_per_swing) {
+    const Limits lim = builtInLimits();
+    const Redline* r = nullptr;
+    for (uint8_t i = 0; i < lim.redlineCount && !r; ++i)
+        if (lim.redlines[i].high < kNoLimit && (lim.redlines[i].states & stateBit(State::Mainstage)) &&
+            !lim.redlines[i].bypassed && lim.redlines[i].persistMs >= 20)
+            r = &lim.redlines[i];
+    CHECK(r != nullptr);
+    if (!r) return;
+    const ChannelSetup& cs = lim.chan[r->channel];
+    const float range = cs.max > cs.min ? cs.max - cs.min : kChannels[r->channel].max - kChannels[r->channel].min;
+    std::vector<uint8_t> ring(64 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0006u), 0);
+    uint32_t tick = 1;
+    auto run = [&](uint32_t n, float value) {
+        for (uint32_t i = 0; i < n; ++i, ++tick) {
+            Telemetry t = quiet(State::Mainstage);
+            for (uint8_t c = 0; c < kChannelCount; ++c)
+                if (redlineCovers(*r, c)) {
+                    t.value[c] = value;
+                    t.status[c] = static_cast<uint8_t>(ChannelStatus::Ok);
+                }
+            CHECK(w.sample(tick * 1000u, tick, t));
+            card.drain(w);
+        }
+    };
+    const float near = r->high - 0.01f * range, over = r->high + 0.01f * range, safe = r->high - 0.5f * range;
+    // Seven swings: near, then over for a quarter of the persistence; the
+    // near time between them does not make the over time "in a row".
+    run(100, safe);
+    for (int i = 0; i < 7; ++i) {
+        run(30, near);
+        run(r->persistMs / 4u, over);
+    }
+    run(30, near);
+    run(2000, safe);
+    // Then near straight into a crossing twice the persistence: an abort.
+    run(50, near);
+    run(2u * r->persistMs, over);
+    run(100, safe);
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    const QString tg = QString::fromUtf8(redlineTag(*r));
+    std::vector<const Finding*> mine;
+    for (const auto& x : l.d.findings)
+        if (x.category == Category::Limit && x.title.startsWith(tg)) mine.push_back(&x);
+    CHECK(mine.size() == 2);
+    if (mine.size() != 2) {
+        dump(l.d);
+        return;
+    }
+    std::sort(mine.begin(), mine.end(), [](const Finding* a, const Finding* b) { return a->t < b->t; });
+    const Finding& shake = *mine[0];
+    CHECK(shake.title.contains(QStringLiteral("crossed")));
+    CHECK(shake.count == 7);
+    CHECK(shake.severity == Severity::Warning);
+    CHECK(shake.detail.contains(QStringLiteral("7 times")));
+    CHECK(shake.detail.contains(QStringLiteral("(no abort from this)")));
+    CHECK(shake.detail.contains(QStringLiteral("Near it")));
+    const Finding& trip = *mine[1];
+    CHECK(trip.title.contains(QStringLiteral("crossed")));
+    CHECK(trip.severity == Severity::Critical);
+    CHECK(trip.detail.contains(QStringLiteral("(it did)")));
+}
+
+// Seen in the same report: "over it for 99 ms ... (no abort from this)" for
+// the crossing that aborted. The PCU checks its limits before it changes
+// state and logs the new state, so the sample that trips is logged in
+// SHUTDOWN, where this limit is not active.
+TEST(the_sample_that_trips_an_abort_counts_though_logged_in_the_next_state) {
+    const Limits lim = builtInLimits();
+    const Redline* r = nullptr;
+    for (uint8_t i = 0; i < lim.redlineCount && !r; ++i)
+        if (lim.redlines[i].low > -kNoLimit && (lim.redlines[i].states & stateBit(State::Mainstage)) &&
+            !(lim.redlines[i].states & stateBit(State::Shutdown)) && !lim.redlines[i].bypassed && lim.redlines[i].persistMs >= 20)
+            r = &lim.redlines[i];
+    CHECK(r != nullptr);
+    if (!r) return;
+    const ChannelSetup& cs = lim.chan[r->channel];
+    const float range = cs.max > cs.min ? cs.max - cs.min : kChannels[r->channel].max - kChannels[r->channel].min;
+    std::vector<uint8_t> ring(64 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0007u), 0);
+    uint32_t tick = 1;
+    auto run = [&](uint32_t n, float value, State st) {
+        for (uint32_t i = 0; i < n; ++i, ++tick) {
+            Telemetry t = quiet(st);
+            for (uint8_t c = 0; c < kChannelCount; ++c)
+                if (redlineCovers(*r, c)) {
+                    t.value[c] = value;
+                    t.status[c] = static_cast<uint8_t>(ChannelStatus::Ok);
+                }
+            CHECK(w.sample(tick * 1000u, tick, t));
+            card.drain(w);
+        }
+    };
+    const float over = r->low - 0.01f * range, safe = r->low + 0.5f * range;
+    run(100, safe, State::Mainstage);
+    run(r->persistMs - 1u, over, State::Mainstage);
+    run(1, over, State::Shutdown);  // the PCU's persistMs-th ms over: it aborted
+    run(100, safe, State::Shutdown);
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    const QString tg = QString::fromUtf8(redlineTag(*r));
+    const Finding* f = nullptr;
+    for (const auto& x : l.d.findings)
+        if (x.category == Category::Limit && x.title.startsWith(tg) && x.title.contains(QStringLiteral("crossed"))) f = &x;
+    CHECK(f && f->severity == Severity::Critical);
+    CHECK(f && f->detail.contains(QStringLiteral("(it did)")));
+    if (!f || f->severity != Severity::Critical) dump(l.d);
+}
+
 // Found by the AI army full-check (gemini-hydrogen): the gap after lost
 // records was also blamed on the PCU loop. Each loss was its own finding.
 TEST(lost_records_are_one_problem_not_a_late_loop) {

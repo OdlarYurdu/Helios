@@ -67,7 +67,7 @@ match what the PCU and the console saw.
 | Kind | Critical (red) | Warning (amber) | Note (blue) |
 |---|---|---|---|
 | **Abort** | every abort: reason, state, hot or cold, the channel, its value and the limit | | |
-| **Limit** | over a limit for its persistence in a row (it aborts; crossings close together are shown as one, but not added up) | over a limit too briefly to abort; within 5 % of the sensor range of a limit and outside the nominal band (the console's amber rule) | |
+| **Limit** | over a limit for its persistence in a row (it aborts; crossings close together, and the time just inside between them, are one row, but not added up; each sample is checked in the state the PCU checked it in, so the one that trips counts) | over a limit too briefly to abort; within 5 % of the sensor range of a limit and outside the nominal band (the console's amber rule) | |
 | **Sensor** | wire broken / short / stale on an abort channel outside SAFE | the same in SAFE or on a monitor channel; redundant sensors apart; FT-14 against the LT-06 level fall | sensors not fitted |
 | **Nominal** | | outside the nominal band for 500 ms (from 2 s after a state change) | |
 | **Actuator** | output stage lost, watchdog latched; a VESC fault or offline from TERMINAL COUNT on | TVC servo off its command or without feedback, main valve switches against the command, open load or a faulty output, a VESC fault before TERMINAL COUNT | VESC offline in SAFE, ARMED and SAFING (no power: contactors open) |
