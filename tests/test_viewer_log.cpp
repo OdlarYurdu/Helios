@@ -1,0 +1,585 @@
+// helios1-viewer's log model (viewer/LogData.cpp): what it reads from a real
+// SD log and a real console CSV, and the problems it finds. The logs come from
+// the PCU's own runtime and LogWriter with the plant model (as test_link_log),
+// and the CSV from the console's own Recorder. Qt Core only, no window.
+#include <QFile>
+#include <QTemporaryDir>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <vector>
+
+#include "../gui/Recorder.h"
+#include "LogData.h"
+#include "plant/plant.h"
+#include "helios/pcu_runtime.h"
+#include "helios/redlines.h"
+#include "helios/sdlog.h"
+
+using namespace helios;
+using viewer::Category;
+using viewer::Finding;
+using viewer::LogData;
+using viewer::Severity;
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+#define CHECK(cond)                                                              \
+    do {                                                                         \
+        ++g_checks;                                                              \
+        if (!(cond)) {                                                           \
+            ++g_failures;                                                        \
+            std::printf("    FAILED %s:%d: %s\n", __FILE__, __LINE__, #cond);    \
+        }                                                                        \
+    } while (0)
+
+struct TestCase {
+    const char* name;
+    std::function<void()> fn;
+};
+
+std::vector<TestCase>& registry() {
+    static std::vector<TestCase> r;
+    return r;
+}
+
+struct Register {
+    Register(const char* n, std::function<void()> f) { registry().push_back({n, std::move(f)}); }
+};
+
+#define TEST(name)                                     \
+    void name();                                       \
+    const Register reg_##name(#name, name);            \
+    void name()
+
+constexpr uint32_t kGroundIp = 10u | (0u << 8) | (0u << 16) | (2u << 24);  // 10.0.0.2
+
+// The console's side: the Acks and the last telemetry packet.
+struct GroundSink : PacketSink {
+    std::vector<Ack> acks;
+    Telemetry last;
+    uint32_t telemetry = 0;
+    bool send(const uint8_t* data, size_t len, uint32_t) override {
+        Header h;
+        const uint8_t* p = nullptr;
+        size_t n = 0;
+        if (decodeFrame(data, len, h, p, n) != DecodeError::None) return true;
+        if (h.type == MsgType::Telemetry && decodeTelemetry(p, n, last)) ++telemetry;
+        if (h.type == MsgType::Ack) {
+            Ack a;
+            if (decodeAck(p, n, a)) acks.push_back(a);
+        }
+        return true;
+    }
+};
+
+LogFileHeader makeHeader(uint32_t session) {
+    LogFileHeader h;
+    h.sessionId = session;
+    h.unixTime = 1796688000u;
+    std::memcpy(h.firmware, "test", 4);
+    for (uint8_t i = 0; i < kChannelCount; ++i) std::strncpy(h.tags[i], kChannels[i].tag, kLogTagSize);
+    return h;
+}
+
+// The SD card: sectors drained from the RAM ring.
+struct Card {
+    std::vector<uint8_t> bytes;
+    void drain(LogWriter& w) {
+        while (const uint8_t* s = w.frontSector()) {
+            bytes.insert(bytes.end(), s, s + kLogSector);
+            w.popSector();
+        }
+    }
+    void close(LogWriter& w) {
+        drain(w);
+        w.padSector();
+        drain(w);
+    }
+};
+
+// A Teensy without hardware (plant + runtime + log, 1 ms a tick) and a console
+// that sends heartbeats and, when asked, records its CSV like the real one.
+struct Pad {
+    sim::Plant plant{7};
+    Sequencer seq;
+    GroundSink ground;
+    std::vector<uint8_t> ring = std::vector<uint8_t>(64 * kLogSector);
+    LogWriter log{ring.data(), ring.size()};
+    Card card;
+    PcuRuntime rt{seq, ground, &log};
+    Snapshot snap;
+    uint32_t ms = 0;
+    uint32_t groundSeq = 1;
+    bool heartbeats = true;
+    Recorder* recorder = nullptr;
+    QStringList csvFiles;
+
+    Pad() {
+        log.begin(makeHeader(0x1234ABCDu), 0);
+        rt.setSdOk(true);
+    }
+    void deliver(const uint8_t* b, size_t n) { rt.onDatagram(b, n, kGroundIp, ms, ms * 1000u); }
+    void heartbeat() {
+        uint8_t b[kMaxPacket];
+        Header h;
+        h.seq = groundSeq++;
+        h.timeMs = ms;
+        deliver(b, encodeHeartbeat(h, b, sizeof b));
+    }
+    AckResult cmd(Cmd c, uint32_t arg = 0) {
+        uint8_t b[kMaxPacket];
+        Header h;
+        h.seq = groundSeq++;
+        h.timeMs = ms;
+        const size_t before = ground.acks.size();
+        deliver(b, encodeCommand(h, Command{c, arg}, b, sizeof b));
+        return ground.acks.size() == before + 1 ? ground.acks.back().result : AckResult::Unknown;
+    }
+    void step() {
+        ++ms;
+        if (heartbeats && ms % 50 == 0) heartbeat();
+        plant.read(snap);
+        uint16_t bits = 0;
+        uint8_t vf[2] = {0, 0};
+        plant.actuatorHealth(bits, vf);  // as the firmware and helios1-pcu-sim do
+        rt.setActuatorHealth(bits, vf[0], vf[1]);
+        seq.setOutputStageOk(act::outputStageUsable(bits), ms);
+        const uint32_t before = ground.telemetry;
+        rt.tick(ms, ms * 1000u, snap);
+        const float pumps[2] = {seq.pumpCommandKrpm(0), seq.pumpCommandKrpm(1)};
+        const float tvc[2] = {seq.tvcCommandDeg(0), seq.tvcCommandDeg(1)};
+        plant.step(1, seq.outputs(), pumps, tvc);
+        card.drain(log);
+        if (recorder && ground.telemetry != before) {
+            const Recorder::Change c = recorder->write(1765530000000 + ms, ms / 1000.0, ms, ground.last);
+            if (!c.opened.isEmpty()) csvFiles << c.opened;
+        }
+    }
+    void run(uint32_t n) { for (uint32_t i = 0; i < n; ++i) step(); }
+    bool runUntil(State s, uint32_t maxMs) {
+        for (uint32_t i = 0; i < maxMs && seq.state() != s; ++i) step();
+        return seq.state() == s;
+    }
+    bool toReady() {
+        run(100);
+        if (cmd(Cmd::Arm) != AckResult::Ok) return false;
+        run(1000);
+        if (cmd(Cmd::Pressurize) != AckResult::Ok) return false;
+        return runUntil(State::Ready, 120000);
+    }
+    // From SAFING the operator sends SAFE once the pumps have stopped.
+    bool toSafe(uint32_t maxMs = 60000) {
+        if (!runUntil(State::Safing, maxMs)) return false;
+        for (uint32_t i = 0; i < 100 && seq.state() != State::Safe; ++i) {
+            run(100);
+            cmd(Cmd::Safe);
+        }
+        return seq.state() == State::Safe;
+    }
+    bool fireAndFinish() {
+        if (cmd(Cmd::Fire) != AckResult::Ok) return false;
+        if (!runUntil(State::Start, 20000)) return false;
+        return toSafe();
+    }
+};
+
+// Writes the card to a file and reads it back.
+struct Loaded {
+    QTemporaryDir dir;
+    LogData d;
+    bool ok = false;
+    QString error;
+    explicit Loaded(const std::vector<uint8_t>& bytes) {
+        const QString path = dir.filePath(QStringLiteral("LOG0001.H1L"));
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly)) return;
+        f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
+        f.close();
+        ok = d.load(path, nullptr, &error);
+        if (!ok) std::printf("    load failed: %s\n", qPrintable(error));
+    }
+};
+
+const Finding* find(const LogData& d, const QString& part) {
+    for (const auto& f : d.findings)
+        if (f.title.contains(part)) return &f;
+    return nullptr;
+}
+
+void dump(const LogData& d) {
+    std::printf("    verdict: %s\n", qPrintable(d.verdict()));
+    for (const auto& f : d.findings)
+        std::printf("    [%s] %s\n", qPrintable(viewer::severityText(f.severity)), qPrintable(f.title));
+}
+
+}  // namespace
+
+// ------------------------------------------------------------- whole tests --
+
+TEST(a_nominal_burn_reads_as_completed_with_no_problems) {
+    Pad p;
+    CHECK(p.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(p.toReady());
+    CHECK(p.fireAndFinish());
+    p.run(500);
+    p.card.close(p.log);
+    Loaded l(p.card.bytes);
+    CHECK(l.ok);
+    const LogData& d = l.d;
+    CHECK(d.kind == LogData::Kind::SdLog);
+    CHECK(d.sessionId == 0x1234ABCDu);
+    CHECK(d.firmware == QStringLiteral("test"));
+    CHECK(d.aborts.empty());
+    CHECK(d.t0 > 0);
+    CHECK(d.burnEnd > d.t0);
+    CHECK(d.stageSeconds == 3);
+    CHECK(d.verdict().startsWith(QStringLiteral("Burn completed")));
+    CHECK(d.verdictLevel() == 0);
+    CHECK(d.count(Severity::Critical) == 0);
+    CHECK(d.count(Severity::Warning) == 0);
+    CHECK(d.haveLimits);
+    CHECK(d.missingSamples == 0);
+    CHECK(d.lostRecords == 0);
+    CHECK(d.skippedBytes == 0);
+    // Chamber pressure and pump speed near the design point (sim: Pc 20 bar, 26 krpm).
+    CHECK(d.pcMeanMainstage > 15 && d.pcMeanMainstage < 25);
+    CHECK(d.loxPumpPeak > 20 && d.loxPumpPeak < 30);
+    CHECK(d.mainstageS > 1.0);
+    CHECK(d.highestState == State::Mainstage);
+    // Every limit active in the test was watched, none crossed.
+    bool anyWatched = false;
+    for (const auto& u : d.limitUse) {
+        if (u.watched) anyWatched = true;
+        CHECK(u.overS == 0);
+    }
+    CHECK(anyWatched);
+    if (d.count(Severity::Warning) || d.count(Severity::Critical)) dump(d);
+}
+
+TEST(heartbeat_loss_in_mainstage_is_a_hot_abort_with_the_link_lost) {
+    Pad p;
+    CHECK(p.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(p.toReady());
+    CHECK(p.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(p.runUntil(State::Mainstage, 20000));
+    p.run(500);
+    p.heartbeats = false;
+    CHECK(p.runUntil(State::Shutdown, 400));
+    p.run(8000);
+    p.card.close(p.log);
+    Loaded l(p.card.bytes);
+    CHECK(l.ok);
+    const LogData& d = l.d;
+    CHECK(d.aborts.size() == 1);
+    if (d.aborts.empty()) return;
+    CHECK(d.aborts[0].reason == AbortReason::HeartbeatLost);
+    CHECK(d.aborts[0].inState == State::Mainstage);
+    CHECK(d.verdict().startsWith(QStringLiteral("ABORTED in MAINSTAGE")));
+    CHECK(d.verdict().contains(QStringLiteral("hot abort")));
+    CHECK(d.verdictLevel() == 2);
+    // The abort is the first finding (critical first, then by time).
+    CHECK(!d.findings.empty() && d.findings[0].category == Category::Abort);
+    const Finding* link = find(d, QStringLiteral("lost the console's heartbeat"));
+    CHECK(link && link->severity == Severity::Critical && link->state == State::Mainstage);
+    // LinkAlive goes low when the PCU gives up: at the abort.
+    CHECK(link && std::fabs(d.aborts[0].t - link->t) < 0.002);
+}
+
+TEST(lox_pump_overspeed_crosses_its_limit_and_aborts) {
+    Pad p;
+    CHECK(p.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    CHECK(p.toReady());
+    p.plant.setFault(SimFault::LoxPumpOverspeed, true);
+    CHECK(p.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(p.toSafe());
+    p.run(200);
+    p.card.close(p.log);
+    Loaded l(p.card.bytes);
+    CHECK(l.ok);
+    const LogData& d = l.d;
+    CHECK(!d.aborts.empty());
+    if (d.aborts.empty()) return;
+    CHECK(d.aborts[0].reason == AbortReason::Redline);
+    CHECK(d.aborts[0].channel >= 0 && groupOf(static_cast<uint8_t>(d.aborts[0].channel)) == grp::ST12);
+    const Finding* over = find(d, QStringLiteral("crossed its high abort limit"));
+    CHECK(over && over->severity == Severity::Critical && over->category == Category::Limit);
+    CHECK(over && over->detail.contains(QStringLiteral("(it did)")));
+    // The abort finding names the limit and the reading.
+    const Finding& a = d.findings[0];
+    CHECK(a.category == Category::Abort);
+    CHECK(a.detail.contains(QStringLiteral("Limit ")));
+    CHECK(a.detail.contains(QStringLiteral("HOT abort")));
+    if (!over) dump(d);
+}
+
+TEST(a_broken_pt04_wire_is_a_sensor_fault_and_the_reason_to_abort) {
+    Pad p;
+    CHECK(p.toReady());
+    p.plant.setFault(SimFault::PT04Fails, true);
+    CHECK(p.toSafe());
+    p.run(200);
+    p.card.close(p.log);
+    Loaded l(p.card.bytes);
+    CHECK(l.ok);
+    const LogData& d = l.d;
+    const Finding* f = find(d, QStringLiteral("PT-04: "));
+    CHECK(f && f->category == Category::Sensor && f->series == ch::PT04);
+    CHECK(f && f->severity == Severity::Critical);  // an abort channel, outside SAFE
+    CHECK(!d.aborts.empty());
+    CHECK(d.stats[ch::PT04].badSamples > 0);
+    if (!f) dump(d);
+}
+
+TEST(a_vesc_fault_when_burning_aborts_but_offline_in_safe_is_normal) {
+    Pad p;
+    CHECK(p.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(p.toReady());
+    CHECK(p.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(p.runUntil(State::Mainstage, 20000));
+    p.plant.setFault(SimFault::Vesc1Fault, true);
+    p.run(300);
+    p.plant.setFault(SimFault::Vesc1Fault, false);
+    CHECK(p.toSafe());
+    p.run(200);
+    p.card.close(p.log);
+    Loaded l(p.card.bytes);
+    CHECK(l.ok);
+    const LogData& d = l.d;
+    bool vescFault = false, offlineWarned = false;
+    for (const auto& f : d.findings) {
+        if (f.category != Category::Actuator) continue;
+        if (f.title.contains(QStringLiteral("VESC 1")) && f.title.contains(QStringLiteral(": ")) &&
+            f.severity == Severity::Critical)
+            vescFault = true;
+        if (f.title.contains(QStringLiteral("offline")) && f.severity != Severity::Info) offlineWarned = true;
+    }
+    CHECK(vescFault);
+    CHECK(!d.aborts.empty() && d.aborts[0].reason == AbortReason::VescFault && d.aborts[0].inState == State::Mainstage);
+    CHECK(!offlineWarned);  // no power before ARMED and after SAFING: normal
+    if (!vescFault || offlineWarned) dump(d);
+}
+
+TEST(a_refused_fire_names_what_was_red) {
+    Pad p;
+    p.plant.setFault(SimFault::TvcServoStuck, true);
+    CHECK(p.toReady());
+    p.run(500);
+    CHECK(p.cmd(Cmd::Fire) == AckResult::Interlock);
+    p.run(100);
+    p.card.close(p.log);
+    Loaded l(p.card.bytes);
+    CHECK(l.ok);
+    const LogData& d = l.d;
+    const Finding* f = find(d, QStringLiteral("PCU refused FIRE"));
+    CHECK(f && f->category == Category::Command);
+    CHECK(f && f->detail.contains(QStringLiteral("TVC")));
+    CHECK(d.verdict().startsWith(QStringLiteral("Test stopped before ignition")));
+    if (!f) dump(d);
+}
+
+// ---------------------------------------------------------- written by hand --
+
+namespace {
+
+// A telemetry sample with every sensor "not fitted".
+Telemetry quiet(State s) {
+    Telemetry t;
+    t.state = s;
+    t.flags = flag::LinkAlive;
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        t.value[c] = 0;
+        t.status[c] = static_cast<uint8_t>(ChannelStatus::NotFitted);
+    }
+    return t;
+}
+
+}  // namespace
+
+TEST(gaps_in_safe_are_by_design_gaps_outside_safe_are_a_late_loop) {
+    std::vector<uint8_t> ring(16 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0001u), 0);
+    uint32_t tick = 0;
+    for (; tick <= 1000; tick += 20) {  // 50 Hz in SAFE
+        CHECK(w.sample(tick * 1000u, tick, quiet(State::Safe)));
+        card.drain(w);
+    }
+    for (tick = 1001; tick <= 1100; ++tick) {
+        if (tick >= 1050 && tick < 1056) continue;  // 6 ms without a sample in ARMED
+        CHECK(w.sample(tick * 1000u, tick, quiet(State::Armed)));
+        card.drain(w);
+    }
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    CHECK(l.d.missingSamples == 6);
+    const Finding* f = find(l.d, QStringLiteral("PCU loop late"));
+    CHECK(f && f->severity == Severity::Warning);  // the longest step 7 ms: >= 5 ms
+    CHECK(f && f->count == 1);
+}
+
+TEST(a_full_ram_ring_is_reported_as_lost_records) {
+    std::vector<uint8_t> ring(4 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0002u), 0);
+    uint32_t tick = 1;
+    int refused = 0;
+    for (; tick < 200; ++tick)
+        if (!w.sample(tick * 1000u, tick, quiet(State::Mainstage))) ++refused;  // the card does not keep up
+    CHECK(refused > 0);
+    card.drain(w);
+    for (; tick < 220; ++tick) {
+        CHECK(w.sample(tick * 1000u, tick, quiet(State::Mainstage)));
+        card.drain(w);
+    }
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    CHECK(l.d.lostRecords == w.droppedRecords());
+    CHECK(l.d.lostRecords == static_cast<uint64_t>(refused));
+    const Finding* f = find(l.d, QStringLiteral("SD log records lost"));
+    CHECK(f && f->severity == Severity::Critical);  // in MAINSTAGE
+}
+
+TEST(near_and_over_an_abort_limit_with_its_persistence) {
+    // The first built-in limit with a high side that is active in MAINSTAGE.
+    const Limits lim = builtInLimits();
+    const Redline* r = nullptr;
+    for (uint8_t i = 0; i < lim.redlineCount && !r; ++i)
+        if (lim.redlines[i].high < kNoLimit && (lim.redlines[i].states & stateBit(State::Mainstage)) &&
+            !lim.redlines[i].bypassed && lim.redlines[i].persistMs >= 10)
+            r = &lim.redlines[i];
+    CHECK(r != nullptr);
+    if (!r) return;
+    const ChannelSetup& cs = lim.chan[r->channel];
+    const float range = cs.max > cs.min ? cs.max - cs.min : kChannels[r->channel].max - kChannels[r->channel].min;
+    auto sampleAt = [&](float value) {
+        Telemetry t = quiet(State::Mainstage);
+        for (uint8_t c = 0; c < kChannelCount; ++c)
+            if (redlineCovers(*r, c)) {
+                t.value[c] = value;
+                t.status[c] = static_cast<uint8_t>(ChannelStatus::Ok);
+            }
+        return t;
+    };
+
+    std::vector<uint8_t> ring(64 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0003u), 0);
+    uint32_t tick = 1;
+    auto run = [&](uint32_t n, float value) {
+        for (uint32_t i = 0; i < n; ++i, ++tick) {
+            CHECK(w.sample(tick * 1000u, tick, sampleAt(value)));
+            card.drain(w);
+        }
+    };
+    // Near (1 % of the range inside) for 100 ms; over for half the persistence
+    // (no abort from it); over for twice the persistence (an abort).
+    const float near = r->high - 0.01f * range, over = r->high + 0.01f * range, safe = r->high - 0.5f * range;
+    const uint32_t shortOver = r->persistMs / 2u, longOver = 2u * r->persistMs;
+    run(100, safe);
+    run(100, near);
+    run(2000, safe);
+    run(shortOver, over);
+    run(2000, safe);
+    run(longOver, over);
+    run(100, safe);
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    const LogData& d = l.d;
+    const QString tg = QString::fromUtf8(redlineTag(*r));
+    int nearN = 0, overN = 0, overCritical = 0;
+    for (const auto& f : d.findings) {
+        if (f.category != Category::Limit || !f.title.startsWith(tg)) continue;
+        if (f.title.contains(QStringLiteral("came close"))) ++nearN;
+        if (f.title.contains(QStringLiteral("crossed"))) {
+            ++overN;
+            if (f.severity == Severity::Critical) ++overCritical;
+        }
+    }
+    CHECK(nearN == 1);
+    CHECK(overN == 2);
+    CHECK(overCritical == 1);  // only the long one lasted the persistence
+    const viewer::LimitUse* u = nullptr;
+    for (const auto& x : d.limitUse)
+        if (x.tag == tg) u = &x;
+    CHECK(u && u->watched && u->closest < 0);
+    CHECK(u && std::fabs(u->overS - (shortOver + longOver) / 1000.0) < 0.005);
+    if (nearN != 1 || overN != 2 || overCritical != 1) dump(d);
+}
+
+TEST(the_console_csv_tells_the_same_story) {
+    QTemporaryDir dir;
+    Recorder rec(dir.path());
+    Pad p;
+    p.recorder = &rec;
+    CHECK(p.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(p.toReady());
+    CHECK(p.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(p.runUntil(State::Mainstage, 20000));
+    p.run(500);
+    p.heartbeats = false;
+    CHECK(p.runUntil(State::Shutdown, 400));
+    p.run(3000);
+    p.recorder = nullptr;
+    rec.close();
+
+    // The last file opened is the test file: it holds the burn.
+    CHECK(!p.csvFiles.isEmpty());
+    if (p.csvFiles.isEmpty()) return;
+    LogData d;
+    QString error;
+    CHECK(d.load(p.csvFiles.back(), nullptr, &error));
+    CHECK(d.kind == LogData::Kind::ConsoleCsv);
+    CHECK(d.size() > 100);
+    CHECK(d.aborts.size() == 1);
+    if (d.aborts.empty()) return;
+    CHECK(d.aborts[0].reason == AbortReason::HeartbeatLost);
+    CHECK(d.aborts[0].inState == State::Mainstage);
+    CHECK(d.t0 >= 0);
+    CHECK(d.limitsText.startsWith(QStringLiteral("built-in values")));
+    CHECK(find(d, QStringLiteral("A CSV, not the PCU's SD log")) != nullptr);
+    CHECK(d.missingSamples == 0);  // a CSV is 50 Hz: no "late loop" from it
+}
+
+TEST(a_file_that_is_not_a_log_is_refused_with_a_reason) {
+    QTemporaryDir dir;
+    const QString csv = dir.filePath(QStringLiteral("x.csv"));
+    QFile f(csv);
+    CHECK(f.open(QIODevice::WriteOnly));
+    f.write("a,b,c\n1,2,3\n");
+    f.close();
+    LogData d;
+    QString error;
+    CHECK(!d.load(csv, nullptr, &error));
+    CHECK(error.contains(QStringLiteral("not a HELIOS 1 recording")));
+
+    const QString bin = dir.filePath(QStringLiteral("x.H1L"));
+    QFile g(bin);
+    CHECK(g.open(QIODevice::WriteOnly));
+    g.write(QByteArray(8192, 'x'));
+    g.close();
+    error.clear();
+    CHECK(!d.load(bin, nullptr, &error));
+    CHECK(!error.isEmpty());
+}
+
+int main() {
+    for (const auto& t : registry()) {
+        std::printf("%s\n", t.name);
+        const int before = g_failures;
+        t.fn();
+        if (g_failures != before) std::printf("  -> FAILED\n");
+    }
+    std::printf("%d checks, %d failed\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

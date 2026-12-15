@@ -44,11 +44,12 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Shared core (C++17, no Qt, no heap) | `common/` | channel table (78 ch), outputs/inputs, protocol, abort limits (redlines), limits-file parser, sequencer, SD log format, `PcuRuntime`. Compiled by both PC and Teensy. |
 | PCU firmware (Teensy 4.1, PlatformIO) | `firmware/` | `src/` = Teensy glue, `drivers/` = Arduino-free drivers (host-tested), `hal/` = interfaces, `bench/` = bench firmware, `test/` = driver tests with fake chips |
 | Ground station (Qt 6) | `gui/` | `helios1-ground`: flow diagram, plots, commands with 2-step confirm, go/no-go, event log, CSV recording; `--replay FILE` plays an SD log or recording back with no socket open ([CONSOLE.md](CONSOLE.md#replay-of-a-recorded-test)) |
+| Log viewer (Qt 6) | `viewer/` | `helios1-viewer`: an SD log or CSV after the test, with the verdict, every problem found, plots, limit margins and several tests compared; reads files only ([VIEWER.md](VIEWER.md)) |
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Test report | `tools/analysis/` | `helios1_analyze.py` (Python): report, limit margins and plots of a test from the decoder's CSV or a console recording ([SDLOG.md](SDLOG.md#report-after-a-test)) |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
-| Tests | `tests/`, `firmware/test/` | 258 tests in 10 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
+| Tests | `tests/`, `firmware/test/` | 269 tests in 11 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the

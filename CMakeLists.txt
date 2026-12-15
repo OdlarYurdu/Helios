@@ -77,7 +77,7 @@ add_subdirectory(firmware)
 
 # --- Qt programs ---------------------------------------------------------------
 if(HELIOS_BUILD_GUI)
-  find_package(Qt6 REQUIRED COMPONENTS Core Network Widgets)
+  find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Widgets)
   set(CMAKE_AUTOMOC ON)
   add_executable(helios1-ground
     gui/main.cpp
@@ -112,6 +112,30 @@ if(HELIOS_BUILD_GUI)
   target_link_libraries(helios1-pcu-sim PRIVATE helios_plant Qt6::Core Qt6::Network)
   target_compile_definitions(helios1-pcu-sim PRIVATE HELIOS_VERSION="${PROJECT_VERSION}")
   target_compile_options(helios1-pcu-sim PRIVATE ${HELIOS_WARNINGS})
+
+  # Log viewer (docs/VIEWER.md): a recorded test, its problems and every channel
+  # on zoomable plots. Reads files only: no network module, nothing is sent.
+  add_library(helios_viewer_log STATIC viewer/LogData.cpp viewer/LogData.h gui/Format.cpp gui/Format.h)
+  target_include_directories(helios_viewer_log PUBLIC viewer)
+  target_link_libraries(helios_viewer_log PUBLIC helios_core Qt6::Core Qt6::Gui)
+  target_compile_options(helios_viewer_log PRIVATE ${HELIOS_WARNINGS})
+  add_executable(helios1-viewer
+    viewer/main.cpp
+    viewer/ViewerWindow.cpp viewer/ViewerWindow.h
+    viewer/TimePlot.cpp viewer/TimePlot.h
+    viewer/Widgets.cpp viewer/Widgets.h
+  )
+  target_link_libraries(helios1-viewer PRIVATE helios_viewer_log Qt6::Widgets)
+  target_compile_options(helios1-viewer PRIVATE ${HELIOS_WARNINGS})
+  if(WIN32)
+    set_target_properties(helios1-viewer PROPERTIES WIN32_EXECUTABLE ON)
+  endif()
+
+  # The viewer's findings on SD logs written here with the PCU's own LogWriter.
+  add_executable(helios_viewer_tests tests/test_viewer_log.cpp gui/Recorder.cpp gui/Recorder.h)
+  target_link_libraries(helios_viewer_tests PRIVATE helios_viewer_log helios_plant)
+  target_compile_options(helios_viewer_tests PRIVATE ${HELIOS_WARNINGS})
+  add_test(NAME helios_viewer_tests COMMAND helios_viewer_tests)
 endif()
 
 # --- libFuzzer targets (cmake -DHELIOS_FUZZ=ON) ---------------------------------

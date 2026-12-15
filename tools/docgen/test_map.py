@@ -43,6 +43,11 @@ PROGRAMS = [
      "file from leaving SAFE to 10 s after SAFE again; a new SAFE file every hour; on the disk within "
      "a second (fsync); event log file; a folder that cannot be written; a full disk reported and "
      "retried; a PC clock set back; a file never overwritten."),
+    ("helios_viewer_tests", "tests/test_viewer_log.cpp",
+     "Log viewer's reader (built with the console, needs Qt): real SD logs from the runtime and the stand "
+     "model and a real console CSV, read back; the verdict, hot and cold aborts with their channel, a "
+     "broken sensor wire, a VESC fault, a refused FIRE naming the red checks, near and over a limit with "
+     "its persistence, a late PCU loop (gaps in SAFE are by design), lost records, a file that is not a log."),
     ("fw_test_sensors", "firmware/test/test_sensors.cpp",
      "ADC drivers against fake chips (ADS131M08, ADS1220, AD7606, RTD, thermocouple), front end "
      "scaling and health, DMA reads, brown-out and CRC recovery, pin map."),

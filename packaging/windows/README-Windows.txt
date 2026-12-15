@@ -46,5 +46,16 @@ Recordings
 ----------
 Every test is saved as CSV in  %USERPROFILE%\helios1-recordings
 
-SD log decoder:  helios1-logdecode.exe LOG0001.H1L
+After a test: the log viewer
+----------------------------
+Double-click  helios1-viewer.exe  and open the PCU's SD log (LOG0001.H1L
+from the card) or a console recording (.csv), or drag the file onto the
+window. It shows how the test ended, every abort and its reason, sensor,
+valve, pump and link problems, how close each abort limit came, and plots
+you can zoom (mouse wheel) and read with the cursor. Drag in a second log to
+compare two tests. It only reads files: it never talks to the PCU.
+
+SD log to CSV (a command-line tool: it opens and closes at once when
+double-clicked; drag the .H1L file onto it, or in a command prompt):
+    helios1-logdecode.exe LOG0001.H1L
 Source and documents: https://github.com/OdlarYurdu/Helios

@@ -4,7 +4,8 @@
 # CSV, tools/analysis/helios1_analyze.py writes the report, and the report must
 # say what really happened. Two runs: nominal (no abort) and heartbeat loss in
 # MAINSTAGE (hot abort, fuel main 200 ms after the LOX main). Then the console
-# replays the second log and saves a picture after the abort. About 2 minutes.
+# replays the second log and saves a picture after the abort, and the log viewer
+# must find the same hot abort in it. About 2 minutes.
 #
 #   tools/ci/sim_toolchain.sh [build-dir] [work-dir]      # defaults: build, sim-runs
 set -euo pipefail
@@ -46,6 +47,18 @@ if [ -x "$build/helios1-ground" ]; then
     at=$(python3 -c "print($abort_s + 0.5)")
     QT_QPA_PLATFORM=offscreen "$build/helios1-ground" --replay "$hlog" --at "$at" \
         --screenshot "$work/hbloss/replay_after_abort.png"
+fi
+
+# The log viewer reads the same SD log: it must name the hot abort and its reason.
+if [ -x "$build/helios1-viewer" ]; then
+    hlog=$(ls "$work/hbloss/logs"/LOG*.H1L | tail -1)
+    QT_QPA_PLATFORM=offscreen "$build/helios1-viewer" --check "$hlog" > "$work/hbloss/viewer.txt"
+    head -8 "$work/hbloss/viewer.txt"
+    grep -q '^verdict   ABORTED in MAINSTAGE .*no heartbeat.* · hot abort$' "$work/hbloss/viewer.txt" ||
+        { echo "FAILED  viewer: no hot abort for the heartbeat loss"; exit 1; }
+    echo "ok      viewer: hot abort in MAINSTAGE, heartbeat"
+    QT_QPA_PLATFORM=offscreen "$build/helios1-viewer" "$hlog" --tab 2 --size 1600x1000 \
+        --screenshot "$work/hbloss/viewer_plots.png"
 fi
 
 python3 - "$work" <<'EOF'
