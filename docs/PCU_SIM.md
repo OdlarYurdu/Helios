@@ -65,6 +65,11 @@ with `--limits` to see its values before the link is up.
 | `refill` | fill the tanks and the helium bottle (done by itself after each run) |
 | `quit` | stop (the SD log is closed) |
 
+`--fault NAME` (may be given more than once) switches a fault on from the
+start, as `fault NAME on` would: for scripted runs that have no keyboard. A
+name that is not in `faults` stops the simulator with exit code 2 before any
+log is opened.
+
 ## Things to try
 
 | Try | Expect |
@@ -108,12 +113,16 @@ run1_samples.csv` ([SDLOG.md](SDLOG.md#report-after-a-test)).
 
 `tools/pcu-sim/scripted_run.py` plays the console's part: heartbeats, SET
 STAGE, ARM, PRESSURIZE, FIRE, SAFE, and checks what the PCU did. CI runs it
-through `tools/ci/sim_toolchain.sh` (simulator, SD log, decoder, report).
+through `tools/ci/sim_toolchain.sh` (simulator, SD log, decoder, report, and
+the viewer cross-check: [VIEWER.md](VIEWER.md#how-we-know-the-viewer-tells-the-truth)).
 
 ```bash
 ./build/helios1-pcu-sim --log-dir logs &
 python3 tools/pcu-sim/scripted_run.py                            # nominal, SHUTDOWN at T+3 s
 python3 tools/pcu-sim/scripted_run.py --scenario heartbeat-loss  # 1 s without heartbeat in MAINSTAGE
+python3 tools/pcu-sim/scripted_run.py --scenario lox-depletion   # 10 s burn: the LT-06 limit aborts it
+./build/helios1-pcu-sim --log-dir logs --fault overspeed &       # then:
+python3 tools/pcu-sim/scripted_run.py --scenario overspeed       # ST-12 limit abort in START
 ```
 
 It takes the console's port (5006), so close the console first.

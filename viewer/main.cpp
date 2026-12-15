@@ -6,21 +6,28 @@
 //   helios1-viewer --check LOG0001.H1L                 the summary and problems as text
 //   helios1-viewer FILE --screenshot out.png [--tab N] a picture of the window, then quit
 //   helios1-viewer FILE --report out.pdf               the PDF report (as Save report), then quit
+//   helios1-viewer FILE --json out.json                key numbers and problems as JSON, then quit
+//                                                      (CI compares them with tools/analysis)
 //   --limits helios1-limits.txt                        the limits to check a CSV against
 
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPalette>
 #include <QScreen>
 #include <QStyleFactory>
 #include <QTimer>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
 #include "LogData.h"
 #include "Report.h"
 #include "ViewerWindow.h"
+#include "helios/channels.h"
 
 namespace {
 
@@ -92,6 +99,62 @@ int check(const QString& path, const helios::Limits* limits) {
     return 0;
 }
 
+// --json: the numbers a second reader of the same log can check (CI compares
+// them with tools/analysis/helios1_analyze.py), and every problem found.
+int writeJson(const viewer::LogData& d, const QString& out) {
+    auto num = [](double v) { return std::isfinite(v) ? QJsonValue(v) : QJsonValue(); };
+    QJsonObject o;
+    o[QStringLiteral("samples")] = static_cast<qint64>(d.size());
+    o[QStringLiteral("t0_s")] = d.t0 >= 0 ? QJsonValue(d.t0) : QJsonValue();
+    o[QStringLiteral("mainstage_s")] = d.mainstageS;
+    o[QStringLiteral("pc_mean_mainstage")] = num(d.pcMeanMainstage);
+    o[QStringLiteral("verdict")] = d.verdict();
+    QJsonArray states;
+    for (const auto& s : d.spans)
+        states.append(QJsonObject{{QStringLiteral("state"), QString::fromUtf8(helios::stateName(s.state))},
+                                  {QStringLiteral("start_s"), s.t0}, {QStringLiteral("end_s"), s.t1}});
+    o[QStringLiteral("states")] = states;
+    QJsonArray aborts;
+    for (const auto& a : d.aborts)
+        aborts.append(QJsonObject{
+            {QStringLiteral("reason"), QString::fromUtf8(helios::abortReasonText(a.reason))},
+            {QStringLiteral("channel"), a.channel >= 0 && a.channel < helios::kChannelCount
+                                            ? QJsonValue(QString::fromUtf8(helios::kChannels[a.channel].tag))
+                                            : QJsonValue()},
+            {QStringLiteral("time_s"), a.t},
+            {QStringLiteral("in_state"), QString::fromUtf8(helios::stateName(a.inState))}});
+    o[QStringLiteral("aborts")] = aborts;
+    QJsonArray limits;
+    for (const auto& u : d.limitUse) {
+        if (!u.watched) continue;
+        limits.append(QJsonObject{
+            {QStringLiteral("limit"), u.tag},
+            {QStringLiteral("low"), u.low > -helios::kNoLimit ? QJsonValue(static_cast<double>(u.low)) : QJsonValue()},
+            {QStringLiteral("high"), u.high < helios::kNoLimit ? QJsonValue(static_cast<double>(u.high)) : QJsonValue()},
+            {QStringLiteral("margin"), u.closest},
+            {QStringLiteral("worst"), static_cast<double>(u.closestValue)},
+            {QStringLiteral("over_s"), u.overS}});
+    }
+    o[QStringLiteral("limits")] = limits;
+    QJsonArray problems;
+    for (const auto& f : d.findings)
+        problems.append(QJsonObject{{QStringLiteral("severity"), viewer::severityText(f.severity)},
+                                    {QStringLiteral("category"), viewer::categoryText(f.category)},
+                                    {QStringLiteral("time_s"), f.t},
+                                    {QStringLiteral("count"), f.count},
+                                    {QStringLiteral("title"), f.title},
+                                    {QStringLiteral("detail"), f.detail}});
+    o[QStringLiteral("problems")] = problems;
+    QFile f(out);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        std::fprintf(stderr, "cannot write %s\n", qPrintable(out));
+        return 1;
+    }
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    std::printf("wrote %s\n", qPrintable(out));
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -113,7 +176,9 @@ int main(int argc, char** argv) {
     QCommandLineOption sizeOpt(QStringLiteral("size"), QStringLiteral("With --screenshot: window size, e.g. 1600x980."), QStringLiteral("wxh"),
                                QStringLiteral("1600x980"));
     QCommandLineOption reportOpt(QStringLiteral("report"), QStringLiteral("Write the PDF report of the file and quit."), QStringLiteral("pdf"));
-    parser.addOptions({checkOpt, limitsOpt, shotOpt, tabOpt, sizeOpt, reportOpt});
+    QCommandLineOption jsonOpt(QStringLiteral("json"), QStringLiteral("Write the key numbers and the problems of the file as JSON and quit."),
+                               QStringLiteral("file"));
+    parser.addOptions({checkOpt, limitsOpt, shotOpt, tabOpt, sizeOpt, reportOpt, jsonOpt});
     parser.process(app);
 
     helios::Limits fileLimits;
@@ -133,6 +198,19 @@ int main(int argc, char** argv) {
             return 2;
         }
         return check(files.front(), limits);
+    }
+    if (parser.isSet(jsonOpt)) {
+        if (files.size() != 1) {
+            std::fprintf(stderr, "--json needs one file\n");
+            return 2;
+        }
+        viewer::LogData d;
+        QString why;
+        if (!d.load(files.front(), limits, &why)) {
+            std::fprintf(stderr, "cannot read %s: %s\n", qPrintable(files.front()), qPrintable(why));
+            return 1;
+        }
+        return writeJson(d, parser.value(jsonOpt));
     }
     if (parser.isSet(reportOpt)) {
         if (files.size() != 1) {

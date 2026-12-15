@@ -995,7 +995,8 @@ QString LogData::verdict() const {
                         .arg(stateText(a.inState), timeText(a.t), QString::fromUtf8(abortReasonText(a.reason)),
                              a.channel >= 0 ? QStringLiteral(" (%1)").arg(seriesTag(a.channel)) : QString());
         s += isHot(a.inState) ? QStringLiteral(" · hot abort") : QStringLiteral(" · cold abort");
-        if (aborts.size() > 1) s += QStringLiteral(" · %1 more aborts").arg(aborts.size() - 1);
+        if (aborts.size() == 2) s += QStringLiteral(" · 1 more abort");
+        if (aborts.size() > 2) s += QStringLiteral(" · %1 more aborts").arg(aborts.size() - 1);
         return s;
     }
     if (t0 >= 0 && burnEnd >= 0)

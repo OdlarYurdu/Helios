@@ -5,10 +5,16 @@ whole tool chain (simulator, SD log, decoder, analysis) still works, used in CI.
     helios1-pcu-sim --log-dir logs &
     python3 tools/pcu-sim/scripted_run.py                      # nominal, SHUTDOWN at T+3 s
     python3 tools/pcu-sim/scripted_run.py --scenario heartbeat-loss
+    python3 tools/pcu-sim/scripted_run.py --scenario lox-depletion   # 10 s burn: LT-06 runs low
+    helios1-pcu-sim --log-dir logs --fault overspeed &
+    python3 tools/pcu-sim/scripted_run.py --scenario overspeed       # the LOX pump overspeeds
 
 It sends heartbeats at 20 Hz like the console, then SET STAGE, ARM, PRESSURIZE,
 waits for READY, sends FIRE and waits for SAFING. In heartbeat-loss it stops the
-heartbeats for 1 s in MAINSTAGE, so the PCU must abort. Last it sends SAFE.
+heartbeats for 1 s in MAINSTAGE, so the PCU must abort. In lox-depletion the
+burn is set to 10 s, longer than the LOX lasts: the LT-06 low limit must abort
+it. In overspeed the simulator was started with --fault overspeed: the ST-12
+high limit must abort it. Last it sends SAFE.
 Exit code 0 when the PCU did what the scenario expects. One run takes about a
 minute of real time (pressurize and LOX chill-down run in real time).
 
@@ -28,7 +34,10 @@ PROTOCOL_VERSION = 10                      # kProtocolVersion
 TELEMETRY, COMMAND, HEARTBEAT = 1, 16, 17  # MsgType
 ARM, PRESSURIZE, FIRE, SAFE, SET_STAGE = 1, 2, 3, 5, 6  # Cmd
 READY, MAINSTAGE, SAFING = 4, 8, 11       # State
-HEARTBEAT_LOST = 2                        # AbortReason
+HEARTBEAT_LOST, REDLINE = 2, 3            # AbortReason
+# scenario: (burn seconds, abort reason the PCU must give)
+SCENARIOS = {"nominal": (3, 0), "heartbeat-loss": (3, HEARTBEAT_LOST),
+             "lox-depletion": (10, REDLINE), "overspeed": (3, REDLINE)}
 
 
 class Ground:
@@ -80,8 +89,9 @@ class Ground:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--scenario", choices=["nominal", "heartbeat-loss"], default="nominal")
-    ap.add_argument("--stage", type=int, default=3, help="SET STAGE: seconds from T0 to SHUTDOWN (default 3)")
+    ap.add_argument("--scenario", choices=list(SCENARIOS), default="nominal")
+    ap.add_argument("--stage", type=int, default=None,
+                    help="SET STAGE: seconds from T0 to SHUTDOWN (default 3; lox-depletion 10)")
     ap.add_argument("--pcu", default="127.0.0.1:5005", help="simulator address (default 127.0.0.1:5005)")
     ap.add_argument("--bind", default="127.0.0.1:5006", help="our address (default 127.0.0.1:5006)")
     a = ap.parse_args()
@@ -97,7 +107,8 @@ def main():
 
     time.sleep(1.5)
     step("telemetry from the simulator", g.state is not None)
-    g.command(SET_STAGE, a.stage)
+    stage, want = SCENARIOS[a.scenario]
+    g.command(SET_STAGE, a.stage if a.stage is not None else stage)
     time.sleep(0.3)
     g.command(ARM)
     time.sleep(1.5)
@@ -111,7 +122,6 @@ def main():
         time.sleep(1.0)
         g.heartbeat = True
     step("SAFING", g.wait(SAFING, 60))
-    want = HEARTBEAT_LOST if a.scenario == "heartbeat-loss" else 0
     step(f"abort reason {g.abort}, expected {want}", g.abort == want)
     time.sleep(1.0)
     g.command(SAFE)

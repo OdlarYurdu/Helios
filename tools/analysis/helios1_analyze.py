@@ -199,9 +199,14 @@ def analyse(run):
                     res["mainstage"][tag] = {"mean": round(float(v.mean()), 3), "min": round(float(v.min()), 3),
                                              "max": round(float(v.max()), 3), "std": round(float(v.std()), 3)}
 
-    # How close each abort limit came, in the states it is active in.
+    # How close each abort limit came, in the states it is active in. The PCU
+    # checks the limits before it runs the sequencer, so a sample is judged in
+    # the state of the sample before it (the first sample after MAINSTAGE ends
+    # still meets the MAINSTAGE limits), as the log viewer does too.
     margins = []
     st_idx = np.array([STATES.index(s) if s in STATES else 0 for s in run.state])
+    if st_idx.size > 1:
+        st_idx = np.concatenate((st_idx[:1], st_idx[:-1]))
     for lim in run.limits:
         active = ((int(lim["states_mask"], 16) >> st_idx) & 1).astype(bool)
         if not active.any():

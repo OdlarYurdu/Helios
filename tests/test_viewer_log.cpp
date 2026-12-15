@@ -297,6 +297,13 @@ TEST(heartbeat_loss_in_mainstage_is_a_hot_abort_with_the_link_lost) {
     CHECK(link && link->severity == Severity::Critical && link->state == State::Mainstage);
     // LinkAlive goes low when the PCU gives up: at the abort.
     CHECK(link && std::fabs(d.aborts[0].t - link->t) < 0.002);
+    // More aborts later in the log are counted in plain English.
+    CHECK(!d.verdict().contains(QStringLiteral("more abort")));
+    LogData more = d;
+    more.aborts.push_back(d.aborts[0]);
+    CHECK(more.verdict().endsWith(QStringLiteral(" · 1 more abort")));
+    more.aborts.push_back(d.aborts[0]);
+    CHECK(more.verdict().endsWith(QStringLiteral(" · 2 more aborts")));
 }
 
 TEST(lox_pump_overspeed_crosses_its_limit_and_aborts) {

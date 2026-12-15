@@ -86,12 +86,37 @@ helios1-viewer --check LOG0001.H1L               # the summary and every problem
 helios1-viewer --check run.csv --limits helios1-limits.txt
 helios1-viewer LOG0001.H1L --tab 2 --size 1600x1000 --screenshot plots.png   # --tab 7: Plots, X–Y
 helios1-viewer LOG0001.H1L --report LOG0001_report.pdf   # the PDF report
+helios1-viewer LOG0001.H1L --json LOG0001_viewer.json    # key numbers and problems as JSON
 ```
 
-`--check` and `--report` exit 0 when done, 1 when the file could not be read
-or written, 2 for a wrong command line. CI runs both on the simulator's
-heartbeat-loss log (`tools/ci/sim_toolchain.sh`: the hot abort must be named,
-the PDF must have its pages).
+`--check`, `--report` and `--json` exit 0 when done, 1 when the file could not
+be read or written, 2 for a wrong command line. CI runs `--check` and
+`--report` on the simulator's heartbeat-loss log (`tools/ci/sim_toolchain.sh`:
+the hot abort must be named, the PDF must have its pages).
+
+### How we know the viewer tells the truth
+
+The unit tests (`tests/test_viewer_log.cpp`) check the viewer against logs
+whose story is known. On top of that, CI checks it against a second program
+written separately: for four simulator runs (nominal; heartbeat lost in
+MAINSTAGE; a 10 s burn that runs the LOX tank low, so LT-06 aborts it; a LOX
+pump overspeed, so ST-12 aborts it) the viewer's `--json` is compared with
+the summary of `tools/analysis/helios1_analyze.py` on the same log by
+`tools/ci/viewer_crosscheck.py`:
+
+| Checked | Must agree to |
+|---|---|
+| Samples in the log | exactly |
+| T0, each state's start, abort time | one log tick (1.5 ms) |
+| Time in MAINSTAGE | one tick per state change |
+| Mean Pc in MAINSTAGE | 2 % |
+| Abort reason, channel, state | exactly |
+| Closest approach to each abort limit | the viewer may not look safer than the analysis (it reads the healthy sensor of a pair, the analysis the worse one) |
+| The verdict and the problem list | names what happened: no abort, the hot heartbeat abort, or the limit that aborted, as a critical problem saying "(it did)" |
+
+The check was proven by feeding it wrong viewer numbers (abort 2 ms late, one
+sample lost, Pc 3 % high, a margin too kind, a state 5 ms late, the wrong
+channel, "(it did)" missing): each one failed it.
 
 ## Source
 

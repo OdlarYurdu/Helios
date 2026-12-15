@@ -26,10 +26,12 @@
 #include <QTimer>
 #include <QUdpSocket>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <deque>
 #include <iostream>
+#include <iterator>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -398,10 +400,24 @@ int main(int argc, char** argv) {
                               QStringLiteral("Folder for the SD log (LOGnnnn.H1L, read with helios1-logdecode)."),
                               QStringLiteral("dir"), QDir::current().filePath(QStringLiteral("helios1-sim-logs")));
     QCommandLineOption noLog(QStringLiteral("no-log"), QStringLiteral("Write no SD log: like a PCU without a card, ARM is refused."));
-    p.addOptions({limits, bind, port, groundPort, logDir, noLog});
+    QCommandLineOption faultOpt(QStringLiteral("fault"),
+                                QStringLiteral("Switch a stand fault on from the start, as 'fault NAME on' (names: 'faults'). "
+                                               "May be given more than once. For scripted runs (CI) that have no keyboard."),
+                                QStringLiteral("name"));
+    p.addOptions({limits, bind, port, groundPort, logDir, noLog, faultOpt});
     p.process(app);
 
     std::printf("HELIOS 1 PCU SIMULATOR %s - the PCU code with a stand model, not the stand.\n", HELIOS_VERSION);
+    // Faults asked for on the command line: checked before a log is opened.
+    std::vector<std::string> faults;
+    for (const QString& f : p.values(faultOpt)) {
+        const std::string name = f.toStdString();
+        if (std::none_of(std::begin(kFaults), std::end(kFaults), [&](const auto& k) { return name == k.key; })) {
+            std::printf("--fault %s: no such fault (names: 'faults')\n", name.c_str());
+            return 2;  // a scripted run must not go on without the fault it asked for
+        }
+        faults.push_back(name);
+    }
     Limits lim = builtInLimits();
     if (p.isSet(limits)) {
         QFile f(p.value(limits));
@@ -435,6 +451,7 @@ int main(int argc, char** argv) {
 
     Sim sim(lim, sock, static_cast<quint16>(p.value(groundPort).toUInt()),
             p.isSet(noLog) ? QString() : p.value(logDir));
+    for (const std::string& name : faults) sim.line("fault " + name + " on");
     std::printf("Start the console:  helios1-ground --pcu %s\nType help for the commands here.\n",
                 qPrintable(at.toString()));
     Printer::prompt();
