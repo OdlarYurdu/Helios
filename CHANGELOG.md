@@ -4,6 +4,23 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
+- **Log viewer `helios1-viewer`.** A new program (in the Windows zip too) to
+  look at a test afterwards: open `LOG0001.H1L` from the SD card, a console
+  CSV or a decoder `_samples.csv` (double-click, Ctrl+O or drag the file in).
+  Summary (how the test ended, hot or cold abort and why, burn time, Pc, pump
+  speeds, thrust, the state sequence), every problem found with its details
+  (aborts with the channel, value and limit; over and near a limit with the
+  persistence; sensor faults; redundant sensors apart; VESC, TVC, valve and
+  output stage faults; refused commands with the go/no-go items red then;
+  heartbeat loss; records lost; a late PCU loop), zoomable plots with the
+  states, the abort limits and a cursor readout, events, channel statistics,
+  how close every abort limit came, several tests compared at T0, and an HTML
+  report. `--check FILE` prints the same as text. Reads files only, opens no
+  network port. [docs/VIEWER.md](docs/VIEWER.md). New test program
+  `helios_viewer_tests` (11 tests, logs written by the PCU runtime and the
+  stand model, a CSV by the console's recorder). `helios1-logdecode` is a
+  command-line tool (it closes at once when double-clicked): README-Windows
+  now says so. 269 tests in 11 programs.
 - **Console recording: a disk already full when a file is due.** A full disk
   still lets a new, empty file be made; only its header fails. The console then
   logged "Recording SAFE to …" in green every 10 s while nothing was written
