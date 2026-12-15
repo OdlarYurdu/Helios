@@ -20,11 +20,11 @@ HELIOS 1 maye yanacaqlı (LOX + kerosin), elektrik nasoslu raket mühərriki
 Bu, həqiqi mühərriki idarə edəcək proqramdır. Səhv olarsa nəticəsi
 partlayış və ya yanğın ola bilər.
 
-**Hazırkı versiyalar (12 dek 2026):**
+**Hazırkı versiyalar (15 dek 2026):**
 
 | Hissə | Versiya |
 |---|---|
-| Proqram | v0.9.16 |
+| Proqram | v0.9.17 |
 | Sxem | Rev B.4 |
 | Sənəd | HEL1-ELEC-002 Rev C.4 |
 | Protokol | v10 |

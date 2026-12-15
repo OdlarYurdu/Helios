@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.16 (12 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.17 (15 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -280,7 +280,7 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
 
 ---
 
-## 4. Software state (v0.9.16)
+## 4. Software state (v0.9.17)
 
 ### 4.1 Firmware architecture
 
@@ -452,6 +452,11 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   overwriting a file; Recording tab; ADC DRDY race fixed; Arduino macro
   check (`tests/arduino_macros.cpp`). 257 tests. Protocol v10, log format 4,
   settings keys unchanged.
+- **v0.9.17:** log viewer `helios1-viewer` (summary, every problem found,
+  plots, limits, compare, HTML report, `--check`); four wrong viewer reports
+  fixed after the AI army full-check; console recording on a disk already
+  full; recorder and viewer tests under ASan + UBSan. PCU unchanged. 273
+  tests. Protocol v10, log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 
