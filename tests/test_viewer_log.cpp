@@ -10,6 +10,7 @@
 #include <functional>
 #include <vector>
 
+#include "../gui/Format.h"
 #include "../gui/Recorder.h"
 #include "LogData.h"
 #include "plant/plant.h"
@@ -117,6 +118,7 @@ struct Pad {
     uint32_t groundSeq = 1;
     bool heartbeats = true;
     Recorder* recorder = nullptr;
+    bool dropStart = false;  // the console gets no packet in START (link down then)
     QStringList csvFiles;
 
     Pad() {
@@ -155,7 +157,7 @@ struct Pad {
         const float tvc[2] = {seq.tvcCommandDeg(0), seq.tvcCommandDeg(1)};
         plant.step(1, seq.outputs(), pumps, tvc);
         card.drain(log);
-        if (recorder && ground.telemetry != before) {
+        if (recorder && ground.telemetry != before && !(dropStart && ground.last.state == State::Start)) {
             const Recorder::Change c = recorder->write(1765530000000 + ms, ms / 1000.0, ms, ground.last);
             if (!c.opened.isEmpty()) csvFiles << c.opened;
         }
@@ -515,6 +517,166 @@ TEST(near_and_over_an_abort_limit_with_its_persistence) {
     CHECK(u && u->watched && u->closest < 0);
     CHECK(u && std::fabs(u->overS - (shortOver + longOver) / 1000.0) < 0.005);
     if (nearN != 1 || overN != 2 || overCritical != 1) dump(d);
+}
+
+// Found by the AI army full-check (gemini-hydrogen, gemini-flash): episodes
+// merged into one finding were added up against "ms in a row".
+TEST(two_short_crossings_close_together_are_not_an_abort) {
+    const Limits lim = builtInLimits();
+    const Redline* r = nullptr;
+    for (uint8_t i = 0; i < lim.redlineCount && !r; ++i)
+        if (lim.redlines[i].high < kNoLimit && (lim.redlines[i].states & stateBit(State::Mainstage)) &&
+            !lim.redlines[i].bypassed && lim.redlines[i].persistMs >= 20)
+            r = &lim.redlines[i];
+    CHECK(r != nullptr);
+    if (!r) return;
+    const ChannelSetup& cs = lim.chan[r->channel];
+    const float range = cs.max > cs.min ? cs.max - cs.min : kChannels[r->channel].max - kChannels[r->channel].min;
+    std::vector<uint8_t> ring(64 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0004u), 0);
+    uint32_t tick = 1;
+    auto run = [&](uint32_t n, float value) {
+        for (uint32_t i = 0; i < n; ++i, ++tick) {
+            Telemetry t = quiet(State::Mainstage);
+            for (uint8_t c = 0; c < kChannelCount; ++c)
+                if (redlineCovers(*r, c)) {
+                    t.value[c] = value;
+                    t.status[c] = static_cast<uint8_t>(ChannelStatus::Ok);
+                }
+            CHECK(w.sample(tick * 1000u, tick, t));
+            card.drain(w);
+        }
+    };
+    // Two crossings, each 60 % of the persistence, 200 ms apart: together
+    // longer than the persistence, but never that long in a row.
+    const uint32_t part = r->persistMs * 6u / 10u;
+    const float over = r->high + 0.01f * range, safe = r->high - 0.5f * range;
+    run(100, safe);
+    run(part, over);
+    run(200, safe);
+    run(part, over);
+    run(100, safe);
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    const QString tg = QString::fromUtf8(redlineTag(*r));
+    const Finding* f = nullptr;
+    int n = 0;
+    for (const auto& x : l.d.findings)
+        if (x.category == Category::Limit && x.title.startsWith(tg) && x.title.contains(QStringLiteral("crossed"))) {
+            f = &x;
+            ++n;
+        }
+    CHECK(n == 1);  // one problem, twice
+    CHECK(f && f->count == 2);
+    CHECK(f && f->severity == Severity::Warning);
+    CHECK(f && f->detail.contains(QStringLiteral("(no abort from this)")));
+    CHECK(f && f->detail.contains(QStringLiteral("2 times")));
+    if (!f || f->severity != Severity::Warning) dump(l.d);
+}
+
+// Found by the AI army full-check (gemini-hydrogen): the gap after lost
+// records was also blamed on the PCU loop. Each loss was its own finding.
+TEST(lost_records_are_one_problem_not_a_late_loop) {
+    std::vector<uint8_t> ring(4 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0005u), 0);
+    uint32_t tick = 1;
+    for (; tick < 200; ++tick) w.sample(tick * 1000u, tick, quiet(State::Mainstage));
+    card.drain(w);
+    for (; tick < 220; ++tick) {
+        CHECK(w.sample(tick * 1000u, tick, quiet(State::Mainstage)));
+        card.drain(w);
+    }
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    CHECK(l.d.lostRecords == w.droppedRecords());
+    CHECK(l.d.missingSamples == 0);
+    CHECK(find(l.d, QStringLiteral("PCU loop late")) == nullptr);
+    int lost = 0;
+    for (const auto& f : l.d.findings)
+        if (f.category == Category::Data && f.title.endsWith(QStringLiteral("SD log records lost"))) {
+            ++lost;
+            CHECK(f.title.startsWith(QString::number(w.droppedRecords()) + QLatin1Char(' ')));
+            CHECK(f.count > 1);
+            CHECK(f.severity == Severity::Critical);
+        }
+    CHECK(lost == 1);
+    if (lost != 1) dump(l.d);
+}
+
+// Found by the AI army full-check (gemini-hydrogen): the abort's reading
+// always used the high-side vote, also for a low limit.
+TEST(a_low_limit_abort_reads_the_sensor_the_pcu_voted_with) {
+    const Limits lim = builtInLimits();
+    // Chamber pressure with one backup lost: PT-28 and PT-29-1 apart, PT-28
+    // under the MAINSTAGE low limit. With two sensors the PCU votes with the
+    // safe side, the lower one for a low limit (with three it takes the middle).
+    auto sampleAt = [&](State st, bool aborted) {
+        Telemetry t = quiet(st);
+        t.value[ch::PT28] = 16.0f;
+        t.value[ch::PT29_1] = 19.8f;
+        t.status[ch::PT28] = t.status[ch::PT29_1] = static_cast<uint8_t>(ChannelStatus::Ok);
+        if (aborted) {
+            t.abortReason = AbortReason::Redline;
+            t.abortChannel = ch::PT28;
+        }
+        return t;
+    };
+    const Telemetry probe = sampleAt(State::Mainstage, false);
+    const VoteTolerance tol{lim.cfg.votePct, lim.cfg.voteSpanPct};
+    const Reading lo = readVoted(probe.value, probe.status, ch::PT28, false, tol);
+    const Reading hi = readVoted(probe.value, probe.status, ch::PT28, true, tol);
+    CHECK(lo.valid && hi.valid && lo.value < hi.value);  // the test means something
+
+    std::vector<uint8_t> ring(16 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0006u), 0);
+    uint32_t tick = 1;
+    for (; tick < 60; ++tick) {
+        CHECK(w.sample(tick * 1000u, tick, sampleAt(tick < 50 ? State::Mainstage : State::Shutdown, tick >= 50)));
+        card.drain(w);
+    }
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    CHECK(!l.d.findings.empty() && l.d.findings[0].category == Category::Abort);
+    if (l.d.findings.empty()) return;
+    const QString& detail = l.d.findings[0].detail;
+    CHECK(detail.contains(QStringLiteral(": %1.").arg(fmt::value(ch::PT28, lo.value))));
+    CHECK(!detail.contains(QStringLiteral(": %1.").arg(fmt::value(ch::PT28, hi.value))));
+    if (!detail.contains(fmt::value(ch::PT28, lo.value))) std::printf("    %s\n", qPrintable(detail));
+}
+
+// Found by the AI army full-check (gemini-hydrogen): a console CSV with no
+// START row (the link down in that second) said "stopped before ignition".
+TEST(a_csv_that_misses_start_still_finds_t0_and_the_burn) {
+    QTemporaryDir dir;
+    Recorder rec(dir.path());
+    Pad p;
+    p.recorder = &rec;
+    p.dropStart = true;
+    CHECK(p.cmd(Cmd::SetStage, 3) == AckResult::Ok);
+    CHECK(p.toReady());
+    CHECK(p.fireAndFinish());
+    p.run(500);
+    p.recorder = nullptr;
+    rec.close();
+    CHECK(!p.csvFiles.isEmpty());
+    if (p.csvFiles.isEmpty()) return;
+    LogData d;
+    QString error;
+    CHECK(d.load(p.csvFiles.back(), nullptr, &error));
+    CHECK(d.verdict().startsWith(QStringLiteral("Burn completed")));
+    CHECK(std::fabs((d.burnEnd - d.t0) - 3.0) < 0.05);  // T0 to SHUTDOWN = the stage time
+    CHECK(d.stageSeconds == 3);
+    CHECK(find(d, QStringLiteral("START is not in this file")) != nullptr);
+    if (!d.verdict().startsWith(QStringLiteral("Burn completed"))) dump(d);
 }
 
 TEST(the_console_csv_tells_the_same_story) {

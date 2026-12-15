@@ -244,6 +244,8 @@ struct LogData::Analyzer {
         double extremeT = 0;
         State extremeState = State::Safe;
         double length = 0;   // seconds on, summed over the merged episodes
+        double run = 0;      // seconds on in a row: this episode only
+        double longestRun = 0;  // the longest episode of the finding
     };
 
     bool havePrev = false;
@@ -263,6 +265,9 @@ struct LogData::Analyzer {
     double outsideSince[kChannelCount];
     std::vector<Open> limitOpen[2];  // [low/high][limitUse]
     std::vector<int> limitMap;       // redline index of the current set -> limitUse
+    bool afterOverrun = false;      // records were lost just before the next sample
+    int overrunFinding = -1;        // the "records lost" finding the next loss may join
+    uint64_t overrunRecords = 0;    // records lost in that finding
     double pcSum = 0;
     uint64_t pcN = 0;
 
@@ -277,10 +282,12 @@ struct LogData::Analyzer {
             d.findings.back().tEnd = t;
             o.finding = static_cast<int>(d.findings.size() - 1);
             o.length = 0;
+            o.longestRun = 0;
             o.extremeT = -1;
         }
         o.on = true;
         o.since = t;
+        o.run = 0;  // a merged episode is not "in a row" with the last one
         return d.findings[static_cast<size_t>(o.finding)];
     }
     // Keeps an open interval going to t; adds dt to its length.
@@ -288,6 +295,8 @@ struct LogData::Analyzer {
         if (!o.on || o.finding < 0) return;
         d.findings[static_cast<size_t>(o.finding)].tEnd = t;
         o.length += dt;
+        o.run += dt;
+        o.longestRun = std::max(o.longestRun, o.run);
     }
     void close(Open& o, double t) {
         if (!o.on) return;
@@ -434,12 +443,19 @@ struct LogData::Analyzer {
                     const uint16_t need = s.state == State::Start && r.persistStartMs ? r.persistStartMs : r.persistMs;
                     const double worst = side == 0 ? limit + o.extreme : limit - o.extreme;
                     if (over) {
-                        const bool tripped = o.length * 1000.0 + 0.5 >= need;
+                        // The PCU counts the time over the limit in a row: episodes
+                        // merged into one finding (count > 1) are not added up.
+                        const bool tripped = o.longestRun * 1000.0 + 0.5 >= need;
                         if (tripped) fd.severity = Severity::Critical;
+                        const QString howLong = fd.count > 1 ? QStringLiteral("%1 in all, %2 times, the longest %3 in a row")
+                                                                   .arg(spanText(o.length))
+                                                                   .arg(fd.count)
+                                                                   .arg(spanText(o.longestRun))
+                                                             : spanText(o.length);
                         fd.detail = QStringLiteral("%1 reached %2 at %3 in %4: %5 past the limit. Over it for %6; the limit "
                                                    "needs %7 ms in a row to abort%8.")
                                         .arg(u.tag, num(worst, c), d.timeText(o.extremeT), stateText(o.extremeState),
-                                             num(-o.extreme, c), spanText(o.length))
+                                             num(-o.extreme, c), howLong)
                                         .arg(need)
                                         .arg(tripped ? QStringLiteral(" (it did)") : QStringLiteral(" (no abort from this)"));
                     } else {
@@ -537,6 +553,18 @@ struct LogData::Analyzer {
         if (d.t0 < 0 && s.state == State::Start) {
             d.t0 = t;
             d.stageSeconds = s.stageSeconds;
+        } else if (d.t0 < 0 && s.state == State::Mainstage) {
+            // No START sample (a console CSV with the link down then): the PCU's
+            // t_ms is the time from T0, so T0 is still known.
+            d.t0 = s.tMs > 0 ? t - s.tMs / 1000.0 : t;
+            d.stageSeconds = s.stageSeconds;
+            const bool csv = d.kind == Kind::ConsoleCsv;
+            addFinding(Severity::Warning, csv ? Category::Link : Category::Data, t, -1,
+                       QStringLiteral("START is not in this file"),
+                       QStringLiteral("The first burn sample is already in MAINSTAGE (T+%1 s). T0 is taken from the PCU's "
+                                      "time from T0; whatever happened in START is not here.%2")
+                           .arg(s.tMs / 1000.0, 0, 'f', 3)
+                           .arg(csv ? QStringLiteral(" The PCU's SD log has it.") : QString()));
         }
         if (hot) hotSeen = true;
         if (hotSeen && !hot && d.burnEnd < 0) d.burnEnd = t;
@@ -557,7 +585,19 @@ struct LogData::Analyzer {
                                                               "LOX main first")
                                              : QStringLiteral("a cold abort (nothing burning): straight to SAFING"));
             if (a.channel >= 0) {
-                const Reading rd = readVoted(s.value, s.status, static_cast<uint8_t>(a.channel), true, tol());
+                // Read it the way the PCU voted for the limit it broke: a low limit
+                // with the lower sensor, a high limit with the higher one.
+                const uint8_t ac = static_cast<uint8_t>(a.channel);
+                const Reading hi = readVoted(s.value, s.status, ac, true, tol());
+                const Reading lo = readVoted(s.value, s.status, ac, false, tol());
+                bool lowSide = false;
+                for (uint8_t k = 0; k < lim->redlineCount && !lowSide; ++k) {
+                    const Redline& r = lim->redlines[k];
+                    if (!redlineCovers(r, ac) || !(r.states & stateBit(a.inState)) || r.bypassed) continue;
+                    if (r.low > -kNoLimit && lo.valid && lo.value < r.low && !(r.high < kNoLimit && hi.valid && hi.value > r.high))
+                        lowSide = true;
+                }
+                const Reading& rd = lowSide ? lo : hi;
                 const uint8_t g = groupOf(static_cast<uint8_t>(a.channel));
                 detail += QStringLiteral(" Channel %1: %2.").arg(fmt::channelLabel(a.channel),
                                                                   rd.valid ? num(rd.value, a.channel) : QStringLiteral("no healthy sensor"));
@@ -742,8 +782,10 @@ struct LogData::Analyzer {
         // logs every tick, so a gap is a loop that ran late (the sequencer
         // stepped more than 1 ms). Records really lost come as Overrun records.
         if (havePrev) {
-            if (tickValid && prev.state != State::Safe && s.state != State::Safe && tick > prevTick + 1 &&
-                tick - prevTick < 3600000u) {
+            // After an Overrun record the gap is the records the card lost (reported
+            // as such), not a late loop.
+            if (tickValid && !afterOverrun && prev.state != State::Safe && s.state != State::Safe &&
+                tick > prevTick + 1 && tick - prevTick < 3600000u) {
                 const uint32_t late = tick - prevTick - 1;
                 d.missingSamples += late;
                 Finding f;
@@ -803,6 +845,7 @@ struct LogData::Analyzer {
         prevT = t;
         prevTick = tick;
         havePrev = true;
+        afterOverrun = false;
     }
 
     void finish() {
@@ -1131,10 +1174,27 @@ bool LogData::loadSdLog(Analyzer& a, QString* error, const std::function<bool(in
                     const bool hot = a.havePrev && isHot(a.prev.state);
                     a.addEvent(sec, EventRow::Data, hot ? Severity::Critical : Severity::Warning,
                                QStringLiteral("SD log: %1 records lost here (RAM ring full)").arg(n));
-                    a.addFinding(hot ? Severity::Critical : Severity::Warning, Category::Data, sec, -1,
-                                 QStringLiteral("%1 SD log records lost").arg(n),
-                                 QStringLiteral("The PCU's RAM ring was full just before %1: the card did not keep up. "
-                                                "The records in between are gone.").arg(timeText(sec)));
+                    a.afterOverrun = true;
+                    const Severity sev = hot ? Severity::Critical : Severity::Warning;
+                    // Losses within kMergeGapS of each other are one problem, with a count.
+                    Finding* last = a.overrunFinding >= 0 ? &findings[static_cast<size_t>(a.overrunFinding)] : nullptr;
+                    if (last && sec - last->tEnd <= kMergeGapS) {
+                        a.overrunRecords += n;
+                        ++last->count;
+                        last->tEnd = sec;
+                        if (sev < last->severity) last->severity = sev;
+                    } else {
+                        a.overrunRecords = n;
+                        a.addFinding(sev, Category::Data, sec, -1, QString(), QString(), sec);
+                        a.overrunFinding = static_cast<int>(findings.size() - 1);
+                        last = &findings.back();
+                    }
+                    last->title = QStringLiteral("%1 SD log records lost").arg(a.overrunRecords);
+                    last->detail = QStringLiteral("The PCU's RAM ring was full %1, the last time just before %2: the card "
+                                                  "did not keep up. The records in between are gone (samples, events).")
+                                       .arg(last->count > 1 ? QStringLiteral("%1 times from %2").arg(last->count).arg(timeText(last->t))
+                                                            : QStringLiteral("once"))
+                                       .arg(timeText(sec));
                     break;
                 }
                 case LogType::Link: {

@@ -4,6 +4,29 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
+- **Log viewer: four wrong reports fixed.** Found by the AI army full-check of
+  `viewer/LogData.cpp` (gemini-4-hydrogen found all four, gemini-3.8-flash the
+  first; 4 of its 9 claims held, 1 is open, 4 were wrong), each checked here on
+  a real log first.
+  - Two crossings of a limit less than 1 s apart were added up against the
+    persistence ("ms in a row"): two 30 ms crossings of a 50 ms limit showed as
+    CRITICAL "(it did)". Now the longest crossing in a row counts; the detail
+    gives both.
+  - Records lost on the SD card (RAM ring full) were also reported as "PCU loop
+    late" for the gap they leave, and every loss was its own finding (10 lines
+    for one slow card). Now one finding with the total, and no late loop.
+  - The value read at a low-limit abort used the high-side vote: with two
+    chamber sensors apart it showed the higher one, not the one the PCU acted
+    on. Now the side of the limit that was broken.
+  - A console CSV without a START row (link down in that second) said "stopped
+    before ignition". T0 now comes from the PCU's time from T0 in MAINSTAGE,
+    with a warning that START is missing.
+  Tests (each fails on the old code):
+  `two_short_crossings_close_together_are_not_an_abort`,
+  `lost_records_are_one_problem_not_a_late_loop`,
+  `a_low_limit_abort_reads_the_sensor_the_pcu_voted_with`,
+  `a_csv_that_misses_start_still_finds_t0_and_the_burn`. 273 tests in 11
+  programs.
 - **Log viewer `helios1-viewer`.** A new program (in the Windows zip too) to
   look at a test afterwards: open `LOG0001.H1L` from the SD card, a console
   CSV or a decoder `_samples.csv` (double-click, Ctrl+O or drag the file in).
