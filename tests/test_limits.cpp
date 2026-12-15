@@ -409,6 +409,18 @@ TEST(byte_order_mark_from_windows_notepad_is_accepted) {
     CHECK(parse(builtInText(1) + bom + "pump.lox_krpm = 26\n", bad).error == LimitsError::UnknownKey);
 }
 
+TEST(a_key_too_long_for_the_message_is_cut_to_fit) {
+    // No real key is that long, so the line is refused; the error names the
+    // key, cut to LimitsResult::key, and is still a terminated string.
+    const std::string key = "pump.lox_krpm_and_then_a_very_long_tail_nobody_would_type_x";
+    Limits l;
+    const LimitsResult r = parse("format = 1\nversion = 3\n" + key + " = 26\n", l);
+    CHECK(r.error == LimitsError::BadLine && r.line == 3);
+    CHECK(key.size() >= sizeof r.key);
+    CHECK(std::strlen(r.key) == sizeof r.key - 1);
+    CHECK(key.compare(0, sizeof r.key - 1, r.key) == 0);
+}
+
 TEST(values_the_hardware_cannot_follow_are_refused) {
     Limits l;
     // The VESC driver clamps every set point at pump.max_krpm (28): a set

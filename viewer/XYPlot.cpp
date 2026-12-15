@@ -202,13 +202,17 @@ void XYPlot::drawBase(QPainter& p, bool print, const QFont& font) {
     // Grid, numbers and axis titles.
     const double xs = niceStep(xhi - xlo, std::max(2, static_cast<int>(r.width() / 90)));
     const double ys = niceStep(yhi - ylo, std::max(2, static_cast<int>(r.height() / 40)));
-    for (double v = std::ceil(xlo / xs) * xs; v <= xhi; v += xs) {
+    // Counted, not summed: a sum of steps drifts off the round numbers.
+    const double firstX = std::ceil(xlo / xs) * xs, firstY = std::ceil(ylo / ys) * ys;
+    for (int k = 0; k < 1000 && firstX + k * xs <= xhi; ++k) {
+        const double v = firstX + k * xs;
         p.setPen(QPen(grid, 0));
         p.drawLine(QPointF(px(v), r.top()), QPointF(px(v), r.bottom()));
         p.setPen(text);
         p.drawText(QRectF(px(v) - 40, r.bottom() + 3, 80, 16), Qt::AlignCenter, QString::number(std::fabs(v) < xs / 1000 ? 0.0 : v, 'g', 5));
     }
-    for (double v = std::ceil(ylo / ys) * ys; v <= yhi; v += ys) {
+    for (int k = 0; k < 1000 && firstY + k * ys <= yhi; ++k) {
+        const double v = firstY + k * ys;
         p.setPen(QPen(grid, 0));
         p.drawLine(QPointF(r.left(), py(v)), QPointF(r.right(), py(v)));
         p.setPen(text);
@@ -280,7 +284,8 @@ void XYPlot::drawBase(QPainter& p, bool print, const QFont& font) {
         const double w = fm.horizontalAdvance(yx) + 6;
         int fewest = std::numeric_limits<int>::max();
         for (int step = 0; step <= 16; ++step) {
-            const double v = b - (b - a) * (0.08 + 0.05 * (step / 2));
+            const int place = step / 2;  // above-left, then below-right of the same place
+            const double v = b - (b - a) * (0.08 + 0.05 * place);
             const QRectF c = step % 2 == 0 ? QRectF(px(v) - 4 - w, py(v) - 4 - 15, w, 15) : QRectF(px(v) + 4, py(v) + 4, w, 15);
             if (!r.adjusted(2, 2, -2, -2).contains(c)) continue;
             const int hits = static_cast<int>(std::count_if(dots_.begin(), dots_.end(), [&](const QPointF& q) { return c.contains(q); }));

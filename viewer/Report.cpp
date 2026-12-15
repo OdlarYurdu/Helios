@@ -34,7 +34,7 @@ QString statesText(uint16_t mask) {
         formatStates(m, b, sizeof b);
         return QString::fromLatin1(b);
     };
-    const QString all = one(mask);
+    QString all = one(mask);  // not const: returned by move
     if (all == QStringLiteral("ALL")) return all;
     QStringList runs;
     const int n = static_cast<int>(State::COUNT);
@@ -177,6 +177,7 @@ public:
             fixed += c.width;
             if (c.width <= 0) ++rest;
         }
+        wd.reserve(cols.size());
         for (const Column& c : cols) wd.push_back(c.width > 0 ? c.width : std::max(40.0, (W - fixed) / std::max(1, rest)));
         const QFont f = font(pt), fb = font(pt, true), fh = font(pt, true);
         const double pad = 4;
@@ -352,7 +353,8 @@ void coverPage(Doc& doc, const LogData& d) {
     const double gap = 8, tw = (W - 3 * gap) / 4, th = 70;
     for (size_t i = 0; i < tiles.size(); ++i) {
         const Tile& t = tiles[i];
-        const QRectF r((i % 4) * (tw + gap), doc.y + (i / 4) * (th + gap), tw, th);
+        const int row = static_cast<int>(i / 4), col = static_cast<int>(i % 4);  // 4 a row
+        const QRectF r(col * (tw + gap), doc.y + row * (th + gap), tw, th);
         p.fillRect(r, kZebra);
         p.fillRect(QRectF(r.left(), r.top(), 3, r.height()), t.color == kInk ? kAccent : t.color);
         p.setFont(doc.font(7, true));
@@ -400,6 +402,7 @@ void coverPage(Doc& doc, const LogData& d) {
         QColor color;
     };
     std::vector<Line> lines;
+    lines.reserve(d.spans.size() + d.aborts.size() + d.findings.size());
     for (const StateSpan& s : d.spans)
         lines.push_back({s.t0, QStringLiteral("%1 for %2 s").arg(QString::fromUtf8(stateName(s.state))).arg(s.t1 - s.t0, 0, 'f', s.t1 - s.t0 < 10 ? 3 : 1), kInk});
     for (const auto& a : d.aborts) lines.push_back({a.t, QStringLiteral("ABORT — %1").arg(QString::fromUtf8(abortReasonText(a.reason))), kRed});
@@ -610,6 +613,7 @@ void limitPages(Doc& doc, const LogData& d) {
                  .arg(d.limitsText),
              doc.font(8.5), kMuted, 6);
     std::vector<const LimitUse*> order;
+    order.reserve(d.limitUse.size());
     for (const LimitUse& u : d.limitUse) order.push_back(&u);
     std::stable_sort(order.begin(), order.end(), [](const LimitUse* a, const LimitUse* b) {
         const double fa = a->watched && a->closestT >= 0 ? a->closestFrac : 1e9, fb = b->watched && b->closestT >= 0 ? b->closestFrac : 1e9;

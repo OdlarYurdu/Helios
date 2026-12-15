@@ -402,7 +402,9 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
     // Time grid and labels, the time axis title.
     const double step = niceStep(x1_ - x0_, std::max(2, static_cast<int>(area.width() / 110)));
     const double firstTick = std::ceil((x0_ - (tAxis_ ? origin_ : 0)) / step) * step + (tAxis_ ? origin_ : 0);
-    for (double x = firstTick; x <= x1_; x += step) {
+    // Counted, not summed: a sum of steps drifts off the round numbers.
+    for (int k = 0; k < 1000 && firstTick + k * step <= x1_; ++k) {
+        const double x = firstTick + k * step;
         const double px = xToPixel(x);
         p.setPen(QPen(pal.grid, 0));
         for (const Lane& l : lanes_) p.drawLine(QPointF(px, l.rect.top()), QPointF(px, l.rect.bottom()));
@@ -419,7 +421,9 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
         const QRectF& r = l.rect;
         auto yOf = [&](double v) { return r.bottom() - (v - l.lo) / (l.hi - l.lo) * r.height(); };
         const double ystep = niceStep(l.hi - l.lo, std::max(2, static_cast<int>(r.height() / 34)));
-        for (double v = std::ceil(l.lo / ystep) * ystep; v <= l.hi; v += ystep) {
+        const double firstY = std::ceil(l.lo / ystep) * ystep;
+        for (int k = 0; k < 1000 && firstY + k * ystep <= l.hi; ++k) {
+            const double v = firstY + k * ystep;
             const double y = yOf(v);
             p.setPen(QPen(pal.grid, 0));
             p.drawLine(QPointF(r.left(), y), QPointF(r.right(), y));
@@ -568,7 +572,8 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
         QRectF box;
         for (int k = 0; k < 8 && box.isNull(); ++k) {
             const bool right = (k % 2 == 0) == rightFirst;
-            const QRectF c(right ? px + 2 : px - w - 2, area.bottom() - 17 - (k / 2) * 17, w, 15);
+            const int row = k / 2;  // a row higher every 2 tries
+            const QRectF c(right ? px + 2 : px - w - 2, area.bottom() - 17 - row * 17, w, 15);
             if (c.left() < area.left() || c.right() > area.right()) continue;
             if (std::none_of(labels.begin(), labels.end(), [&](const QRectF& o) { return o.adjusted(-2, 0, 2, 0).intersects(c); })) box = c;
         }
