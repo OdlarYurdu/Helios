@@ -556,9 +556,9 @@ TEST(output_stage_usable_needs_a20_and_armed_watchdog_latch) {
     CHECK(act::outputStageUsable(act::OutputOpenLoad | act::OutputFault | act::Vesc1Offline | act::InputsLost));
     CHECK(!act::outputStageUsable(act::OutputsLost));
     CHECK(!act::outputStageUsable(act::WdtLatched));
-    CHECK(act::kBits == 16 && act::WdtLatched == 0x8000);
+    static_assert(act::kBits == 16 && act::WdtLatched == 0x8000, "16 actuator bits, the latch the top one");
     CHECK(std::strcmp(actuatorBitText(act::WdtLatched), "?") != 0);
-    CHECK(in::WDT_OK == 10 && in::COUNT == 11);
+    static_assert(in::WDT_OK == 10 && in::COUNT == 11, "WDT OK is input 10 of 11");
     CHECK(std::strcmp(kInputs[in::WDT_OK].tag, "WDT OK") == 0);
 }
 

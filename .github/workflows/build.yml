@@ -8,7 +8,7 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Qt 6 and matplotlib (analysis report)
         run: sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev locales python3-matplotlib
       - name: Install a comma-decimal locale (limits file test)
@@ -23,7 +23,7 @@ jobs:
         run: python3 tools/docgen/test_map.py --check
       - name: Keep the test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: test-results-linux
           path: build/test-results.xml
@@ -31,7 +31,7 @@ jobs:
         run: tools/ci/sim_toolchain.sh build sim-runs
       - name: Keep the simulator reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: sim-reports
           path: |
@@ -45,7 +45,7 @@ jobs:
     # The shared core must build without Qt, as it will on the Teensy.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build core and tests
         run: |
           cmake -S . -B build -DHELIOS_BUILD_GUI=OFF
@@ -61,7 +61,7 @@ jobs:
       ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
       UBSAN_OPTIONS: print_stacktrace=1
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Install Qt 6 (recorder and log viewer tests) and a comma-decimal locale (limits file test)
         run: |
           sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev locales
@@ -78,7 +78,7 @@ jobs:
         run: ctest --test-dir build --output-on-failure --output-junit test-results.xml
       - name: Keep the test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: test-results-sanitizers
           path: build/test-results.xml
@@ -90,7 +90,7 @@ jobs:
     # sanitizer finding or hang turns the job red and keeps the input.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: clang 18 runtime (apt only if missing)
         run: |
           test -f /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.fuzzer-x86_64.a || \
@@ -110,7 +110,7 @@ jobs:
           done
       - name: Keep any finding
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: fuzz-findings
           path: findings/
@@ -120,12 +120,12 @@ jobs:
     # the two jobs above through ctest.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v5
+      - uses: actions/cache@v5
         with:
           path: ~/.platformio
           key: pio-${{ hashFiles('firmware/platformio.ini') }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Install PlatformIO
@@ -140,12 +140,13 @@ jobs:
         run: python3 tools/ci/teensy_memory.py teensy41.txt bench.txt
 
   static-analysis:
-    # clang-tidy on the code that runs the stand: common/src, firmware/drivers
-    # and the log decoder. Checks and the reasons for those left out: .clang-tidy.
-    # Any finding fails the job.
+    # clang-tidy on the code that runs the stand (common/src, firmware/drivers,
+    # the log decoder) and on the programs around it (console, log viewer,
+    # simulator and its stand model). Checks and the reasons for those left
+    # out: .clang-tidy. Any finding fails the job.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Pinned: .clang-tidy enables bugprone-* and fails on any finding, so a
       # newer clang-tidy with new checks would fail code that has not changed.
       # Move to a newer version on purpose, in its own commit.
@@ -158,3 +159,14 @@ jobs:
           clang-tidy-18 --version
           ls common/src/*.cpp firmware/drivers/*.cpp tools/helios1-logdecode.cpp |
             xargs -P4 -n1 clang-tidy-18 -p build --quiet
+      # The Qt programs need Qt and their generated (moc) files: a full build.
+      - name: Qt 6 for the console, viewer and simulator
+        run: sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev
+      - name: Build with the GUI (compile_commands.json and moc files)
+        run: |
+          cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+          cmake --build build-gui
+      - name: clang-tidy on the console, viewer and simulator
+        run: |
+          ls gui/*.cpp viewer/*.cpp tools/pcu-sim/*.cpp tests/plant/*.cpp |
+            xargs -P4 -n1 clang-tidy-18 -p build-gui --quiet

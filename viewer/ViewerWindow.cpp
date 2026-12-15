@@ -1263,7 +1263,7 @@ QWidget* ViewerWindow::buildCompare() {
 
 QString ViewerWindow::logName(size_t i) const {
     const LogData& d = *logs_[i];
-    const QString base = QFileInfo(d.path).completeBaseName();
+    QString base = QFileInfo(d.path).completeBaseName();  // not const: returned by move
     bool clash = false, sameSession = false;
     for (size_t k = 0; k < logs_.size(); ++k) {
         if (k == i || QFileInfo(logs_[k]->path).completeBaseName() != base) continue;

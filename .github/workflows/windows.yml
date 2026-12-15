@@ -19,7 +19,7 @@ jobs:
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Qt 6
         uses: jurplel/install-qt-action@v4
@@ -53,7 +53,7 @@ jobs:
           Compress-Archive -Path $out -DestinationPath HELIOS1-windows.zip -Force
           Get-ChildItem $out | Select-Object Name, Length | Format-Table -AutoSize
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: HELIOS1-windows
           path: HELIOS1-windows
@@ -61,6 +61,6 @@ jobs:
 
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: HELIOS1-windows.zip

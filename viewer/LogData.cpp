@@ -521,16 +521,16 @@ struct LogData::Analyzer {
             const ChannelSetup& cs = lim->chan[c];
             Open& o = nominal[c];
             const bool settled = t - stateSince >= kNominalSettleMs / 1000.0;
-            const float v = s.value[c];
+            const float val = s.value[c];
             if (!nominalActive(cs, s.state) || !settled || s.status[c] != static_cast<uint8_t>(ChannelStatus::Ok) ||
-                !std::isfinite(v) || (v >= cs.nomLow && v <= cs.nomHigh)) {
+                !std::isfinite(val) || (val >= cs.nomLow && val <= cs.nomHigh)) {
                 outsideSince[c] = -1;
                 close(o, t);
                 continue;
             }
             if (outsideSince[c] < 0) outsideSince[c] = t;
             if (!o.on && t - outsideSince[c] < kNominalWarnMs / 1000.0) continue;
-            const double dev = v < cs.nomLow ? cs.nomLow - v : v - cs.nomHigh;
+            const double dev = val < cs.nomLow ? cs.nomLow - val : val - cs.nomHigh;
             if (!o.on) {
                 Finding f;
                 f.category = Category::Nominal;
@@ -551,7 +551,7 @@ struct LogData::Analyzer {
                 Finding& fd = *finding(o);
                 fd.detail = QStringLiteral("Band %1 .. %2 in %3. Furthest: %4 at %5 (%6 outside). The console warns after "
                                            "%7 ms outside, %8 s after a state change. Never aborts.")
-                                .arg(num(cs.nomLow, c), num(cs.nomHigh, c), stateText(s.state), num(v, c),
+                                .arg(num(cs.nomLow, c), num(cs.nomHigh, c), stateText(s.state), num(val, c),
                                      d.timeText(t), num(dev, c))
                                 .arg(kNominalWarnMs)
                                 .arg(kNominalSettleMs / 1000.0, 0, 'f', 0);
@@ -669,20 +669,20 @@ struct LogData::Analyzer {
         for (int c = 0; c < kChannelCount; ++c) {
             ChannelStats& st = d.stats[static_cast<size_t>(c)];
             const uint8_t status = s.status[c];
-            const float v = s.value[c];
+            const float val = s.value[c];
             if (status == static_cast<uint8_t>(ChannelStatus::NotFitted)) st.notFitted = true;
             else st.allNotFitted = false;
-            if (status == static_cast<uint8_t>(ChannelStatus::Ok) && std::isfinite(v)) {
-                if (!st.n) st.min = st.max = v;
-                st.min = std::min(st.min, v);
-                st.max = std::max(st.max, v);
-                st.sum += v;
+            if (status == static_cast<uint8_t>(ChannelStatus::Ok) && std::isfinite(val)) {
+                if (!st.n) st.min = st.max = val;
+                st.min = std::min(st.min, val);
+                st.max = std::max(st.max, val);
+                st.sum += val;
                 ++st.n;
                 if (hot) {
-                    if (!st.hotN) st.hotMin = st.hotMax = v;
-                    st.hotMin = std::min(st.hotMin, v);
-                    st.hotMax = std::max(st.hotMax, v);
-                    st.hotSum += v;
+                    if (!st.hotN) st.hotMin = st.hotMax = val;
+                    st.hotMin = std::min(st.hotMin, val);
+                    st.hotMax = std::max(st.hotMax, val);
+                    st.hotSum += val;
                     ++st.hotN;
                 }
             }

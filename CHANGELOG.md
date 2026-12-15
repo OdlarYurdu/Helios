@@ -2,6 +2,29 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+From a whole-project check (clean build, all tests, sanitizers, the simulator
+chain, CI logs, doc links): nothing broken; these small things are tidied.
+
+- **clang-tidy now checks the console, the log viewer and the simulator too**
+  (CI job `static-analysis`, after a build with Qt). Before, only the PCU
+  core, the firmware drivers and the decoder were checked. Its 14 first
+  findings in those programs were not bugs, and are cleared: grid loops count
+  steps instead of adding them (no drift off the round numbers), lists are
+  sized before they are filled, row numbers are their own `int`.
+- **GitHub actions moved to their Node 24 versions** (checkout v5,
+  upload-artifact v6, cache v5, setup-python v6, action-gh-release v3): every
+  job had warned that Node 20 is going away. Only the runtime changed.
+- **Windows build without warnings.** MSVC's advice to use its non-portable
+  `fopen_s` / `strncpy_s` is switched off (`_CRT_SECURE_NO_WARNINGS`); two
+  locals in the viewer that shared a name with a class member are renamed;
+  two test checks of constants are now `static_assert`.
+- **Firmware build without warnings.** A key too long for the settings
+  file's error message is cut to fit on purpose; the format now says so
+  (GCC warned it might be cut). Test `a_key_too_long_for_the_message_is_cut_to_fit`.
+  278 tests.
+
 ## v0.9.21 — 15 Dec — CI checks the log viewer against a second program
 
 Protocol **v10**, SD log format **4** and the settings keys as in v0.9.20: the

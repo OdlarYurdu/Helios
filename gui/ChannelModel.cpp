@@ -41,6 +41,7 @@ QVariant ChannelModel::headerData(int section, Qt::Orientation o, int role) cons
         case Nominal: return QStringLiteral("Nominal");
         case Daq: return QStringLiteral("Wired to");
         case Bus: return QStringLiteral("Chip / bus");
+        default: break;
     }
     return {};
 }
@@ -84,6 +85,7 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
             case Daq: return c.signal == Signal::Can ? QStringLiteral("VESC %1").arg(QLatin1Char(c.daq[4]))
                                                      : QString::fromUtf8(c.daq);
             case Bus: return QString::fromUtf8(busText(c.daq));
+            default: break;
         }
     }
     if (role == Qt::TextAlignmentRole && index.column() == Value) {

@@ -1,7 +1,8 @@
 # clang-tidy for the code that runs the stand: common/src (shared core),
-# firmware/drivers and the log decoder. CI runs it with every warning as an
-# error (job static-analysis in .github/workflows/build.yml); the console
-# (gui/) and the simulator are not checked.
+# firmware/drivers and the log decoder; and for the programs around it: the
+# console (gui/), the log viewer (viewer/), the simulator (tools/pcu-sim/)
+# and its stand model (tests/plant/). CI runs it with every warning as an
+# error (job static-analysis in .github/workflows/build.yml).
 #
 # Left out, with the reason:
 #   bugprone-easily-swappable-parameters  style: many (float, float) APIs

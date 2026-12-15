@@ -19,6 +19,9 @@ endif()
 
 if(MSVC)
   set(HELIOS_WARNINGS /W4)
+  # fopen, strncpy and the like are standard C; MSVC's *_s versions are not
+  # portable. strncpy fills the SD log header's fixed, zero-padded fields.
+  add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
   set(HELIOS_WARNINGS -Wall -Wextra -Wpedantic -Wshadow)
 endif()

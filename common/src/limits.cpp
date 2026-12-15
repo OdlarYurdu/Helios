@@ -347,7 +347,8 @@ bool endsWith(const char* s, const char* tail) {
 void fail(LimitsResult& res, LimitsError e, uint16_t line, const char* key) {
     res.error = e;
     res.line = line;
-    std::snprintf(res.key, sizeof res.key, "%s", key ? key : "");
+    // A key longer than the field is cut to fit (the message still names it).
+    std::snprintf(res.key, sizeof res.key, "%.*s", static_cast<int>(sizeof res.key - 1), key ? key : "");
 }
 
 // "a .. b" -> lo, hi. 0 = ok, 1 = not "a .. b" / not numbers.
