@@ -370,7 +370,10 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
     placeLanes(area, fm);
     auto label = [this](int k) { return traceLabel(traces_[k]); };
 
-    // States behind everything, and their names in the ribbon above.
+    // Lane backgrounds first: the state bands go on top of them.
+    for (const Lane& l : lanes_) p.fillRect(l.box, pal.laneBg);
+
+    // States behind the lines, and their names in the ribbon above.
     if (stateLog_) {
         const QRectF ribbon(area.left(), 3, area.width(), kTop - 7);
         p.save();
@@ -396,8 +399,7 @@ void TimePlot::drawBase(QPainter& p, const Palette& pal, const QFont& font) {
         p.setFont(small);
     }
 
-    // Lane backgrounds, time grid and labels, the time axis title.
-    for (const Lane& l : lanes_) p.fillRect(l.box, pal.laneBg);
+    // Time grid and labels, the time axis title.
     const double step = niceStep(x1_ - x0_, std::max(2, static_cast<int>(area.width() / 110)));
     const double firstTick = std::ceil((x0_ - (tAxis_ ? origin_ : 0)) / step) * step + (tAxis_ ? origin_ : 0);
     for (double x = firstTick; x <= x1_; x += step) {
