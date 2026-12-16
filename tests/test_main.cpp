@@ -1308,6 +1308,44 @@ TEST(shutdown_and_purge_follow_the_limits_file_times) {
     CHECK(s.enteredAt[kSafing] - s.enteredAt[kPurge] == 2000);
 }
 
+// The 1 s stage with the second Pc check at T+1.0 s (both defaults): START
+// goes to MAINSTAGE and MAINSTAGE to SHUTDOWN on the same tick. The outputs
+// of that tick are SHUTDOWN's (LOX main closed), not MAINSTAGE's: before
+// the fix the LOX main stayed open one tick into SHUTDOWN.
+TEST(start_to_shutdown_on_one_tick_closes_lox_main_on_that_tick) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 1) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Shutdown, 20000));
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    CHECK(!(s.seq.outputs() & bit(out::V10_LOX_MAIN)));
+    CHECK(s.seq.outputs() & bit(out::V15_FUEL_MAIN));  // fuel main 0.2 s later
+    CHECK(s.loxMainClosedAt == static_cast<int32_t>(s.ms));
+    CHECK(s.runUntil(State::Purge, 5000));
+    CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);
+}
+
+// stop.pump_ramp_down_ms = 0 and pumps that already read stopped (a hot
+// abort early in START): SHUTDOWN still keeps the fuel main and the tank
+// outlets open for stop.fuel_main_lag_ms after the LOX main closes. Before
+// the fix PURGE began on SHUTDOWN's first tick and closed both mains together.
+TEST(shutdown_keeps_the_fuel_lag_when_the_pumps_already_read_stopped) {
+    SequencerConfig cfg;
+    cfg.pumpRampDownMs = 0;
+    Stand s;
+    s.seq = Sequencer(cfg);
+    s.tweakSeen = [](Snapshot& n, State st) {
+        if (st == State::Shutdown || st == State::Purge)
+            n.value[ch::ST12_1] = n.value[ch::ST12_2] = n.value[ch::ST19_1] = n.value[ch::ST19_2] = 0.0f;
+    };
+    CHECK(fireUntil(s, State::Shutdown));
+    CHECK(s.runUntil(State::Safing, 10000));
+    CHECK(s.loxMainClosedAt > 0);
+    CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == static_cast<int32_t>(cfg.fuelMainLagMs));
+    CHECK(s.enteredAt[kPurge] - s.enteredAt[kShutdown] == cfg.fuelMainLagMs);
+}
+
 // --------------------------------------- SD card log rule (TRACEABILITY G3) --
 
 // No SD log, no test: ARM is refused with its own answer, and the go/no-go

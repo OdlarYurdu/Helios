@@ -16,8 +16,11 @@ bool isDigit(char c) { return c >= '0' && c <= '9'; }
 void PulseSample::edge(uint32_t nowUs, uint32_t nowMs) {
     if (run > 0) {
         const uint32_t p = nowUs - lastEdgeUs;
-        if (p < kMinPeriodUs) return;  // noise: drop the edge
-        if (p > kRestartUs) {
+        // The µs clock wraps every 71.6 minutes: a stop that long can look
+        // short on it. The ms clock (wraps after 49 days) sees the stop.
+        const bool longStop = nowMs - lastEdgeMs > kRestartUs / 1000u;
+        if (p < kMinPeriodUs && !longStop) return;  // noise: drop the edge
+        if (p > kRestartUs || longStop) {
             run = 0;  // was stopped: a new run starts with this edge
         } else {
             lastPeriodUs = p;
@@ -107,9 +110,19 @@ void LocalInputs::fill(Snapshot& s, uint32_t nowMs, uint16_t inputBits, const ui
                     break;
                 }
                 const Unit u = kChannels[c].unit;
+                // Each value needs its own STATUS frame to be fresh: STATUS 1
+                // alone (online) says nothing about STATUS 4 / 5.
                 if (u == Unit::DegC) {
+                    if (!vs.tempOk) {
+                        status = st(ChannelStatus::Stale);
+                        break;
+                    }
                     v = vs.tempFetC;
                 } else if (u == Unit::V) {
+                    if (!vs.voltageOk) {
+                        status = st(ChannelStatus::Stale);
+                        break;
+                    }
                     v = vs.inputVoltageV;
                 } else {
                     status = st(ChannelStatus::NotFitted);

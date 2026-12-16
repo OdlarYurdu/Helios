@@ -95,10 +95,14 @@ bool VescDriver::handle(const CanFrame& f, uint32_t nowMs) {
             st_.tempFetC = getI16(f.data) / 10.0f;
             st_.tempMotorC = getI16(f.data + 2) / 10.0f;
             st_.inputCurrentA = getI16(f.data + 4) / 10.0f;
+            st_.lastStatus4Ms = nowMs;
+            st_.tempOk = true;
             break;
         case vesc::Status5:
             if (id != cfg_.controllerId || f.len < 6) return false;
             st_.inputVoltageV = getI16(f.data + 4) / 10.0f;
+            st_.lastStatus5Ms = nowMs;
+            st_.voltageOk = true;
             break;
         case vesc::ProcessShortBuffer:
             // Reply to our fault poll: addressed to us, sent by the VESC.
@@ -123,6 +127,8 @@ void VescDriver::update(uint32_t nowMs) {
     for (int i = 0; i < 32 && bus_.read(f); ++i) handle(f, nowMs);
 
     if (st_.online && nowMs - st_.lastStatusMs > cfg_.statusTimeoutMs) st_.online = false;
+    if (st_.tempOk && nowMs - st_.lastStatus4Ms > cfg_.statusTimeoutMs) st_.tempOk = false;
+    if (st_.voltageOk && nowMs - st_.lastStatus5Ms > cfg_.statusTimeoutMs) st_.voltageOk = false;
 
     if (!sentOnce_ || nowMs - lastCmdMs_ >= cfg_.commandPeriodMs) {
         float k = cmdKrpm_;

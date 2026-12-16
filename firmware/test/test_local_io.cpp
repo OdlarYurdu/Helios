@@ -70,10 +70,10 @@ TEST(local_vesc_channels) {
     io.fill(0);
     CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Stale));  // VESC not heard
     CHECK(io.snap.status[ch::TT38_CAN] == st(ChannelStatus::Stale));
-    io.v1.online = true;
+    io.v1.online = io.v1.tempOk = io.v1.voltageOk = true;
     io.v1.inputVoltageV = 44.4f;
     io.v1.tempFetC = 31.5f;
-    io.v2.online = true;
+    io.v2.online = io.v2.tempOk = io.v2.voltageOk = true;
     io.v2.inputVoltageV = 43.0f;
     io.v2.tempFetC = 29.0f;
     io.fill(1);
@@ -86,6 +86,33 @@ TEST(local_vesc_channels) {
     io.fill(2);
     CHECK(io.snap.status[ch::BUS2] == st(ChannelStatus::Stale));
     CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Ok));
+}
+
+// VESC heard (STATUS 1) but not its STATUS 4 / STATUS 5 (VESC Tool set to
+// send STATUS 1 only, or those frames stopped): the FET temperature and the
+// bus voltage read Stale, not 0 °C / 0 V or a frozen value marked Ok. The
+// bus voltage decides when the pre-charge contactor may close.
+TEST(local_vesc_channels_need_their_own_status_frames) {
+    Io io;
+    io.v1.online = true;
+    io.v1.inputVoltageV = 44.4f;  // an old value: no STATUS 5 is fresh
+    io.fill(0);
+    CHECK(io.snap.status[ch::TT38_CAN] == st(ChannelStatus::Stale));
+    CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Stale));
+    io.v1.tempOk = true;  // STATUS 4 arrives, STATUS 5 still not
+    io.v1.tempFetC = 30.0f;
+    io.fill(1);
+    CHECK(io.snap.status[ch::TT38_CAN] == st(ChannelStatus::Ok));
+    CHECK_NEAR(io.snap.value[ch::TT38_CAN], 30.0f, 1e-4f);
+    CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Stale));
+    io.v1.voltageOk = true;
+    io.fill(2);
+    CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Ok));
+    // Offline wins over both: no STATUS 1, every CAN channel is Stale.
+    io.v1.online = false;
+    io.fill(3);
+    CHECK(io.snap.status[ch::TT38_CAN] == st(ChannelStatus::Stale));
+    CHECK(io.snap.status[ch::BUS1] == st(ChannelStatus::Stale));
 }
 
 TEST(local_pulse_speed) {
@@ -141,6 +168,24 @@ TEST(local_pulse_spike_is_ignored) {
     io.hs[0].edge(103462, 103);
     io.fill(104);
     CHECK_NEAR(io.snap.value[ch::ST12_1], 52.0f, 0.1f);
+}
+
+// The µs clock wraps every 71.6 minutes. A pump stopped that long (plus
+// 100 ms) gives a next edge that looks only 100 ms after the last one on the
+// µs clock; the ms clock shows the stop, so a new run starts. Before the
+// fix the old run went on with a false 100 ms period.
+TEST(local_pulse_restart_after_the_us_clock_wraps) {
+    PulseSample p = spin(2308, 100);
+    const uint32_t runBefore = p.run;
+    CHECK(runBefore >= PulseSample::kMinRun);
+    const uint32_t wrapMs = 4294967u;  // 2^32 µs in ms (rounded down)
+    p.edge(p.lastEdgeUs + 100000u + 296u, p.lastEdgeMs + wrapMs + 100u);  // µs: wrapped, 100.3 ms "later"
+    CHECK(p.run == 1);
+    CHECK(p.lastPeriodUs == 0 && p.medianPeriodUs() == 0);
+    // An edge 150 µs "after" on the wrapped µs clock is not noise either.
+    PulseSample q = spin(2308, 100);
+    q.edge(q.lastEdgeUs + 150u, q.lastEdgeMs + 2u * wrapMs + 1u);
+    CHECK(q.run == 1);
 }
 
 // A stopped pump: one or two noise edges (a contactor closing, the igniter
