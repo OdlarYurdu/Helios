@@ -1226,6 +1226,9 @@ def check_blocks(board: B) -> list[str]:
     return errs
 
 
+GENERATED = (".kicad_sch", ".kicad_pro", ".csv")  # what board.write() makes; --check compares these
+
+
 def write_all(out: Path, names: list[str], pdf: bool = False) -> list[str]:
     errs = []
     for name in names:
@@ -1235,7 +1238,7 @@ def write_all(out: Path, names: list[str], pdf: bool = False) -> list[str]:
         d = out / name
         if d.exists():
             for f in d.iterdir():
-                if f.suffix in (".kicad_sch", ".kicad_pro", ".csv"):
+                if f.suffix in GENERATED:
                     f.unlink()
         board.write(d)
         if shutil.which("kicad-cli"):
@@ -1262,6 +1265,8 @@ def main() -> int:
             errs = write_all(Path(tmp), names)
             for name in names:
                 for f in sorted((Path(tmp) / name).iterdir()):
+                    if f.suffix not in GENERATED:
+                        continue  # KiCad's own by-products (.kicad_prl, reports): not ours to compare
                     committed = OUT / name / f.name
                     if not committed.exists():
                         errs.append(f"{name}: {f.name} is not committed (run tools/boards/boards.py)")
