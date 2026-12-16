@@ -1,0 +1,33 @@
+{
+  "meta": {
+    "filename": "A5.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "afa7db94-7060-5c55-80d7-0519c548e22d",
+      "Root"
+    ],
+    [
+      "8a6cfb4d-63da-5fe9-8917-f7080cb373d4",
+      "Teensy 4.1, power, monitors, NTC, Ethernet"
+    ],
+    [
+      "b93f8481-d4d7-599e-ba8f-d6a81511664e",
+      "Watchdog, CAN, servo buffer"
+    ],
+    [
+      "1090605d-ff72-5657-bb31-731db08f42f2",
+      "SPI chip selects, I2C, cables"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

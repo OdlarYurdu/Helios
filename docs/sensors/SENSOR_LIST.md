@@ -143,12 +143,12 @@ Group A = quality, 1 unit; B = cheap, 2 units, voted; C = cheap, 1 unit. *Channe
 | Connectors (GX16/M12) + shielded cable | 1 | Test site wiring | 250 | Buy | Estimate |
 | Teensy 4.1 | 1 | PCU (A5 carrier) | 0 | Buy | To price |
 | A5 PCU carrier parts: U2 isolated CAN transceiver (ISO1050 class), U3 TPS3431 + 100 pF C0G, U9 74LVC1G74 + 74LVC1G08, U5/U6 74HC154, U8 74AHCT125, S2 button | 1 | Watchdog, latch, chip-select decoders, CAN, servo buffer | 0 | Buy | To price |
-| A20 output board: TCA9555, 2x 74HC541, U4 74LVC1G04, 16x BTT6050-1ERA, 2x ADS7828, 16x BZT52C5V6 + BAT54S clamps | 1 | 16 x 24 V outputs with current read-back | 0 | Buy | To price |
+| A20 output board: TCA9555, 2x 74HCT541 (+5V), U4 74LVC1G04, 16x BTT6050-1ERA, 2x ADS7828, 16x BZT52C5V6 + BAT54S clamps | 1 | 16 x 24 V outputs with current read-back | 0 | Buy | To price |
 | A21 input board: TCA9555, 5x ISO1212, 6x TLV3201 | 1 | 10 x 24 V inputs, 6 pulse inputs | 0 | Buy | To price |
 | TI AMC1311B isolation amplifier | 4 | ET-36 battery voltage x4 | 0 | Buy | To price |
 | 8.192 MHz oscillator (Y1) | 1 | ADS131M08 CLKIN for all five | 0 | Buy | To price |
 | 100BASE-FX media converter + 2-core multimode fiber (~1 km) | 2 | Operator link (A30, A31, W13-F) | 0 | Buy | To price |
-| PS4 isolated DC-DC 5 V -> 5 V, 1 W (B0505S-1WR3 class) | 1 | CAN transceiver U2 bus side, on the A5 carrier | 0 | Buy | To price |
+| PS4 isolated DC-DC 5 V -> 9 V, 1 W (B0509S-1WR3) + LP2985-50 regulator (5.0 V for ISO1050 VCC2) | 1 | CAN transceiver U2 bus side, on the A5 carrier | 0 | Buy | To price |
 
 ## Links, suppliers, spares
 

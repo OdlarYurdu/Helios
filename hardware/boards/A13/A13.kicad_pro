@@ -1,0 +1,33 @@
+{
+  "meta": {
+    "filename": "A13.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "276b8d77-8ce9-5401-97f5-55362140bd7b",
+      "Root"
+    ],
+    [
+      "ea53a527-00c5-532e-9ecb-0e9043607953",
+      "Connectors, supplies, ADC"
+    ],
+    [
+      "3cdb0899-4476-5912-abd1-2115ef7148af",
+      "Channels CH0-CH7"
+    ],
+    [
+      "2e304e3c-2aeb-5b5d-931c-88bf0c12771d",
+      "Channel connectors"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

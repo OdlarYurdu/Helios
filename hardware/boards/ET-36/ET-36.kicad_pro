@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "filename": "ET-36.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "ffcf642a-7d35-5abf-bddb-9b7a9976b137",
+      "Root"
+    ],
+    [
+      "9ad4a210-c304-5a6f-8f5c-410ffa75241f",
+      "ET-36 schematic"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

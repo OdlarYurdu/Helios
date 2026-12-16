@@ -24,7 +24,7 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 | 5.2 | Channel list | 46 signals from the 39-ID list | 78 channels from Sensor list Rev A: doubled critical sensors, PT-28 + 2 × PT-29 voted 2-of-3, LP-06 point levels, ZT-40 servo feedback |
 | 6.2 | Converters | 5 × ADS131M08 (one at 32 kSPS) + 6 × MAX31865 | 5 × ADS131M08 at 4 kSPS + AD7606 at 20 kSPS + 3 × ADS1220 + 7 × MAX31865 + 8 × MAX31856 |
 | 6.3 | Pin map | Proposal, 6 spare pins | Final. No free pin left except CAN2 (reserved). Same as `pins.h` and sheet PCU |
-| 6.4 | Outputs | 16 outputs, parts not chosen | Same 16 outputs. TCA9555 + 2 × 74HC541 + 16 × BTT6050-1ERA; current read-back on 2 × ADS7828 with a clamp on every IS pin |
+| 6.4 | Outputs | 16 outputs, parts not chosen | Same 16 outputs. TCA9555 + 2 × 74HCT541 + 16 × BTT6050-1ERA; current read-back on 2 × ADS7828 with a clamp on every IS pin |
 | 6.5 | Inputs | IN0–IN9, 3 pulse inputs | IN0–IN10 (IN10 = WDT_OK), 6 pulse inputs. TCA9555 + ISO1212 + TLV3201 |
 | 6.6 | Watchdog | 10 ms | 57–69 ms (TPS3431, CWD 100 pF). New latch U9: the outputs stay off until S2 WDT RESET |
 | 7.5 | Checkout | — | New step 7: watchdog trip test |
@@ -38,7 +38,7 @@ The wiring schematic was checked against the code net by net (Rev B.5, 15 Dec): 
 | § | Rev C.4 said | Rev C.5 says | Why |
 |---|---|---|---|
 | 6.2.1, 6.3 | TT-37 pack NTCs: 10 k pull-ups to 3.3 V on A5 | Same, and the **NTC returns go to A5 AGND (pin 45)**, next to the pull-ups | In Rev B.4 the four returns ended on a label (NTC_AGND) that no board carried. The dividers were open: A0–A3 would read 3.3 V and all four TT-37 abort channels Broken wire. KiCad ERC could not see it (the net had four pins, all sensors) |
-| 6.3, 6.3.1 | U2 bus side powered from VESC 1 | U2 bus side from **PS4** on A5 (isolated 5 V → 5 V, 1 W, B0505S-1WR3 class); the VESC CAN_5V pins are not connected | With channel 1 down, VESC 2 had no CAN either (open item 17, closed) |
+| 6.3, 6.3.1 | U2 bus side powered from VESC 1 | U2 bus side from **PS4** on A5 (isolated 1 W: B0509S-1WR3 5 V → 9 V + LP2985-50, 5.0 V for the ISO1050); the VESC CAN_5V pins are not connected | With channel 1 down, VESC 2 had no CAN either (open item 17, closed) |
 | 6.3 | DIO_INT (pin 24), A21 interrupt | Plus a **10 k pull-up** to +3V3_PCU on A5 | The TCA9555 INT is open drain (open item 18, closed) |
 | 6.2 | AD7606 serial read (the code used SPI mode 3) | **SPI mode 2** (CPOL 1, CPHA 0) | The AD7606 puts each bit out on the SCLK rising edge; mode 3 sampled on that same edge. Bench check stays (§11 item 1) |
 | 6.2 | ADS1220 set up after RESET | The driver **waits 60 µs after RESET** before writing the registers | The chip ignores commands for 50 µs + 32 t(CLK). The write could be lost and every 1 s retry repeated it: the load cells might never have come up |
@@ -63,7 +63,7 @@ An outside review checked software v0.9.5, the schematic and this document. Each
 |---|---|---|---|
 | 6.3 | Pin 30 = FAST_CONVST, pin 28 = CS_A0 | **Pin 28 = FAST_CONVST** (FlexPWM3_1_B), **pin 30 = CS_A0** | Pins 30–32 have no PWM on the Teensy 4.1. `analogWrite(30, …)` did nothing, so the AD7606 would never have converted: VT-33, PT-28D, VT-12/19 and the IEPE bias would all have read "Stale" |
 | 6.3 | Pins 0 / 1 = CAN2 TX / RX | Pin 0 = CAN2 **RX** (CRX2), pin 1 = CAN2 **TX** (CTX2) | Teensy 4.1 pinout; the schematic was already right |
-| 6.4.1 | U2, U3 74HC541 "enabled by DO_EN_HW" | **/OE = NOT DO_EN_HW** through U4 74LVC1G04, 10 k pull-up on /OE | The 74HC541 /OE is active low. Wired straight, the outputs would have been off in normal work and live after a watchdog trip |
+| 6.4.1 | U2, U3 74HCT541 "enabled by DO_EN_HW" | **/OE = NOT DO_EN_HW** through U4 74LVC1G04, 10 k pull-up on /OE | The 74HCT541 /OE is active low. Wired straight, the outputs would have been off in normal work and live after a watchdog trip |
 | 5.2, 6.2.1 | PT-28D 0 … 69 bar rms, VT-33 0 … 350 g rms | Same ranges; the names now say the AD7606 full scale is a **peak**: 69 bar pk, 500 g pk | The ADC clips on the peak. The rms that fits depends on the crest factor (new open item 14) |
 | 1, 11, App. A | Schematic Rev B.3, software v0.9.4 | Schematic Rev B.4, software v0.9.5; open items 13, 14 | v0.9.5 has the pin fix and a build-time check that CONVST is on a PWM pin |
 
@@ -353,8 +353,8 @@ The output map is the same as Rev A. What is new is the hardware behind it.
 
 ### 6.4.1 Hardware
 
-- Chain: U1 TCA9555 (I2C 0x20) → U2, U3 74HC541 buffers → 16 × BTT6050-1ERA (Infineon PROFET+ 24 V, one channel per chip, own IS pin). 10 k pull-down on every IN; DEN tied high through 10 k.
-- Buffer enable (schematic Rev B.4): the 74HC541 /OE is active low, so it is driven by **NOT DO_EN_HW** through U4 74LVC1G04, with a 10 k pull-up on /OE. DO_EN_HW high → /OE low → the buffers pass the TCA9555 levels. DO_EN_HW low (DO_EN low, watchdog trip, U9 latched, PCU off) → /OE high → buffers Hi-Z → the 10 k pull-downs hold every BTT6050 IN low → all outputs off. U4 missing or its output open → the pull-up keeps /OE high → all off.
+- Chain: U1 TCA9555 (I2C 0x20) → U2, U3 74HCT541 buffers → 16 × BTT6050-1ERA (Infineon PROFET+ 24 V, one channel per chip, own IS pin). 10 k pull-down on every IN; DEN tied high through 10 k.
+- Buffer enable (schematic Rev B.4): the 74HCT541 /OE is active low, so it is driven by **NOT DO_EN_HW** through U4 74LVC1G04, with a 10 k pull-up on /OE. DO_EN_HW high → /OE low → the buffers pass the TCA9555 levels. DO_EN_HW low (DO_EN low, watchdog trip, U9 latched, PCU off) → /OE high → buffers Hi-Z → the 10 k pull-downs hold every BTT6050 IN low → all outputs off. U4 missing or its output open → the pull-up keeps /OE high → all off.
 - Current read-back: IS → 1.2 kΩ 0.1 % to 0 V → 2 × ADS7828 (Vref 2.5 V). kILIS = 1500 typ, so 1.25 A per volt (setting `io.is_amps_per_volt`). The spread is large (about ±50 % near 50 mA), so the read-back tells load present / open / fault, not an exact current. "Open load" (on for 200 ms, under 20 mA) is reported only for an output that can draw current: DO_EN not held by the watchdog latch and its supply switch on (E-stop chain and VALVES / IGNITER / ARM, read on A21).
 - Why the clamp: in a switch fault the IS pin pushes 6–40 mA. On 1.2 kΩ that is 7–48 V, which would kill the ADS7828.
 - Clamp per channel: BZT52C5V6 zener (SOD-123, 370–500 mW; alternative MMSZ5232B) to 0 V, then 10 kΩ in series, BAT54S to 3.3 V / 0 V and 100 nF at the ADC input. In a fault the zener carries about 35 mA × 5.6 V ≈ 0.20 W continuously; a SOT-23 part (250 mW) was too close to its limit.
@@ -462,7 +462,7 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 | 14 | **New:** VT-33 crest factor. The AD7606 clips at 500 g pk (10 mV/g, ±5 V). A sine reaches that at 350 g rms, but broadband vibration has a crest factor of 3–5, so VT-33 may clip at 100–165 g rms, near its 150 g rms redline. A clipped window reads "Short", which also aborts: safe, but maybe early. Ask the injector team for the expected spectrum; if needed, use a lower-sensitivity sensor or attenuate on A18. PT-28D (69 bar pk) is display only. | EL + injector team |
 | 15 | **New:** bench check of FAST_CONVST: 20 kHz on pin 28 with an oscilloscope, and the bench `status` count of AD7606 conversions rising by about 20 000 a second. | EL |
 | 16 | **New in C.4:** Pc check at T+1.0 s (`start.pc_check2_bar` 16 bar(a), from ELEC-001) and the MAINSTAGE floor (PT-28 group, 18.2 bar(a), 20 ms). Between 16 and 18.2 bar the stand enters MAINSTAGE and must cross 18.2 within 20 ms, else it aborts. In the stand model Pc is still rising at T+1.0 s: 19.3 bar(a) nominal, 18.1 bar(a) with the fuel pump at 24 krpm, which crosses 18.2 about 15 ms later. So the 20 ms hold works as a short grace; raising the check to 18.2 would abort that burn. Kept as it is. P1 / P2: confirm the Pc rise time and decide whether the check moves (for example 18.2 bar at T+1.1 s). | P1 / P2 |
-| 17 | **Closed in wiring Rev B.5 (15 Dec).** CAN power: the bus side of U2 took its 5 V from VESC 1 only, so with channel 1 down VESC 2 had no CAN either. Now PS4 on A5 (isolated 5 V → 5 V, 1 W, B0505S-1WR3 class) feeds it from +5V; the CAN_5V pins of both VESCs are not connected. Each VESC answers on its own. | EL (closed) |
+| 17 | **Closed in wiring Rev B.5 (15 Dec).** CAN power: the bus side of U2 took its 5 V from VESC 1 only, so with channel 1 down VESC 2 had no CAN either. Now PS4 on A5 (isolated 1 W: B0509S-1WR3 5 V → 9 V + LP2985-50, 5.0 V for the ISO1050) feeds it from +5V; the CAN_5V pins of both VESCs are not connected. Each VESC answers on its own. | EL (closed) |
 | 18 | **Closed in wiring Rev B.5 (15 Dec).** DIO_INT (pin 24): 10 kΩ pull-up to +3V3_PCU on A5 (PCU sheet note 8). The firmware keeps INPUT_PULLUP as well. Safety never depended on it: A21 is also read every 10 ms. | EL (closed) |
 
 ## Appendix A. Where everything is in the repository

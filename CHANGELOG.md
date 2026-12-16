@@ -4,6 +4,47 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
+- **Board schematics: every custom board, part by part** (`hardware/boards/`,
+  [README](hardware/boards/README.md)). A5 PCU carrier, A20, A21, the AFE
+  boards (one PCB, populations for A11 / A12 / A13 / A17; A16 differential),
+  ET-36, A18 (+ R70 / R71), A14, A15, A19, U7, Y1, PS3: every resistor,
+  filter, clamp, pull-up / pull-down and decoupling capacitor with value,
+  rating and package, a PDF and a parts list per board. Written by
+  `tools/boards/boards.py`; CI (`--check`) holds each board's connector pins
+  to its block in the system netlist and, on A5, every pin of the ten PCU
+  blocks to the same net as the system schematic. Found while drawing them:
+  - A20: after a reset the TCA9555 pins are inputs with 100 k pull-ups
+    inside, so a TCA9555 reset (brown-out, I2C upset) while DO_EN is high
+    would have switched **every output on**; 10 k pull-downs on D0..D15 hold
+    them off (and on the buffer outputs for /OE high); the buffers are 74HCT541 at +5V,
+    because the BTT6050 ground sits ~0.7 V above board ground.
+  - PS4: a bare B0505S gives up to 6 V at light load, above the ISO1050's
+    5.25 V; now B0509S + LP2985-50.
+  - A21: WDT_OK (3.3 V logic) was on the 24 V field terminal; it moves to
+    the logic cable from A5, and the pulse cable gets a 0V wire.
+  - A5: 100 k pull-downs on HS0..HS5 (an unplugged A21 cable counted false
+    pulses), pull-ups on DRDY_S / DRDY_S2 / CS_F / CAN1_TX, 33 R source
+    resistors on the 20 MHz SPI1 clock and data.
+  - AFE: a shorted 4-20 mA transmitter now drives at most ~4.6 mA into the
+    ADC clamp (100 R + 100 mA PTC, 330 R AVDD bleeder); the ADC input filter is
+    1 k + 1 k / 10 nF C0G as in the ADS131M08 datasheet.
+  The system sheets keep Rev B.5 (same pin map); their notes and the PS4
+  value follow these changes, and HEL1-ELEC-002 Rev C.5 and the sensor list
+  name the new parts.
+- **Firmware and sequencer: eight timing bugs found by the hydrogen
+  full-check**, each with a test that fails on the old code:
+  - Sequencer: START -> MAINSTAGE -> SHUTDOWN on one tick kept the LOX main
+    open one tick into SHUTDOWN; SHUTDOWN now also waits for
+    `stop.fuel_main_lag_ms` before PURGE when the pumps already read stopped.
+  - ADC scheduler: with both DRDY lines dead the fallback reads stopped for
+    35.8 minutes when the us clock age wrapped; a DRDY between releasing the
+    bus and reading `pending_` started a second, stale burst.
+  - Pulse inputs: a pulse edge stamped after the loop read the time showed the
+    pump at 0 krpm for that tick; a stop of 71.6 minutes (us clock wrap) now
+    starts a new run.
+  - VESC: STATUS 4 / 5 (FET temperature, bus voltage) have their own time-out
+    and read Stale, not a frozen value as Ok.
+  - Output stage: switching an output on again clears its old open-load bit.
 - **CI: a repository that is down no longer stops the package install.** On
   PR #79 the Microsoft package repository answered 403, `apt-get update`
   failed and `update && install` skipped the install, so the sanitizers job

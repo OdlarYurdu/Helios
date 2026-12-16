@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "filename": "A20.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "51688f93-ca38-56b4-b662-666e6313bbb9",
+      "Root"
+    ],
+    [
+      "cc158d5c-5152-5e16-96df-a5188cc4cc9b",
+      "Connectors, 3.3 V, I2C expander, buffers"
+    ],
+    [
+      "77c3563e-d291-5dda-948e-d4ce537a8170",
+      "High-side switches OUT0-OUT7"
+    ],
+    [
+      "e4c22224-d21a-5765-aee9-b098299947e5",
+      "High-side switches OUT8-OUT15"
+    ],
+    [
+      "71160251-1b6b-5d42-acd1-af08c80466ee",
+      "Current read-back (IS) and ADCs"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

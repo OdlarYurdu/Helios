@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "filename": "A21.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "1d401635-6ee4-5fd1-96db-88b75c81a692",
+      "Root"
+    ],
+    [
+      "434ac7e8-7f13-57d3-b5bf-45408cb370a1",
+      "Connectors, 3.3 V, expander, 24 V inputs"
+    ],
+    [
+      "242aa9f6-3f5d-58d4-bdd6-a7170117d0b8",
+      "Pulse inputs HS0-HS5"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

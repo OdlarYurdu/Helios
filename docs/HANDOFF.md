@@ -49,7 +49,8 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Test report | `tools/analysis/` | `helios1_analyze.py` (Python): report, limit margins and plots of a test from the decoder's CSV or a console recording ([SDLOG.md](SDLOG.md#report-after-a-test)) |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.5 + `HELIOS1_wiring_schematic_RevB5.pdf`; CI: `tools/ci/wiring_check.py` |
-| Tests | `tests/`, `firmware/test/` | 278 tests in 11 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
+| Boards | `hardware/boards/` | Every custom board part by part (KiCad 10, PDF, BOM each), written by `tools/boards/boards.py`; CI: `boards.py --check`. Bench checks before building: `hardware/boards/README.md` |
+| Tests | `tests/`, `firmware/test/` | 287 tests in 11 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -193,7 +194,7 @@ side when they disagree.
 
 ### 3.7 A20 outputs (sheet IO_OUT, our design)
 
-U1 TCA9555 0x20 → U2/U3 74HC541 buffers (/OE = NOT DO_EN_HW through U4 74LVC1G04, 10 k pull-up on /OE) → **16 ×
+U1 TCA9555 0x20 → U2/U3 74HCT541 buffers (+5V) (/OE = NOT DO_EN_HW through U4 74LVC1G04, 10 k pull-up on /OE) → **16 ×
 BTT6050-1ERA** (PROFET+ 24 V, single channel, own IS pin, DEN tied high via
 10 k). 10 k pull-down on every IN. IS per channel: 1.2 kΩ 0.1 % to 0 V,
 BZT52C5V6 (SOD-123, 370–500 mW; alt. MMSZ5232B) to 0 V (fault current 6–40 mA

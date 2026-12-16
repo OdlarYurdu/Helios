@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "filename": "A19.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "d4d39622-723a-5727-9e77-86246834cb3a",
+      "Root"
+    ],
+    [
+      "ca627ad0-571c-51c8-b696-5e68f13cf7dc",
+      "A19 schematic"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

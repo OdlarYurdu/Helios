@@ -16,7 +16,7 @@ Code: `drivers/vesc_can.*`, `drivers/can_hub.*`, `drivers/servo.*`,
 
 ## A20 output stage (schematic IO_OUT)
 
-- U1 TCA9555 at 0x20 → 74HC541 buffers → 16 × BTT6050-1ERA (PROFET+ 24 V,
+- U1 TCA9555 at 0x20 → 74HCT541 buffers → 16 × BTT6050-1ERA (PROFET+ 24 V,
   one IS pin each). The buffers' /OE (active low) is NOT DO_EN_HW (DO_EN
   pin 6 AND the U9 watchdog latch) through U4 74LVC1G04, with a 10 k pull-up
   on /OE (wiring Rev B.4): **DO_EN_HW low = buffers Hi-Z = every switch input
