@@ -4,6 +4,20 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
+### HEL1-ELEC-002 Rev C.5 and PS4 in the sensor list (16 Dec)
+
+- **HEL1-ELEC-002 Rev C.5** (EN + AZ, md/docx/pdf) replaces Rev C.4. It records
+  wiring Rev B.5: the TT-37 NTC returns on A5 AGND, U2's bus side from PS4,
+  the DIO_INT pull-up, and the two driver fixes (AD7606 SPI mode 2, ADS1220
+  60 µs wait after RESET). New §0.2 block "Rev C.4 → Rev C.5"; §1, §6.2.1,
+  §6.3, §6.3.1 and §11 follow. No pin and no channel changed.
+- Links, code comments and the schematic title blocks now name Rev C.5;
+  OPEN_ITEMS item 16 keeps only what is still open (remote WDT RESET, the
+  shared CAN_GND).
+- **Sensor list:** PS4 (isolated DC-DC 5 V → 5 V, 1 W, B0505S-1WR3 class) added
+  to the Electronics sheet and to "Changes Rev A", not priced yet; the budget
+  totals do not change. `SENSOR_LIST.md` regenerated.
+
 ### Wiring schematic Rev B.5 and two firmware fixes (15 Dec)
 
 The schematic was checked net by net against the code (`channels.cpp`,

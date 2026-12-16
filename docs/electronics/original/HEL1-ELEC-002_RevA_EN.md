@@ -4,11 +4,11 @@
 > Kept for the record. The original Word file is
 > [HEL1-ELEC-002_RevA_EN.docx](HEL1-ELEC-002_RevA_EN.docx); this page is its
 > text with a status note under each section. The current revision is
-> **[HEL1-ELEC-002 Rev C.4](../HEL1-ELEC-002_RevC4_EN.md)** (11 Dec 2026).
+> **[HEL1-ELEC-002 Rev C.5](../HEL1-ELEC-002_RevC5_EN.md)** (16 Dec 2026).
 >
 > | Sections | Status | Use instead |
 > |---|---|---|
-> | §0, §1, §5.1–5.2, §6.2–6.6, §8, §9, Appendix A | superseded | [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md), [Sensor list Rev A](../../sensors/SENSOR_LIST.md), [schematic Rev B.4](../../../hardware/wiring/), [OPEN_ITEMS.md](../../OPEN_ITEMS.md) |
+> | §0, §1, §5.1–5.2, §6.2–6.6, §8, §9, Appendix A | superseded | [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md), [Sensor list Rev A](../../sensors/SENSOR_LIST.md), [schematic Rev B.5](../../../hardware/wiring/), [OPEN_ITEMS.md](../../OPEN_ITEMS.md) |
 > | §4 battery and pre-charge, §5.3–5.5, §6.1, §6.8, §7.1–7.3, §7.5 steps 1–6 | **in force** | — |
 > | §2, §3 (pump speed now 26 krpm, motor not chosen), §6.7, §7 | partly in force | see the note under each |
 >
@@ -30,7 +30,7 @@ Sensor set, pump drive, battery, control unit and wiring
 
 # 0. Summary
 
-> **Superseded.** Replaced by §0 of [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md). Pump speed: the in-house pump runs at **26 krpm**, not ≤ 55 krpm. The three sensor deviations below were accepted and then replaced by [Sensor list Rev A](../../sensors/SENSOR_LIST.md).
+> **Superseded.** Replaced by §0 of [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md). Pump speed: the in-house pump runs at **26 krpm**, not ≤ 55 krpm. The three sensor deviations below were accepted and then replaced by [Sensor list Rev A](../../sensors/SENSOR_LIST.md).
 
 This sheet answers the Rev B Electronics first task with the numbers from the three new team files. Every selection below follows from the calculation in §2.
 
@@ -80,7 +80,7 @@ This sheet answers the Rev B Electronics first task with the numbers from the th
 
 # 1. Inputs
 
-> **Historical.** The sources of today's numbers are listed in §1 of [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md).
+> **Historical.** The sources of today's numbers are listed in §1 of [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md).
 
 | **Source**             | **What we took from it**                                                                                                                                                                       |
 |------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -91,7 +91,7 @@ This sheet answers the Rev B Electronics first task with the numbers from the th
 
 # 2. Pump power and motor specification
 
-> **Partly in force.** The hydraulic power holds while the outlet pressures stay at about 27 bar (LOX) and 32 bar (fuel). The speed and the motor figures (55 krpm, Lehner) do not: the pump is built in-house at 26 krpm ([Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §0.4, [OPEN_ITEMS.md](../../OPEN_ITEMS.md) items 2 and 4).
+> **Partly in force.** The hydraulic power holds while the outlet pressures stay at about 27 bar (LOX) and 32 bar (fuel). The speed and the motor figures (55 krpm, Lehner) do not: the pump is built in-house at 26 krpm ([Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §0.4, [OPEN_ITEMS.md](../../OPEN_ITEMS.md) items 2 and 4).
 
 ## 2.1 Power chain
 
@@ -168,7 +168,7 @@ This sheet answers the Rev B Electronics first task with the numbers from the th
 
 # 4. Battery sizing for the 12 kW peak
 
-> **In force.** Not revised yet ([Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §0.4). §4.3 pre-charge is what the PCU runs (R-03 in [TRACEABILITY.md](../../TRACEABILITY.md)). The 150 A current limit of §6.7 is now 300 A, with 300 ms allowed in START ([OPEN_ITEMS.md](../../OPEN_ITEMS.md) item 10).
+> **In force.** Not revised yet ([Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §0.4). §4.3 pre-charge is what the PCU runs (R-03 in [TRACEABILITY.md](../../TRACEABILITY.md)). The 150 A current limit of §6.7 is now 300 A, with 300 ms allowed in START ([OPEN_ITEMS.md](../../OPEN_ITEMS.md) item 10).
 
 ## 4.1 Motor batteries
 
@@ -239,7 +239,7 @@ This sheet answers the Rev B Electronics first task with the numbers from the th
 
 ## 5.2 The 46 signals
 
-> **Superseded.** Replaced by the 78-channel table of [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §5.2 and [Sensor list Rev A](../../sensors/SENSOR_LIST.md).
+> **Superseded.** Replaced by the 78-channel table of [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §5.2 and [Sensor list Rev A](../../sensors/SENSOR_LIST.md).
 
 | **ID** | **Tag**   | **Measurement**                     | **Expected**          | **Range**    | **Sensor**                                                                   | **Signal**      | **Rate**      | **DAQ**  | **Role**        |
 |--------|-----------|-------------------------------------|-----------------------|--------------|------------------------------------------------------------------------------|-----------------|---------------|----------|-----------------|
@@ -292,7 +292,7 @@ This sheet answers the Rev B Electronics first task with the numbers from the th
 
 ## 5.3 Where we deviate from the team list
 
-> **In force.** §5.3–5.5 stay except where [Sensor list Rev A](../../sensors/SENSOR_LIST.md) names a different part ([Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §0.4).
+> **In force.** §5.3–5.5 stay except where [Sensor list Rev A](../../sensors/SENSOR_LIST.md) names a different part ([Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §0.4).
 
 | **Item**            | **Team list**                | **This design**                                      | **Why**                                                                                                                                           |
 |---------------------|------------------------------|------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -367,7 +367,7 @@ One unit commands everything: the pad control unit (PCU). It reads all sensors, 
 
 ## 6.2 Channel budget
 
-> **Superseded.** §6.2–6.6 are replaced by [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §6.2–6.6 (AD7606 fast ADC, five ADS131M08, the final pin map, A20/A21 boards, watchdog 57–69 ms).
+> **Superseded.** §6.2–6.6 are replaced by [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §6.2–6.6 (AD7606 fast ADC, five ADS131M08, the final pin map, A20/A21 boards, watchdog 57–69 ms).
 
 | **Block**     | **Device**          | **Rate**  | **Used** | **Signals**                                                |
 |---------------|---------------------|-----------|----------|------------------------------------------------------------|
@@ -501,7 +501,7 @@ The analog board is a custom PCB and the largest piece of new work here. This do
 
 # 7. Wiring plan
 
-> **Partly in force.** Cables W1–W16 and §7.1–7.3 stay ([Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §0.4). §7.4: the KiCad project is now [Rev B.4](../../../hardware/wiring/) with 11 sheets. §7.5 steps 1–6 stay; step 7 (watchdog trip test) is in [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §7.5.
+> **Partly in force.** Cables W1–W16 and §7.1–7.3 stay ([Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §0.4). §7.4: the KiCad project is now [Rev B.5](../../../hardware/wiring/) with 11 sheets. §7.5 steps 1–6 stay; step 7 (watchdog trip test) is in [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §7.5.
 
 ## 7.1 Cable schedule
 

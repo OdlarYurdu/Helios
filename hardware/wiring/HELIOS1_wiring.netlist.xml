@@ -9,8 +9,8 @@
         <rev>B.5</rev>
         <source>HELIOS1_wiring.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -26,8 +26,8 @@
         <rev>B.5</rev>
         <source>pwr_ch1.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -43,8 +43,8 @@
         <rev>B.5</rev>
         <source>pwr_ch2.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -60,8 +60,8 @@
         <rev>B.5</rev>
         <source>ctrl_pwr_safety.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -77,8 +77,8 @@
         <rev>B.5</rev>
         <source>pcu.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -94,8 +94,8 @@
         <rev>B.5</rev>
         <source>sens_press.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -111,8 +111,8 @@
         <rev>B.5</rev>
         <source>sens_mixed.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -128,8 +128,8 @@
         <rev>B.5</rev>
         <source>sens_fast.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -145,8 +145,8 @@
         <rev>B.5</rev>
         <source>sens_temp.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -162,8 +162,8 @@
         <rev>B.5</rev>
         <source>io_out.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>
@@ -179,8 +179,8 @@
         <rev>B.5</rev>
         <source>io_in.kicad_sch</source>
         <comment number="1" value="HELIOS 1 - system wiring schematic (block level)"/>
-        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.4 and Sensor list Rev A (11 Dec 2026)"/>
-        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.4 sec. 6.3 = firmware/src/pins.h"/>
+        <comment number="2" value="Pairs with HEL1-ELEC-002 Rev C.5 (16 Dec 2026) and Sensor list Rev A (11 Dec 2026)"/>
+        <comment number="3" value="Pin map final: HEL1-ELEC-002 Rev C.5 sec. 6.3 = firmware/src/pins.h"/>
         <comment number="4" value=""/>
         <comment number="5" value=""/>
         <comment number="6" value=""/>

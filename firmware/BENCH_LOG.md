@@ -4,7 +4,7 @@ One copy of this page per bring-up session: copy it to
 `firmware/bench-logs/YYYY-MM-DD_<board>.md`, fill it in on the bench, commit
 it. The steps are those of [BENCH.md](BENCH.md) (*Suggested order for the
 first power-on*); the expected values come from there and from HEL1-ELEC-002
-Rev C.4. A session is the record that a check was done on real hardware:
+Rev C.5. A session is the record that a check was done on real hardware:
 [docs/TESTS.md](../docs/TESTS.md) lists what the PC tests cannot show, and
 [docs/OPEN_ITEMS.md](../docs/OPEN_ITEMS.md) item 5 closes with these records.
 

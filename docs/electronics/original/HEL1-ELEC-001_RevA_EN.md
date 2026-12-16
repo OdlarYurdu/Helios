@@ -8,7 +8,7 @@
 >
 > | Sections | Status | Use instead |
 > |---|---|---|
-> | §0–§5, §7, §11, §13, §14 | superseded | [HEL1-ELEC-002 Rev C.4](../HEL1-ELEC-002_RevC4_EN.md), [Sensor list Rev A](../../sensors/SENSOR_LIST.md), [schematic Rev B.4](../../../hardware/wiring/) |
+> | §0–§5, §7, §11, §13, §14 | superseded | [HEL1-ELEC-002 Rev C.5](../HEL1-ELEC-002_RevC5_EN.md), [Sensor list Rev A](../../sensors/SENSOR_LIST.md), [schematic Rev B.5](../../../hardware/wiring/) |
 > | §8 sequencer, §9 safety layers and HOT ABORT, §10 | **in force** | implemented as [SEQUENCE.md](../../SEQUENCE.md) |
 > | §6, §12, §15 | partly in force | see the note under each |
 >
@@ -32,7 +32,7 @@ Pump motors and drives · battery and power · sensors and DAQ · sequencer and 
 
 # 0. Summary
 
-> **Superseded.** Changed since: the pump is built in-house by the pump team and runs at **26 krpm** ([SEQUENCE.md](../../SEQUENCE.md) assumption 5); the Lehner motor was not chosen (the motor is the pump team's choice); the ADCs, sensors and I/O are those of [HEL1-ELEC-002 Rev C.4](../HEL1-ELEC-002_RevC4_EN.md). Kept: two 12S motor channels, a VESC speed controller over CAN, the Teensy 4.1, 4–20 mA transmitters, fiber link with a hard-wired E-stop. The pump-speed question below is closed by the 26 krpm design.
+> **Superseded.** Changed since: the pump is built in-house by the pump team and runs at **26 krpm** ([SEQUENCE.md](../../SEQUENCE.md) assumption 5); the Lehner motor was not chosen (the motor is the pump team's choice); the ADCs, sensors and I/O are those of [HEL1-ELEC-002 Rev C.5](../HEL1-ELEC-002_RevC5_EN.md). Kept: two 12S motor channels, a VESC speed controller over CAN, the Teensy 4.1, 4–20 mA transmitters, fiber link with a hard-wired E-stop. The pump-speed question below is closed by the 26 krpm design.
 
 This sheet completes the Rev B Electronics first task (motor spec, sensor list, battery sizing, motor and controller selection with a wiring plan) and adds the DAQ, sequencer and abort logic that the Electronics role also owns. Numbers were re-checked first (§2); every selection below follows from that check.
 
@@ -118,7 +118,7 @@ Assumptions: 90% ethanol ρ = 830 kg/m³, LOX ρ = 1141 kg/m³, pump efficiency 
 
 # 3. Pump motors and controllers
 
-> **Superseded.** The pump is made in-house (26 krpm); the motor is the pump team's choice ([Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §0.4). The PCU still drives a **VESC** speed controller over CAN1 (`vesc.*` keys in [the settings file](../../../config/helios1-limits.txt)). The 62 krpm overspeed is now 30 krpm over / 22 krpm under, PLACEHOLDER.
+> **Superseded.** The pump is made in-house (26 krpm); the motor is the pump team's choice ([Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §0.4). The PCU still drives a **VESC** speed controller over CAN1 (`vesc.*` keys in [the settings file](../../../config/helios1-limits.txt)). The 62 krpm overspeed is now 30 krpm over / 22 krpm under, PLACEHOLDER.
 
 ## 3.1 Motor requirements
 
@@ -230,7 +230,7 @@ Assumptions: 90% ethanol ρ = 830 kg/m³, LOX ρ = 1141 kg/m³, pump efficiency 
 
 # 5. Sensor list and ranges
 
-> **Superseded.** Tags such as PT-C1 are gone. The sensor set is [Sensor list Rev A](../../sensors/SENSOR_LIST.md) and the 78-channel table of [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §5.2.
+> **Superseded.** Tags such as PT-C1 are gone. The sensor set is [Sensor list Rev A](../../sensors/SENSOR_LIST.md) and the 78-channel table of [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §5.2.
 
 Tag convention: **PT** pressure, **TT** temperature, **FT** flow, **LC** load cell, **ST** speed, **OS** optical, **ZS** valve position. Second letter: **C** chamber, **F** fuel, **O** LOX, **N** nitrogen, **I** igniter, **M** motor. Port locations are owed by P1, P2 and S3 for the P&ID.
 
@@ -281,7 +281,7 @@ Tag convention: **PT** pressure, **TT** temperature, **FT** flow, **LC** load ce
 
 # 6. DAQ and control architecture
 
-> **Partly in force.** Still in force: the 1 kHz loop, the 50 Hz telemetry and 20 Hz heartbeat ([PROTOCOL.md](../../PROTOCOL.md)), the settings file locked once ARMED and its CRC shown in the console and the log ([LIMITS.md](../../LIMITS.md)). Changed: the ADCs and converters ([Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §6.2); the simulation mode is a PC program, not part of the PCU firmware ([PCU_SIM.md](../../PCU_SIM.md)). **Differs without a decision:** the SD card gets 1 kHz values, not every raw sample at full rate ([D9](../../TRACEABILITY.md#differences-from-rev-a)).
+> **Partly in force.** Still in force: the 1 kHz loop, the 50 Hz telemetry and 20 Hz heartbeat ([PROTOCOL.md](../../PROTOCOL.md)), the settings file locked once ARMED and its CRC shown in the console and the log ([LIMITS.md](../../LIMITS.md)). Changed: the ADCs and converters ([Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §6.2); the simulation mode is a PC program, not part of the PCU firmware ([PCU_SIM.md](../../PCU_SIM.md)). **Differs without a decision:** the SD card gets 1 kHz values, not every raw sample at full rate ([D9](../../TRACEABILITY.md#differences-from-rev-a)).
 
 ![Figure 2 — System architecture: control position, pad box, power bay](img/elec001_fig2.png)
 
@@ -312,7 +312,7 @@ Tag convention: **PT** pressure, **TT** temperature, **FT** flow, **LC** load ce
 
 # 7. Discrete I/O list
 
-> **Superseded.** Outputs OUT0–OUT15 and inputs IN0–IN9 are in [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §6.4–6.5. The rule *de-energized = safe* still holds.
+> **Superseded.** Outputs OUT0–OUT15 and inputs IN0–IN9 are in [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §6.4–6.5. The rule *de-energized = safe* still holds.
 
 Valve fail states must be confirmed by S3. The rule is: **de-energized = safe** (mains and press valves closed, vents open).
 
@@ -374,7 +374,7 @@ Baseline proposal for team review. Timings must be confirmed with P1, P2 and the
 
 # 9. Abort logic and safety layers
 
-> **Partly in force.** Layers L1–L6 and the HOT ABORT sequence are in force (watchdog: [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §6.6). The limit values now live in [the settings file](../../../config/helios1-limits.txt) and the list in [SEQUENCE.md](../../SEQUENCE.md#abort-limits). **Differs without a decision:** rows 11, 13, 14 and 17 have no limit in the code ([D1](../../TRACEABILITY.md#differences-from-rev-a), [D2](../../TRACEABILITY.md#differences-from-rev-a), [D3](../../TRACEABILITY.md#differences-from-rev-a), [D4](../../TRACEABILITY.md#differences-from-rev-a)), row 18 works by sensor vote ([D5](../../TRACEABILITY.md#differences-from-rev-a)), row 16 vents only after SHUTDOWN and PURGE ([D6](../../TRACEABILITY.md#differences-from-rev-a)), and the purge of the HOT ABORT has no valve ([D7](../../TRACEABILITY.md#differences-from-rev-a)).
+> **Partly in force.** Layers L1–L6 and the HOT ABORT sequence are in force (watchdog: [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §6.6). The limit values now live in [the settings file](../../../config/helios1-limits.txt) and the list in [SEQUENCE.md](../../SEQUENCE.md#abort-limits). **Differs without a decision:** rows 11, 13, 14 and 17 have no limit in the code ([D1](../../TRACEABILITY.md#differences-from-rev-a), [D2](../../TRACEABILITY.md#differences-from-rev-a), [D3](../../TRACEABILITY.md#differences-from-rev-a), [D4](../../TRACEABILITY.md#differences-from-rev-a)), row 18 works by sensor vote ([D5](../../TRACEABILITY.md#differences-from-rev-a)), row 16 vents only after SHUTDOWN and PURGE ([D6](../../TRACEABILITY.md#differences-from-rev-a)), and the purge of the HOT ABORT has no valve ([D7](../../TRACEABILITY.md#differences-from-rev-a)).
 
 | **Layer** | **Mechanism**                                             | **Acts on**                                        | **Response**                                       |
 |-----------|-----------------------------------------------------------|----------------------------------------------------|----------------------------------------------------|
@@ -428,7 +428,7 @@ L4/L5 close both mains at once (no lead/lag control). That is accepted for an em
 
 # 10. Remote operation and communications
 
-> **In force.** Fiber plus a hard-wired E-stop cable (W13 in [Rev C.4](../HEL1-ELEC-002_RevC4_EN.md) §6.6), heartbeat, two-step confirm in the console ([CONSOLE.md](../../CONSOLE.md)), no wireless in the command path. There is no CHILL command: chill-down starts by itself once the tanks are pressurized.
+> **In force.** Fiber plus a hard-wired E-stop cable (W13 in [Rev C.5](../HEL1-ELEC-002_RevC5_EN.md) §6.6), heartbeat, two-step confirm in the console ([CONSOLE.md](../../CONSOLE.md)), no wireless in the command path. There is no CHILL command: chill-down starts by itself once the tanks are pressurized.
 
 - **Distance.** The control-position distance is set by S&O 1 and S2. The design supports a 300 m copper E-stop loop and up to 2 km of fiber.
 

@@ -121,7 +121,7 @@ output within 57–69 ms. Never treat the console as the only way to stop the st
 | **Settings file** | `config/` | [`helios1-limits.txt`](config/helios1-limits.txt): **every setting in one text file** — abort limits and their states, timings, pump speeds, sensor ranges, nominal bands, calibrations, the PCU's address. The PCU reads it from its SD card at power-on; no good file → no ARM. [docs/LIMITS.md](docs/LIMITS.md). |
 | **Wiring** | `hardware/` | KiCad schematic Rev B.5, 11 sheets ([PDF](hardware/HELIOS1_wiring_schematic_RevB5.pdf)); ERC 0 violations. CI checks its netlist against the code: every channel's DAQ slot, every Teensy pin, the chip-select decoders, A20 / A21 ([`tools/ci/wiring_check.py`](tools/ci/wiring_check.py)). |
 | **Tests** | `tests/`, `firmware/test/` | 278 tests in 11 programs, on every push (GitHub Actions), also under AddressSanitizer + UBSan: 3 s and 10 s burns and every abort reason against the stand model, the settings file, protocol and SD log, and each firmware driver against fake chips. The decoders of the link, the settings file and the SD log are also fuzzed (mutation tests in ctest, libFuzzer 60 s each in CI). What they cover and what they cannot show: [docs/TESTS.md](docs/TESTS.md). |
-| **Docs** | `docs/` | [Handoff](docs/HANDOFF.md) (start here), [electronics HEL1-ELEC-002 Rev C.4](docs/electronics/) (EN + AZ), [protocol](docs/PROTOCOL.md), [sequence and abort logic](docs/SEQUENCE.md), [sensor list Rev A](docs/sensors/) (parts, prices, budget), [open items](docs/OPEN_ITEMS.md), [tests](docs/TESTS.md), [safety requirements → code → test](docs/TRACEABILITY.md), [outside review request](docs/REVIEW_REQUEST_AZ.md) (AZ). |
+| **Docs** | `docs/` | [Handoff](docs/HANDOFF.md) (start here), [electronics HEL1-ELEC-002 Rev C.5](docs/electronics/) (EN + AZ), [protocol](docs/PROTOCOL.md), [sequence and abort logic](docs/SEQUENCE.md), [sensor list Rev A](docs/sensors/) (parts, prices, budget), [open items](docs/OPEN_ITEMS.md), [tests](docs/TESTS.md), [safety requirements → code → test](docs/TRACEABILITY.md), [outside review request](docs/REVIEW_REQUEST_AZ.md) (AZ). |
 
 ## Build
 
@@ -179,8 +179,8 @@ a test and read the console: [docs/CONSOLE.md](docs/CONSOLE.md).
 ## Where the numbers come from
 
 - Sensor list Rev A (11 Dec 2026, [`docs/sensors/`](docs/sensors/)) — channels, redundant groups, sensor types, parts and prices
-- HEL1-ELEC-002 Rev C.4 (11 Dec 2026, [`docs/electronics/`](docs/electronics/)) — channel list, pin map, outputs, inputs, watchdog; replaces Rev A §5.2 and §6.2–6.6
-- HEL1-ELEC-002 Rev A (11 Nov 2026) — ranges, outputs, inputs, safety chain, abort table (the sections Rev C.4 does not replace)
+- HEL1-ELEC-002 Rev C.5 (16 Dec 2026, [`docs/electronics/`](docs/electronics/)) — channel list, pin map, outputs, inputs, watchdog; replaces Rev A §5.2 and §6.2–6.6
+- HEL1-ELEC-002 Rev A (11 Nov 2026) — ranges, outputs, inputs, safety chain, abort table (the sections Rev C.5 does not replace)
 - HEL1-ELEC-001 Rev A (5 Nov 2026) — sequencer states, firmware structure, safety layers
 - "Electronics: sensors and communication" (15 Nov 2026) — two-sensor averaging rule
 - Pump team (Dec 2026) — 26 krpm set point for both pumps

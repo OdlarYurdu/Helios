@@ -26,7 +26,7 @@ partlayış və ya yanğın ola bilər.
 |---|---|
 | Proqram | v0.9.21 |
 | Sxem | Rev B.5 |
-| Sənəd | HEL1-ELEC-002 Rev C.4 |
+| Sənəd | HEL1-ELEC-002 Rev C.5 |
 | Protokol | v10 |
 | SD log formatı | 4 |
 
@@ -50,7 +50,7 @@ Testlər PC-də, saxta (fake) çiplərlə və sadə stend modeli ilə işləyir.
 | Testlər | `tests/`, `firmware/test/` (278 test, 11 proqram); nəyi yoxlayır, nəyi yoxlaya bilmir: `docs/TESTS.md`; hər təhlükəsizlik tələbi → mənbə → kod → test → bench: `docs/TRACEABILITY.md` |
 | Naqil sxemi (KiCad, 11 vərəq) | `hardware/wiring/*.kicad_sch`, PDF: `hardware/HELIOS1_wiring_schematic_RevB5.pdf` |
 | ERC hesabatı | `hardware/wiring/erc/erc_B5.rpt`; sxem ↔ kod: `tools/ci/wiring_check.py` (CI) |
-| Elektronika sənədi (EN + AZ) | `docs/electronics/HEL1-ELEC-002_RevC4_EN.md` / `_AZ.md` (+ .docx, .pdf) |
+| Elektronika sənədi (EN + AZ) | `docs/electronics/HEL1-ELEC-002_RevC5_EN.md` / `_AZ.md` (+ .docx, .pdf) |
 | Dəyişikliklərin tarixçəsi | `CHANGELOG.md` |
 
 **Qurma və test:**
@@ -100,7 +100,7 @@ ERC tutmur. Belə səhvləri gözlə yoxlamaq lazımdır.
 * **İkinci xarici yoxlamanın nəticəsi (v0.9.14-də düzəldilib, CHANGELOG):** tank limiti PURGE-də də işləyir; START Pc yoxlaması sensor xarabdırsa *no healthy sensor* deyir; ölü taxometr qrupdan çıxarılır (komanda qərarı, D5); hadisə növbəsi 128; ayar faylında hex rədd edilir; konsol "PCU HEARS NO HEARTBEAT" göstərir.
 * **Bilərəkdən belədir:** linkdə autentifikasiya yoxdur (qapalı, nöqtədən-nöqtəyə fiber, tək konsol; `docs/PROTOCOL.md` "Security model"). `ambient.bar_a` sabitdir (1.013); test günü havanın təzyiqi fayla yazıla bilər, PT-28 isə absolute sensordur. Konsol ACK-ları göstərir ("… accepted", cavabsız komanda üçün xəbərdarlıq).
 
-Tam siyahı `docs/HANDOFF.md` §5-də və sənəd Rev C.4 §11-dədir.
+Tam siyahı `docs/HANDOFF.md` §5-də və sənəd Rev C.5 §11-dədir.
 
 ## 5. Nəyi yoxlamalı (vacibliyə görə)
 
@@ -117,7 +117,7 @@ Tam siyahı `docs/HANDOFF.md` §5-də və sənəd Rev C.4 §11-dədir.
    - Hər sensorun front-end-i (bölücülər, 4–20 mA şunt).
 4. **Ayar faylı.** Səhv və ya natamam fayl ARM-ı həqiqətən bloklayırmı? Sərhəd yoxlamaları və hədlərin bir-biri ilə uyğunluğu (crossCheck) düzgündürmü?
 5. **Protokol və log.** CRC, ardıcıllıq nömrəsi, köhnə paketlərin atılması, buffer sərhədləri.
-6. **Sənəd ↔ kod.** Rev C.4-dəki rəqəmlər (həddlər, pinlər, kanal siyahısı) kodla eynidirmi?
+6. **Sənəd ↔ kod.** Rev C.5-dəki rəqəmlər (həddlər, pinlər, kanal siyahısı) kodla eynidirmi?
 
 ## 6. Cavab formatı
 
