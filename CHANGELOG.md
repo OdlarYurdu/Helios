@@ -2,7 +2,12 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.23 — 16 Dec — Wiring Rev B.5, two sensor driver fixes, ELEC-002 Rev C.5
+
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.21. The
+Teensy firmware changed (AD7606 SPI mode, ADS1220 reset wait, below). v0.9.22
+(same commit as PR #78) was released without the version bump: its programs
+call themselves 0.9.21. Use v0.9.23.
 
 ### HEL1-ELEC-002 Rev C.5 and PS4 in the sensor list (16 Dec)
 

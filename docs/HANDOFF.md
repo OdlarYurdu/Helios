@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.21 (15 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.23 (16 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -308,7 +308,7 @@ that window; the test fails on the old code.
 
 ---
 
-## 4. Software state (v0.9.21)
+## 4. Software state (v0.9.23)
 
 ### 4.1 Firmware architecture
 
@@ -507,6 +507,13 @@ that window; the test fails on the old code.
   the previous one as the PCU does; fixed. Plot limit labels stay inside
   their lane; verdict "1 more abort". PCU unchanged. 277 tests. Protocol v10,
   log format 4, settings keys unchanged.
+- **v0.9.23:** wiring Rev B.5 (NTC returns on A5 AGND, U2 bus side from PS4,
+  DIO_INT pull-up; CI checks the netlist against the code,
+  `tools/ci/wiring_check.py`); firmware: AD7606 read in SPI mode 2, ADS1220
+  waits 60 µs after RESET (the fake chip drops early commands, test fails
+  without the wait); HEL1-ELEC-002 Rev C.5; PS4 in the sensor list. 278 tests.
+  Protocol v10, log format 4, settings keys unchanged. (v0.9.22 is the same
+  code released without the version bump: it calls itself 0.9.21.)
 
 ### 4.4 Build and test
 
