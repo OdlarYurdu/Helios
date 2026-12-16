@@ -126,7 +126,10 @@ void LocalInputs::fill(Snapshot& s, uint32_t nowMs, uint16_t inputBits, const ui
                 }
                 const PulseSample& p = hs[sl.index];
                 const uint32_t period = p.medianPeriodUs();
-                const bool moving = period > 0 && nowMs - p.lastEdgeMs <= pc.timeoutMs;
+                // The edge may be newer than nowMs (stamped by the interrupt
+                // after the loop read its clock): a negative age is fresh.
+                const int32_t ageMs = static_cast<int32_t>(nowMs - p.lastEdgeMs);
+                const bool moving = period > 0 && ageMs <= static_cast<int32_t>(pc.timeoutMs);
                 v = moving ? (1.0e6f / static_cast<float>(period)) * pc.perHz : 0.0f;
                 status = st(ChannelStatus::Ok);
                 break;

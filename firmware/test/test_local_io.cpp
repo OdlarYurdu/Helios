@@ -114,6 +114,18 @@ TEST(local_pulse_speed) {
     CHECK(io.snap.status[ch::FT21_2] == st(ChannelStatus::NotFitted));
 }
 
+// loop() reads millis() once, then the sensors take their time; a pulse edge
+// in between is stamped one millisecond "after" that clock. It is a fresh
+// edge: the pump is turning, not stopped (the unsigned age used to wrap to
+// 49 days and read 0 krpm for that tick).
+TEST(local_pulse_edge_newer_than_the_loop_clock_is_moving) {
+    Io io;
+    io.hs[0] = spin(2308, 101);  // last edge at 101 ms
+    io.fill(100);                // the loop's clock is still 100 ms
+    CHECK(io.snap.status[ch::ST12_1] == st(ChannelStatus::Ok));
+    CHECK_NEAR(io.snap.value[ch::ST12_1], 26.0f, 0.05f);
+}
+
 // One noise spike between two real edges gives two half periods: the median
 // of the last five periods ignores it (an overspeed abort must not come from
 // a single spike); a real change shows after three periods.

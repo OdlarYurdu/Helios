@@ -92,7 +92,10 @@ public:
     bool busy() const { return owner_.load() != kIdle; }
 
 private:
+    friend struct AdcSchedulerTestAccess;  // host tests: interleave the halves of unlockBus()
     enum : uint8_t { kIdle = 0, kBurst = 1, kSlow = 2 };
+    bool releaseSlow();
+    void runPending();
     bool startBurst();
     bool startFrom(uint8_t first);
 
