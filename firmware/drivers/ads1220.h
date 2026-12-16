@@ -43,7 +43,11 @@ public:
         float mvPerV = 0;        // bridge output per volt of excitation
     };
 
-    explicit Ads1220(SpiDevice& spi) : spi_(spi) {}
+    // After RESET the chip ignores commands for 50 µs + 32 t(CLK) (datasheet
+    // §8.5.3.2; 4.096 MHz internal clock: ~58 µs). begin() waits this long.
+    static constexpr uint32_t kResetWaitUs = 60;
+
+    Ads1220(SpiDevice& spi, Clock& clock) : spi_(spi), clock_(clock) {}
 
     bool begin();
     bool ready() const { return ready_; }
@@ -54,6 +58,7 @@ public:
 
 private:
     SpiDevice& spi_;
+    Clock& clock_;
     bool ready_ = false;
 };
 

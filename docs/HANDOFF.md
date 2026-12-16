@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.21 (15 Dec 2026)**, wiring Rev B.4, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.21 (15 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -48,7 +48,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | SD log decoder | `tools/` | `helios1-logdecode LOG0001.H1L` → CSV; `--write-limits FILE` writes the built-in settings file |
 | Test report | `tools/analysis/` | `helios1_analyze.py` (Python): report, limit margins and plots of a test from the decoder's CSV or a console recording ([SDLOG.md](SDLOG.md#report-after-a-test)) |
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
-| Wiring | `hardware/` | KiCad 7 project Rev B.4 + `HELIOS1_wiring_schematic_RevB4.pdf` |
+| Wiring | `hardware/` | KiCad 7 project Rev B.5 + `HELIOS1_wiring_schematic_RevB5.pdf`; CI: `tools/ci/wiring_check.py` |
 | Tests | `tests/`, `firmware/test/` | 278 tests in 11 programs ([TESTS.md](TESTS.md)); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
@@ -68,7 +68,7 @@ design — **must work without software**.
 
 ---
 
-## 3. Wiring plan — schematic Rev B.4 (`hardware/`)
+## 3. Wiring plan — schematic Rev B.5 (`hardware/`)
 
 KiCad 7 project, 11 sheets: 1 overview, 2–3 motor power ch1/ch2, 4 24 V +
 safety chain, 5 PCU (Teensy pin map), 6 pressures (AFE-S1/S2), 7 mixed
@@ -278,6 +278,34 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
    clashes), not drivers (output against output, undriven input). The pin
    map is guarded by the netlist compare and the `pins.h` checks instead.
 
+Rev B.4 → **Rev B.5** (wiring checked against the code, 15 Dec 2026; no pin
+or channel changes):
+1. **TT-37 pack NTC returns.** The four NTC returns went to a global label
+   `NTC_AGND` that no board carried: the divider was open, A0..A3 would read
+   3.3 V, all four abort channels Broken wire, no pack temperature. Now A5
+   AGND (pin 45), next to the 10 k pull-ups. ERC could not see it (the net
+   had four pins, all of them sensors).
+2. **U2 bus side from PS4** (B0505S class, isolated 5 V → 5 V, 1 W, on A5)
+   instead of ESC 1's CAN_5V: either ESC answers alone; A1/A2 CAN_5V not
+   connected (ELEC-002 §11 item 17).
+3. **10 k pull-up on DIO_INT** (A21 TCA9555 INT is open drain; item 18).
+4. Bigger text (pin names, values, notes, titles); a few pin names shortened.
+5. **`tools/ci/wiring_check.py`** (CI): reads the committed netlist and
+   checks every Teensy pin of `pins.h`, every DAQ slot of `channels.cpp`
+   (through U5/U6 and A18), the A20/A21 maps of `io.cpp`, and structure
+   (no 1-pin nets, no nets of field devices only, one source per net), plus
+   the netlist's sha256 against the sheets. B.5: 1351 checks, 0 failed; the
+   B.4 netlist fails on exactly NTC_AGND. `--update` re-exports,
+   `--selftest` runs 10 mutations. ERC (KiCad 10.0.9): 0 / 0,
+   `hardware/wiring/erc/erc_B5.*`.
+
+Firmware found in the same review (code against the chips' datasheets):
+AD7606 SPI mode 3 → **2** (the part shifts on the SCLK rising edge; mode 3
+sampled on that edge), and **ADS1220 waits 60 µs after RESET** (it ignores
+commands for 50 µs + 32 t(CLK); the WREG right after RESET could be lost and
+every 1 s retry would repeat it). Test: the fake ADS1220 drops commands in
+that window; the test fails on the old code.
+
 ---
 
 ## 4. Software state (v0.9.21)
@@ -293,8 +321,8 @@ Rev B.3 → **Rev B.4** (review of v0.9.4, 11 Dec 2026):
   all five boards; edges within 125 µs = same conversion; no DRDY for 2 ms →
   `service()` polls a burst every 250 µs. Slow chips use `SharedSpiDevice`
   (`lockBus/unlockBus`) between bursts. Ring of 1024 frames.
-- **AD7606** (`drivers/ad7606.*`) on SPI0, mode 3, 15 MHz (bench check: mode 2
-  if values are ×2 or sign-flipped). **ADS1220** (`drivers/ads1220.*`): Reg0
+- **AD7606** (`drivers/ad7606.*`) on SPI0, mode 2 (since 15 Dec; was 3), 15 MHz
+  (bench check: values ×2 or sign-flipped mean a lost bit). **ADS1220** (`drivers/ads1220.*`): Reg0
   0x0E, Reg1 0x04, Reg2 0xD0, Reg3 0x00, re-checks Reg0 on every read.
 - **`drivers/sensor_frontend.*`**: sources None/Adc/Rtd/Tc/Lc/Dyn, all
   conditioning kinds above, stale after 20 ms (ADC, AD7606) / 500 ms (slow),
@@ -553,11 +581,11 @@ linked from the README; keep both in step.)
 | Sensor reading | `firmware/drivers/sensor_frontend.*`, `adc_scheduler.*`, `firmware/SENSORS.md` |
 | Outputs, inputs, VESC, servos | `firmware/drivers/io_stage.*`, `actuators.*`, `can_hub.*`, `firmware/ACTUATORS.md` |
 | Teensy glue | `firmware/src/sensors_teensy.cpp`, `actuators_teensy.cpp`, `main.cpp` |
-| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB4.pdf` |
+| Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB5.pdf` |
 
 Source documents the numbers come from: Sensor list Rev A (11 Dec 2026, `docs/sensors/`),
 HEL1-ELEC-002 Rev C.4 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
 and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026) and HEL1-ELEC-001 Rev A (5 Nov 2026), both
 first drafts kept in `docs/electronics/original/` with a status note per section
 (ELEC-001 §8–§9 and ELEC-002 §4 are still in force), pump team
-(26 krpm, Dec 2026), wiring schematic Rev B.4 (11 Dec 2026).
+(26 krpm, Dec 2026), wiring schematic Rev B.5 (15 Dec 2026; pins and channels as in B.4).

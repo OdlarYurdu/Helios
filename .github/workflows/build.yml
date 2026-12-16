@@ -21,6 +21,8 @@ jobs:
         run: ctest --test-dir build --output-on-failure --output-junit test-results.xml
       - name: Every abort reason has a test; test count, version and docs/TESTS.md up to date
         run: python3 tools/docgen/test_map.py --check
+      - name: Wiring schematic matches the code (channels, pins, decoders, I/O; netlist up to date)
+        run: python3 tools/ci/wiring_check.py && python3 tools/ci/wiring_check.py --selftest
       - name: Keep the test results
         if: always()
         uses: actions/upload-artifact@v6

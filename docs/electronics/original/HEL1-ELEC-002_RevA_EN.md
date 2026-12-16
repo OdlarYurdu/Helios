@@ -647,6 +647,6 @@ Unchanged: VESC 75/300 (2 + 1), LiPo packs (4 + 2), fuses, loop keys, pre-charge
 
 # Appendix A — KiCad sheets
 
-> **Superseded.** The sheets of the first wiring drawing. Today's drawing is [Rev B.4](../../../hardware/wiring/) ([PDF](../../../hardware/HELIOS1_wiring_schematic_RevB4.pdf)). The plots are in the Word file [HEL1-ELEC-002_RevA_EN.docx](HEL1-ELEC-002_RevA_EN.docx); they are not copied here.
+> **Superseded.** The sheets of the first wiring drawing. Today's drawing is [Rev B.5](../../../hardware/wiring/) ([PDF](../../../hardware/HELIOS1_wiring_schematic_RevB5.pdf)). The plots are in the Word file [HEL1-ELEC-002_RevA_EN.docx](HEL1-ELEC-002_RevA_EN.docx); they are not copied here.
 
 Plots of the nine sheets of HELIOS1_wiring. The same sheets are in HELIOS1_wiring_schematic.pdf at full A3 size.

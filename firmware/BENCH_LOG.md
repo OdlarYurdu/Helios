@@ -22,7 +22,7 @@ that step: fix, then repeat it in a new row.
 | A20 / A21 | revision, serial or marking |
 | AFE boards S1..S5 fitted | |
 | Settings file on the SD card | version and CRC as `status` prints them |
-| Wiring schematic | Rev B.4 (or what the board was built to) |
+| Wiring schematic | Rev B.5 (or what the board was built to) |
 | Bench supplies | 24 V: model, current limit; others |
 | Instruments | scope model; multimeter model; calibration date |
 | Loads | valve test load on A20; VESCs: bench supply, impeller fitted or not |
@@ -31,10 +31,10 @@ that step: fix, then repeat it in a new row.
 
 | # | Check (BENCH.md) | Expected | Measured | Pass | By | Note |
 |---|---|---|---|---|---|---|
-| 0 | Board against the schematic before power | Pin map of `src/pins.h` = Rev B.4; no shorts on the supplies | | | | |
+| 0 | Board against the schematic before power | Pin map of `src/pins.h` = Rev B.5 (same pins as B.4); no shorts on the supplies | | | | |
 | 1a | `status`, no 24 V: AFE-S1..S5 | All five answer, bad frames 0 | | | | |
 | 1b | `status`: +5V_REF read-back | 5.00 V ± 5 % | | | | |
-| 1c | `status`: AD7606 | Conversions counting; SPI mode 3 (else 2), CONVST 20 kHz (open item 5) | | | | |
+| 1c | `status`: AD7606 | Conversions counting; SPI mode 2 (values off by 2×: a bit lost), CONVST 20 kHz (open item 5) | | | | |
 | 1d | `status`: RTD R.0–R.6, TC T.0–T.7, ADS1220 L.0–L.2 | Chips OK | | | | |
 | 1e | `status`: SD card, settings file | Card found; file OK (ARM would be allowed) | | | | |
 | 1f | `status`: A20 / A21 on I2C | No `Outputs lost` / `Inputs lost` | | | | |

@@ -23,12 +23,14 @@ namespace helios::fw {
 namespace {
 
 // ADS131M08: SPI mode 1, up to 25 MHz. MAX31865 / MAX31856 / ADS1220: mode 1,
-// up to 4-5 MHz. AD7606 serial: data out on the falling edge, read on the
-// rising, up to ~17 MHz at VDRIVE 3.3 V. CHECK ON THE BENCH: values off by a
-// factor of 2 or with the sign wrong mean the mode must be SPI_MODE2.
+// up to 4-5 MHz. AD7606 serial: SCLK idles high, CS falling puts the MSB on
+// DOUTA and each SCLK rising edge the next bit, so the master reads on the
+// falling edge: SPI_MODE2 (CPOL 1, CPHA 0; as the Linux adi,ad7606 binding:
+// spi-cpol only). Up to ~17 MHz at VDRIVE 3.3 V. CHECK ON THE BENCH: values
+// off by a factor of 2 or with the sign wrong mean a lost or extra bit.
 const SPISettings kAdcSpi(20000000, MSBFIRST, SPI_MODE1);
 const SPISettings kSlowSpi(4000000, MSBFIRST, SPI_MODE1);
-const SPISettings kFastSpi(15000000, MSBFIRST, SPI_MODE3);
+const SPISettings kFastSpi(15000000, MSBFIRST, SPI_MODE2);
 constexpr uint32_t kDynRateHz = 20000;  // FrontendConfig::dynRateHz
 
 // ---- chip select through the decoders ------------------------------------------
@@ -173,7 +175,7 @@ TeensyClock g_clock;
 
 Ads131m08 g_adc[kAdcCount] = {{g_afeSpi[0], g_drdyS}, {g_afeSpi[1], g_drdyS2}, {g_afeSpi[2], g_drdyS},
                               {g_afeSpi[3], g_drdyS}, {g_afeSpi[4], g_drdyS}};
-Ads1220 g_lc[kLcCount] = {Ads1220(g_lcSpi[0]), Ads1220(g_lcSpi[1]), Ads1220(g_lcSpi[2])};
+Ads1220 g_lc[kLcCount] = {Ads1220(g_lcSpi[0], g_clock), Ads1220(g_lcSpi[1], g_clock), Ads1220(g_lcSpi[2], g_clock)};
 Max31865 g_rtd[kRtdCount] = {Max31865(g_rtdSpi[0]), Max31865(g_rtdSpi[1]), Max31865(g_rtdSpi[2]),
                              Max31865(g_rtdSpi[3]), Max31865(g_rtdSpi[4]), Max31865(g_rtdSpi[5]),
                              Max31865(g_rtdSpi[6])};

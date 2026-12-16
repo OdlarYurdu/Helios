@@ -199,12 +199,26 @@ struct Ads1220 : helios::fw::SpiDevice {
     uint8_t reg[4] = {};
     double mvPerV = 0.0;  // bridge output
     bool started = false;
+    // Datasheet: after RESET, commands are ignored for 50 us + 32 t(CLK)
+    // (~58 us at 4.096 MHz). With a clock set, the fake drops them too.
+    const helios::fw::Clock* clock = nullptr;
+    bool inReset = false;
+    uint32_t resetUs = 0;
+    int ignored = 0;
 
     void transfer(const uint8_t* tx, uint8_t* rx, size_t n) override {
         if (!present) { std::memset(rx, 0xFF, n); return; }
         std::memset(rx, 0, n);
         const uint8_t c = tx[0];
-        if (c == 0x06) { std::memset(reg, 0, sizeof reg); started = false; return; }
+        if (inReset && clock && clock->micros() - resetUs < 58) { ++ignored; return; }
+        inReset = false;
+        if (c == 0x06) {
+            std::memset(reg, 0, sizeof reg);
+            started = false;
+            inReset = true;
+            resetUs = clock ? clock->micros() : 0;
+            return;
+        }
         if (c == 0x08) { started = true; return; }
         if ((c & 0xF0) == 0x40) {
             const int r0 = (c >> 2) & 3, cnt = (c & 3) + 1;
