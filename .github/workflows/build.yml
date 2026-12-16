@@ -10,7 +10,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install Qt 6 and matplotlib (analysis report)
-        run: sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev locales python3-matplotlib
+        run: tools/ci/apt_install.sh ninja-build qt6-base-dev libgl1-mesa-dev locales python3-matplotlib
       - name: Install a comma-decimal locale (limits file test)
         run: sudo locale-gen az_AZ.UTF-8 de_DE.UTF-8
       - name: Configure
@@ -66,7 +66,7 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install Qt 6 (recorder and log viewer tests) and a comma-decimal locale (limits file test)
         run: |
-          sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev locales
+          tools/ci/apt_install.sh ninja-build qt6-base-dev libgl1-mesa-dev locales
           sudo locale-gen az_AZ.UTF-8 de_DE.UTF-8
       - name: Build everything and the tests with ASan + UBSan
         # With the console and viewer (Qt), so their tests run here too; the
@@ -96,7 +96,7 @@ jobs:
       - name: clang 18 runtime (apt only if missing)
         run: |
           test -f /usr/lib/llvm-18/lib/clang/18/lib/linux/libclang_rt.fuzzer-x86_64.a || \
-            { sudo apt-get update && sudo apt-get install -y libclang-rt-18-dev; }
+            tools/ci/apt_install.sh libclang-rt-18-dev
       - name: Build the fuzz targets
         run: |
           cmake -S . -B build-fuzz -DHELIOS_FUZZ=ON -DHELIOS_BUILD_GUI=OFF \
@@ -153,7 +153,7 @@ jobs:
       # newer clang-tidy with new checks would fail code that has not changed.
       # Move to a newer version on purpose, in its own commit.
       - name: clang-tidy 18 (pinned; apt only if missing)
-        run: command -v clang-tidy-18 || (sudo apt-get update && sudo apt-get install -y clang-tidy-18)
+        run: command -v clang-tidy-18 || tools/ci/apt_install.sh clang-tidy-18
       - name: Configure (compile_commands.json)
         run: cmake -S . -B build -DHELIOS_BUILD_GUI=OFF -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
       - name: clang-tidy
@@ -163,7 +163,7 @@ jobs:
             xargs -P4 -n1 clang-tidy-18 -p build --quiet
       # The Qt programs need Qt and their generated (moc) files: a full build.
       - name: Qt 6 for the console, viewer and simulator
-        run: sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev
+        run: tools/ci/apt_install.sh ninja-build qt6-base-dev libgl1-mesa-dev
       - name: Build with the GUI (compile_commands.json and moc files)
         run: |
           cmake -S . -B build-gui -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
