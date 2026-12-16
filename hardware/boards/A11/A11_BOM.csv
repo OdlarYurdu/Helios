@@ -1,0 +1,29 @@
+Qty,References,Part,Value,Rating / package
+10,C1 C4 C100 C110 C120 C130 C140 C150 C160 C170,Capacitor,10nF,"50 V C0G/NP0 5 %, 0603"
+4,C2 C5 C10 C12,Capacitor,1uF,"25 V X7R 10 %, 0603"
+2,C3 C6,Capacitor,2.2uF,"25 V X7R 10 %, 0603"
+1,C7,Capacitor,100nF,"100 V X7R 10 %, 0805"
+1,C8,"Capacitor, polarised (pin 1 = +)",22uF,"50 V electrolytic, 105 C, 5 x 7 mm"
+4,C9 C11 C13 C15,Capacitor,100nF,"50 V X7R 10 %, 0603"
+1,C14,Capacitor,220nF,"50 V X7R 10 %, 0603"
+8,D100 D110 D120 D130 D140 D150 D160 D170,Switching diode pair BAV99 (SOT-23),BAV99,"100 V 215 mA, SOT-23"
+6,F1 F2 F3 F4 F5 F6,PTC resettable fuse,PTC 50 mA,"hold 50 mA, trip 100 mA, 60 V, radial (e.g. Bourns MF-R005)"
+2,F7 F8,PTC resettable fuse,DNP,DNP
+1,J1,"SPI and clock, 7-way","SPI and clock, 7-way",2.54 mm locking header
+1,J2,"Supplies, 4-way","Supplies, 4-way",2.54 mm locking header
+1,J3,"CH0-CH3, 12-way","CH0-CH3, 12-way",pluggable terminal 3.81 mm
+1,J4,"CH4-CH7, 12-way","CH4-CH7, 12-way",pluggable terminal 3.81 mm
+6,JP1 JP2 JP3 JP4 JP5 JP6,Jumper header 3 pins 2.54 mm (centre = common),"Header 3p, set 1-2 (+24V loop)","2.54 mm, shunt as stated"
+2,JP7 JP8,Jumper header 3 pins 2.54 mm (centre = common),"Header 3p, set 2-3 (+5V_REF)","2.54 mm, shunt as stated"
+1,R1,Resistor,330R,"1 %, 0.1 W, 0603"
+1,R2,Resistor,33R,"1 %, 100 ppm/K, 0.1 W, 0603"
+2,R3 R4,Resistor,10k,"1 %, 100 ppm/K, 0.1 W, 0603"
+6,R100 R110 R120 R130 R140 R150,Resistor,100R,"1 %, 2 W pulse-proof, 2512 or MELF 0207"
+6,R101 R111 R121 R131 R141 R151,Resistor,0R,"0 Ohm jumper, 0603"
+18,R102 R104 R112 R114 R122 R124 R132 R134 R142 R144 R152 R154 R160 R163 R164 R170 R173 R174,Resistor,DNP,DNP
+6,R103 R113 R123 R133 R143 R153,Resistor,56.0R,"0.1 %, 25 ppm/K, >= 1 W pulse-proof, 2512"
+16,R105 R106 R115 R116 R125 R126 R135 R136 R145 R146 R155 R156 R165 R166 R175 R176,Resistor,1.00k,"1 %, 100 ppm/K, 0.1 W, 0603"
+2,R161 R171,Resistor,30.0k,"0.1 %, 25 ppm/K, 0.125 W, 0805 thin film"
+2,R162 R172,Resistor,10.0k,"0.1 %, 25 ppm/K, 0.125 W, 0805 thin film"
+1,U1,8-ch 24-bit simultaneous delta-sigma ADC,ADS131M08IPBSR,TQFP-32 (PBS)
+2,U2 U3,"LDO 3.3 V 150 mA, low noise",LP2985-33DBVR,"150 mA LDO, SOT-23-5"

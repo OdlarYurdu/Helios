@@ -1,0 +1,31 @@
+Qty,References,Part,Value,Rating / package
+1,C1,Capacitor,10uF,"25 V X7R 10 %, 0805"
+2,C2 C3,Capacitor,1uF,"25 V X7R 10 %, 0603"
+1,C4,Capacitor,100nF,"100 V X7R 10 %, 0805"
+1,C5,"Capacitor, polarised (pin 1 = +)",47uF,"63 V electrolytic, 105 C, 6.3 x 7.7 mm"
+13,C6 C7 C8 C9 C10 C11 C40 C51 C61 C71 C81 C91 C101,Capacitor,100nF,"50 V X7R 10 %, 0603"
+6,C50 C60 C70 C80 C90 C100,Capacitor,1nF,"50 V C0G/NP0 5 %, 0603"
+10,C200 C201 C202 C203 C204 C205 C206 C207 C208 C209,Capacitor,10nF,"100 V X7R 10 %, 0805"
+6,D50 D60 D70 D80 D90 D100,Schottky pair BAT54S (SOT-23),BAT54S,"30 V Schottky pair, SOT-23"
+10,F1 F2 F3 F4 F10 F11 F12 F13 F14 F15,PTC resettable fuse,PTC 50 mA,"hold 50 mA, trip <= 150 mA, >= 30 V, 1206"
+1,J1,"Logic link from A5 J4, 6-way","Logic link from A5 J4, 6-way",2.54 mm locking header
+1,J2,"24 V inputs, 14-way","24 V inputs, 14-way",pluggable terminal 3.81 mm
+1,J3,"Pulse sensors, 18-way","Pulse sensors, 18-way",pluggable terminal 3.81 mm
+1,J4,"Pulse outputs to A5 J5, 7-way","Pulse outputs to A5 J5, 7-way",2.54 mm locking header
+1,J5,"24 V supply (24V_AUX), 2-way","24 V supply (24V_AUX), 2-way",pluggable terminal 3.81 mm
+6,JP1 JP2 JP3 JP4 JP5 JP6,Jumper header 3 pins 2.54 mm (centre = common),Header 3p + shunt,"2.54 mm; 1-2 = +5V (Hall), 2-3 = +24V (flow meter)"
+6,JP11 JP12 JP13 JP14 JP15 JP16,"Solder jumper 2 pads, open",Solder jumper,open; close for NPN open-collector sensors
+1,R3,Resistor,330R,"1 %, 0.1 W, 0603"
+1,R4,Resistor,10k,"1 %, 100 ppm/K, 0.1 W, 0603"
+10,R10 R13 R16 R19 R22 R25 R28 R31 R34 R37,Resistor,2.49k,"1 %, 0.25 W, MELF 0204"
+10,R11 R14 R17 R20 R23 R26 R29 R32 R35 R38,Resistor,562R,"1 %, 0.1 W, 0603"
+1,R40,Resistor,30.0k,"0.1 %, 25 ppm/K, 0805"
+1,R41,Resistor,10.0k,"0.1 %, 25 ppm/K, 0805"
+6,R50 R60 R70 R80 R90 R100,Resistor,4.7k,"1 %, 100 ppm/K, 0.1 W, 0603"
+12,R51 R52 R61 R62 R71 R72 R81 R82 R91 R92 R101 R102,Resistor,10.0k,"1 %, 100 ppm/K, 0.1 W, 0603"
+6,R53 R63 R73 R83 R93 R103,Resistor,100k,"1 %, 100 ppm/K, 0.1 W, 0603"
+6,R54 R64 R74 R84 R94 R104,Resistor,100R,"1 %, 100 ppm/K, 0.1 W, 0603"
+1,U1,"16-bit I2C I/O expander with interrupt, 100k internal pull-ups",TCA9555PWR,TSSOP-24
+5,U2 U3 U4 U5 U6,"Dual 24 V digital input receiver, IEC 61131-2 type 1/2/3, isolated",ISO1212DBQR,SSOP-16
+1,U10,LDO 3.3 V 600 mA,AP2112K-3.3,"600 mA LDO, SOT-23-5"
+6,U20 U21 U22 U23 U24 U25,"Comparator, push-pull output, 40 ns",TLV3201AIDBVR,SOT-23-5

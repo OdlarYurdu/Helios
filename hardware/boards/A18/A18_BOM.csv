@@ -1,0 +1,19 @@
+Qty,References,Part,Value,Rating / package
+1,C1,"Capacitor, polarised (pin 1 = +)",47uF,"50 V electrolytic, 105 C, 6.3 x 7.7 mm"
+2,C2 C3,Capacitor,100nF,"100 V X7R 10 %, 0805"
+5,C4 C30 C40 C50 C60,Capacitor,10uF,"25 V X7R 10 %, 0805"
+7,C5 C31 C41 C51 C61 C71 C72,Capacitor,100nF,"50 V X7R 10 %, 0603"
+2,C10 C20,Capacitor,10uF,"50 V X7R 10 %, 1210"
+4,C32 C42 C52 C62,Capacitor,1nF,"50 V C0G/NP0 5 %, 0603"
+1,J1,"Supplies, 3-way","Supplies, 3-way",2.54 mm locking header
+1,J2,"Sensors, 18-way","Sensors, 18-way",pluggable terminal 3.81 mm (IEPE: BNC to terminal)
+1,J3,"To AD7606, 12-way","To AD7606, 12-way",2.54 mm locking header
+1,J5,"R70 to AD7606, 3-way","R70 to AD7606, 3-way",2.54 mm header (IN = test point)
+1,J6,"R71 to AD7606, 3-way","R71 to AD7606, 3-way",2.54 mm header (IN = test point)
+1,R1,Resistor,100R,"1 %, 0.25 W, 1206"
+2,R10 R20,Resistor,16.9R,"1 %, 50 ppm/K, 0.1 W, 0603"
+4,R11 R21 R73 R74,Resistor,100k,"1 %, 100 ppm/K, 0.1 W, 0603"
+4,R30 R40 R50 R60,Resistor,10R,"1 %, 0.25 W, 1206"
+4,R31 R41 R51 R61,Resistor,100R,"1 %, 100 ppm/K, 0.1 W, 0603"
+2,R71 R72,Resistor,470k,"1 %, 100 ppm/K, 0.1 W, 0603"
+2,U1 U2,"Adjustable current source 1 uA-10 mA, 40 V",LM334M,"SOIC-8, 4.0 mA set"

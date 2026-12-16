@@ -5,6 +5,9 @@ cmake-build-*/
 compile_commands.json
 CMakeLists.txt.user
 *.csv
+# Board bills of materials are generated and committed (tools/boards/boards.py --check)
+!hardware/boards/**/*_BOM.csv
+__pycache__/
 .vscode/
 .idea/
 firmware/.pio/
