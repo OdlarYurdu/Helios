@@ -57,7 +57,7 @@ They are kept as written. Where they differ from today:
 | | Level sensors (6, 9) not chosen | Load cells (LT-06 / LT-09) + four LOX point diodes; sight tube on the fuel tank |
 | | Two readings > 5 % apart: use "the sensible one" | Two units: mean, or the safe side when apart; three (chamber pressure): median; a warning after 0.2 s (`vote.*`, docs/SEQUENCE.md) |
 | | I2C not used | Still no sensor on I2C; the A20 outputs and A21 switch inputs use it (never an abort channel) |
-| | ~15 spare Teensy pins | None: the pin map is full except CAN2 (HEL1-ELEC-002 Rev C.4 §6.3) |
+| | ~15 spare Teensy pins | None: the pin map is full except CAN2 (HEL1-ELEC-002 Rev C.5 §6.3) |
 | Research report (AZ) | Pump 65,000+ rpm, 1,083–1,333 Hz | 26 krpm, 433 Hz |
 | | AD7606 ±10 V, dynamic channels 50–100 kSPS | ±5 V, 20 kSPS |
 | | IEPE source DIY (24 V + 4 mA) | A18 conditioner + bias read-back (R70 / R71) |

@@ -1,17 +1,17 @@
 # HELIOS 1 — Electronics
 
-**Channel list, pin map, outputs, inputs and watchdog — for wiring schematic Rev B.4**
+**Channel list, pin map, outputs, inputs and watchdog — for wiring schematic Rev B.5**
 
 | | |
 |---|---|
-| Document | **HEL1-ELEC-002 Rev C.4** (English). Azerbaijani version: HEL1-ELEC-002_RevC4_AZ |
-| Date | 11 December 2026 |
+| Document | **HEL1-ELEC-002 Rev C.5** (English). Azerbaijani version: HEL1-ELEC-002_RevC5_AZ |
+| Date | 16 December 2026 |
 | Prepared by | Electronics team (Hacı Aşurov + teammate) |
-| Replaces | Rev C.3 and Rev C.2 (11 Dec 2026), Rev C.1 and Rev C (10 Dec 2026). Like Rev C, it replaces §5.2 and §6.2–6.6 of Rev A (11 Nov 2026) and adds step 7 to §7.5. All other sections of Rev A stay, with the notes in §0.4. |
-| Based on | Sensor list Rev A (11 Dec 2026); wiring schematic Rev B.4 (KiCad, 11 sheets); PCU software v0.9.6 |
+| Replaces | Rev C.4, C.3 and C.2 (11 Dec 2026), Rev C.1 and Rev C (10 Dec 2026). Like Rev C, it replaces §5.2 and §6.2–6.6 of Rev A (11 Nov 2026) and adds step 7 to §7.5. All other sections of Rev A stay, with the notes in §0.4. |
+| Based on | Sensor list Rev A (11 Dec 2026); wiring schematic Rev B.5 (KiCad, 11 sheets, 15 Dec 2026); PCU software v0.9.21 with the two driver fixes of 15 Dec (AD7606 SPI mode, ADS1220 reset wait) |
 | Where to find it | GitHub **OdlarYurdu/Helios**, folder `docs/electronics/`: Markdown source, Word and PDF, in English and Azerbaijani. Schematic: `hardware/`. Software: `common/`, `firmware/`, `gui/`. |
 
-> **Why "Rev C.4".** Rev C was reviewed against the schematic and the software on 10 Dec; three things were fixed in Rev C.1. Rev C.2 corrected the live-zero rule and added the IEPE bias read-back. A review of software v0.9.4 then found two hardware errors that the tests could not see: the AD7606 convert signal was on a Teensy pin without PWM, and the A20 output buffers were enabled the wrong way round; Rev C.3 records the fixes of schematic Rev B.4. An outside review of software v0.9.5 followed. Rev C.4 records what software v0.9.6 changed after it (contactors watched for the whole run, faster vibration RMS, filtered pulse inputs) and the new open items (§0.2). The schematic is still Rev B.4. Each document has its own letter: the sensor list is Rev A, the wiring schematic Rev B…B.4 and this document Rev C…C.4, so nobody mixes them up. (The team sensor list of 1 Dec was titled Rev B; on 11 Dec it was brought in line with the schematic and renamed Rev A: `docs/sensors/`.)
+> **Why "Rev C.5".** Rev C was reviewed against the schematic and the software on 10 Dec; three things were fixed in Rev C.1. Rev C.2 corrected the live-zero rule and added the IEPE bias read-back. A review of software v0.9.4 then found two hardware errors that the tests could not see: the AD7606 convert signal was on a Teensy pin without PWM, and the A20 output buffers were enabled the wrong way round; Rev C.3 records the fixes of schematic Rev B.4. An outside review of software v0.9.5 followed. Rev C.4 records what software v0.9.6 changed after it (contactors watched for the whole run, faster vibration RMS, filtered pulse inputs) and the new open items (§0.2). Rev C.5 records schematic Rev B.5: on 15 Dec the schematic was checked net by net against the code, which found the pack NTC returns unconnected and closed open items 17 and 18; the same review fixed two sensor drivers (§0.2). Each document has its own letter: the sensor list is Rev A, the wiring schematic Rev B…B.5 and this document Rev C…C.5, so nobody mixes them up. (The team sensor list of 1 Dec was titled Rev B; on 11 Dec it was brought in line with the schematic and renamed Rev A: `docs/sensors/`.)
 
 ## 0. Summary
 
@@ -19,7 +19,7 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 
 ### 0.1 What changed since Rev A
 
-| § | Topic | Rev A (11 Nov) | Rev C … C.4 (10–11 Dec) |
+| § | Topic | Rev A (11 Nov) | Rev C … C.5 (10–16 Dec) |
 |---|---|---|---|
 | 5.2 | Channel list | 46 signals from the 39-ID list | 78 channels from Sensor list Rev A: doubled critical sensors, PT-28 + 2 × PT-29 voted 2-of-3, LP-06 point levels, ZT-40 servo feedback |
 | 6.2 | Converters | 5 × ADS131M08 (one at 32 kSPS) + 6 × MAX31865 | 5 × ADS131M08 at 4 kSPS + AD7606 at 20 kSPS + 3 × ADS1220 + 7 × MAX31865 + 8 × MAX31856 |
@@ -30,6 +30,19 @@ This document says what the electronics of the HELIOS 1 test stand measure, whic
 | 7.5 | Checkout | — | New step 7: watchdog trip test |
 
 ### 0.2 What changed after Rev C
+
+**Rev C.4 → Rev C.5 (16 Dec 2026)**
+
+The wiring schematic was checked against the code net by net (Rev B.5, 15 Dec): every Teensy pin of `pins.h`, every DAQ slot of `channels.cpp` through the decoders, and the A20 / A21 maps of `io.cpp`. CI now repeats this check on every change (`tools/ci/wiring_check.py`). No pin and no channel moved.
+
+| § | Rev C.4 said | Rev C.5 says | Why |
+|---|---|---|---|
+| 6.2.1, 6.3 | TT-37 pack NTCs: 10 k pull-ups to 3.3 V on A5 | Same, and the **NTC returns go to A5 AGND (pin 45)**, next to the pull-ups | In Rev B.4 the four returns ended on a label (NTC_AGND) that no board carried. The dividers were open: A0–A3 would read 3.3 V and all four TT-37 abort channels Broken wire. KiCad ERC could not see it (the net had four pins, all sensors) |
+| 6.3, 6.3.1 | U2 bus side powered from VESC 1 | U2 bus side from **PS4** on A5 (isolated 5 V → 5 V, 1 W, B0505S-1WR3 class); the VESC CAN_5V pins are not connected | With channel 1 down, VESC 2 had no CAN either (open item 17, closed) |
+| 6.3 | DIO_INT (pin 24), A21 interrupt | Plus a **10 k pull-up** to +3V3_PCU on A5 | The TCA9555 INT is open drain (open item 18, closed) |
+| 6.2 | AD7606 serial read (the code used SPI mode 3) | **SPI mode 2** (CPOL 1, CPHA 0) | The AD7606 puts each bit out on the SCLK rising edge; mode 3 sampled on that same edge. Bench check stays (§11 item 1) |
+| 6.2 | ADS1220 set up after RESET | The driver **waits 60 µs after RESET** before writing the registers | The chip ignores commands for 50 µs + 32 t(CLK). The write could be lost and every 1 s retry repeated it: the load cells might never have come up |
+| 1, 11, App. A | Schematic Rev B.4, software v0.9.6 | Schematic Rev B.5, software v0.9.21 + the two driver fixes; items 17, 18 closed; new part PS4 in the sensor list (Electronics sheet) | — |
 
 **Rev C.3 → Rev C.4 (11 Dec 2026)**
 
@@ -75,7 +88,7 @@ An outside review checked software v0.9.5, the schematic and this document. Each
 
 ### 0.3 Decisions recorded here
 
-These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B.2 → B.3 → B.4), of Rev C and C.1, of software v0.9.4 and of the outside review of v0.9.5. They are now in the schematic and the software.
+These came out of the schematic reviews of 10–15 December (Rev B → B.1 → B.2 → B.3 → B.4 → B.5), of Rev C and C.1, of software v0.9.4 and of the outside review of v0.9.5. They are now in the schematic and the software.
 
 1. Watchdog time 57–69 ms instead of 10 ms. The TPS3431 cannot go shorter: 100 pF is its smallest CWD. We accept it (reasons in §6.6.2).
 2. Watchdog latch U9 (74LVC1G74 + 74LVC1G08) and push-button S2 WDT RESET on the PCU box. After a trip the outputs stay off until S2 or power-off.
@@ -106,8 +119,8 @@ These came out of the schematic reviews of 10–11 December (Rev B → B.1 → B
 | Source | What we took from it |
 |---|---|
 | Sensor list Rev A (11 Dec 2026) | Sensor IDs, ranges, parts, which sensors are doubled. It is the latest sensor list and wins over Rev A §5.2. |
-| Wiring schematic Rev B.4 (11 Dec 2026); Rev B.5 (15 Dec) changes no pin and no channel: it ties the TT-37 NTC returns to A5 AGND (they reached no board in B.4), feeds the U2 bus side from PS4 and adds the DIO_INT pull-up (§11 items 17, 18). Since B.5, CI checks the netlist against `channels.cpp`, `pins.h` and `io.h` (`tools/ci/wiring_check.py`). | Boards, chips, nets, pin map. 11 sheets. KiCad ERC (`--severity-all`): 0 violations on Rev B.4 (KiCad 10.0.8, 11 Dec; report in `hardware/wiring/erc/`). All symbol pins are passive, so ERC checks connectivity only; the pin map is checked by netlist compare (B.4 against B.3: only FAST_CONVST and CS_A0 moved) and by `pins.h`. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
-| PCU software v0.9.6 | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
+| Wiring schematic Rev B.5 (15 Dec 2026). Pins and channels as in Rev B.4; B.5 ties the TT-37 NTC returns to A5 AGND, feeds the U2 bus side from PS4 and adds the DIO_INT pull-up (§0.2). CI checks the netlist against `channels.cpp`, `pins.h` and `io.cpp` (`tools/ci/wiring_check.py`, 1351 checks). | Boards, chips, nets, pin map. 11 sheets. KiCad ERC: 0 errors, 0 warnings on Rev B.5 (KiCad 10.0.9, 15 Dec; report in `hardware/wiring/erc/`). All symbol pins are passive, so ERC checks connectivity only; the pin map is checked by netlist compare (B.4 against B.3: only FAST_CONVST and CS_A0 moved) and by `pins.h`. Opens in KiCad 7/8/9 and imports into EasyEDA Pro. |
+| PCU software v0.9.21 (+ the driver fixes of 15 Dec) | `firmware/src/pins.h` (pins), `common/src/channels.cpp` (channel list and DAQ map; the table in §5.2 is generated from it by `tools/docgen/channel_table.py`), `common/include/helios/io.h` (outputs, inputs), `config/helios1-limits.txt` (settings and limits). |
 | Datasheets | TI TPS3431 (watchdog time), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 and MAX31856, TI AMC1311B. |
 
 ## 5.2 Channel list (78 channels)
@@ -265,7 +278,7 @@ Tags ending in -1 / -2 or A / B are the two units of a doubled sensor. The two u
 | AD7606 | ±5 V range. IEPE (PT-28D, VT-33) through A18 (4 mA, 24 V, AC-coupled output), ADXL1001 (VT-12, VT-19), 20 kSPS | rms over 50 ms, a new value every 10 ms; ADXL DC level outside 0.5–4.5 V = fault; any input at full scale = short. Full scale is a **peak**: PT-28D 69 bar pk, VT-33 500 g pk (§11 item 14) |
 | IEPE bias read-back (D.6, D.7) | R70 / R71: 470 kΩ / 100 kΩ 1 % + 100 nF from the A18 terminal. With the AD7606's 1 MΩ input the ratio is ≈ 0.162 (24 V → 3.9 V); setting `dyn.iepe_bias_divider`, **measure on the bench**. Load on the 4 mA source < 20 µA | Bias < 3 V = short, > 20 V = broken wire (an open input sits at the 24 V compliance, ≈ 22–23 V). **PLACEHOLDERS** (`dyn.iepe_short_below_v`, `dyn.iepe_open_above_v`) until the sensor datasheets; typical bias 8–12 V |
 | ADS1220 | Bridge, gain 128, ratiometric | Level from empty / full mV/V; thrust from zero |
-| TT-37 NTC | 10 k pull-up to 3.3 V on A5 | Open and short detected |
+| TT-37 NTC | 10 k pull-up to 3.3 V on A5, return to A5 AGND | Open and short detected |
 
 > **Live zero — why 0 must never be a healthy reading.** If a healthy sensor can read 0, a broken wire also reads 0 and nobody notices. That is why the pressure transmitters use 4–20 mA: 4 mA is 0 bar and 0 mA is a broken wire. The 0.5–4.5 V sensors use the same idea: below 0.25 V is a fault. ET-36 gets its live zero from the battery itself. The divider sits after the fuse and before K1, so it always sees the pack, and a healthy 12S pack is 36–50.4 V. A reading under 30 V is a fault: a broken divider wire, an unplugged pack or a blown fuse. The PCU marks the channel "Broken wire" and refuses FIRE until it reads healthy again. In Rev C a broken ET-36 wire read as a healthy 0 V.
 
@@ -286,11 +299,11 @@ This map is final. It is the same as `firmware/src/pins.h` and sheet PCU of the 
 | 9 | DRDY_F | AD7606 BUSY | **DRDY AFE-F** |
 | 10 | CS_F | AD7606 chip select | **CS AFE-F** |
 | 11 / 12 / 13 | SPI0 MOSI / MISO / SCK | AD7606 only (MOSI not connected) | **was AFE-F** |
-| 14–17 | A0–A3 | Pack NTCs TT-37-1…4, 10 k pull-ups to 3.3 V | same |
+| 14–17 | A0–A3 | Pack NTCs TT-37-1…4, 10 k pull-ups to 3.3 V, returns to A5 AGND (pin 45) | same |
 | 18 / 19 | I2C SDA / SCL | A20 and A21, 400 kHz, 2.2 k pull-ups | same |
 | 20 / 21 | A6 / A7 | MON_24V / MON_5V (diagnostics, dividers on A5) | same |
-| 22 / 23 | CAN1 TX / RX | Isolated transceiver U2 → VESC 1 (id 1), VESC 2 (id 2) | same |
-| 24 | DIO_INT | A21 TCA9555 interrupt, active low | same |
+| 22 / 23 | CAN1 TX / RX | Isolated transceiver U2 (bus side from PS4) → VESC 1 (id 1), VESC 2 (id 2) | same |
+| 24 | DIO_INT | A21 TCA9555 interrupt, active low, 10 k pull-up | same |
 | 25 | SERVO2_PWM | TVC servo 2, 50 Hz. 10 k pull-down | **spare** |
 | 26 / 27 / 39 | SPI1 MOSI / SCK / MISO | All slow and medium chips through U5, U6 | same |
 | 28 | FAST_CONVST | AD7606 convert, hardware PWM 20 kHz (FlexPWM3_1_B). 10 k pull-down | **RTD_A0** |
@@ -313,7 +326,7 @@ This map is final. It is the same as `firmware/src/pins.h` and sheet PCU of the 
 - SPI1 chip select: write the 4-bit address on CS_A0…A3, then pull CS_EN_S (U6) or CS_EN_T (U5) low. U5 and U6 are 74HC154 4-to-16 decoders. Only one device is selected at a time.
 - U6: Y0–Y4 AFE-S1…S5, Y5–Y7 ADS1220 LC1…LC3. U5: Y0–Y6 MAX31865 R.0…R.6, Y7–Y14 MAX31856 T.0…T.7.
 - I2C addresses: A20 TCA9555 0x20, ADS7828 0x48 and 0x49; A21 TCA9555 0x21.
-- CAN1, 500 kbit/s: both VESCs on one bus, VESC 1 (LOX) id 1, VESC 2 (fuel) id 2. CAN2 stays free for S1.
+- CAN1, 500 kbit/s: both VESCs on one bus, VESC 1 (LOX) id 1, VESC 2 (fuel) id 2. U2's bus side is powered by PS4 on A5 (isolated 5 V → 5 V), not by a VESC: either VESC answers alone. CAN2 stays free for S1.
 
 ## 6.4 Outputs (board A20)
 
@@ -429,7 +442,7 @@ Add after step 6 of Rev A. It uses the **bench firmware** (`firmware/BENCH.md`, 
 6. Press S2 WDT RESET: `wdt` shows `OK`. The load stays off until a new `out V10 on`.
 7. **Fail:** the terminal prints `FAIL` (no trip within 500 ms), or DO_EN_HW falls outside 57–69 ms, or the load comes back by itself. Do not flash the PCU firmware until it is fixed.
 
-## 11. Open items after Rev C.4
+## 11. Open items after Rev C.5
 
 | # | Item | Who |
 |---|---|---|

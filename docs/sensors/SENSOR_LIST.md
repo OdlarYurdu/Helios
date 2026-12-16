@@ -24,7 +24,7 @@ Prices marked 'Estimate' or 'RFQ target' are guesses until suppliers reply. Blue
 
 Group A RFQ targets (USD 500 each for IDs 11, 13, 15) are the biggest unknown. CPT-20SD1 list price is USD 1,599 each.
 
-Rev A: the Electronics sheet now lists the parts of wiring Rev B.4 that the list of 1 Dec did not (Teensy, A5/A20/A21 board parts, AMC1311B, oscillator, fiber link). They are not priced yet ("To price"), so the plan total is LOW by their cost.
+Rev A: the Electronics sheet now lists the parts of wiring Rev B.4 and B.5 that the list of 1 Dec did not (Teensy, A5/A20/A21 board parts, AMC1311B, oscillator, fiber link, PS4). They are not priced yet ("To price"), so the plan total is LOW by their cost.
 
 ## Sensors
 
@@ -148,6 +148,7 @@ Group A = quality, 1 unit; B = cheap, 2 units, voted; C = cheap, 1 unit. *Channe
 | TI AMC1311B isolation amplifier | 4 | ET-36 battery voltage x4 | 0 | Buy | To price |
 | 8.192 MHz oscillator (Y1) | 1 | ADS131M08 CLKIN for all five | 0 | Buy | To price |
 | 100BASE-FX media converter + 2-core multimode fiber (~1 km) | 2 | Operator link (A30, A31, W13-F) | 0 | Buy | To price |
+| PS4 isolated DC-DC 5 V -> 5 V, 1 W (B0505S-1WR3 class) | 1 | CAN transceiver U2 bus side, on the A5 carrier | 0 | Buy | To price |
 
 ## Links, suppliers, spares
 

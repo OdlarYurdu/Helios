@@ -1,17 +1,17 @@
 # HELIOS 1 — Elektronika
 
-**Kanal siyahısı, pin xəritəsi, çıxışlar, girişlər və watchdog — naqil sxemi Rev B.4 üçün**
+**Kanal siyahısı, pin xəritəsi, çıxışlar, girişlər və watchdog — naqil sxemi Rev B.5 üçün**
 
 | | |
 |---|---|
-| Sənəd | **HEL1-ELEC-002 Rev C.4** (Azərbaycanca). İngiliscə versiya: HEL1-ELEC-002_RevC4_EN |
-| Tarix | 11 dekabr 2026 |
+| Sənəd | **HEL1-ELEC-002 Rev C.5** (Azərbaycanca). İngiliscə versiya: HEL1-ELEC-002_RevC5_EN |
+| Tarix | 16 dekabr 2026 |
 | Hazırlayan | Elektronika komandası (Hacı Aşurov + komanda yoldaşı) |
-| Əvəz edir | Rev C.3 və Rev C.2 (11 dek 2026), Rev C.1 və Rev C (10 dek 2026). Rev C kimi, Rev A-nın (11 noy 2026) §5.2 və §6.2–6.6 bölmələrini əvəz edir və §7.5-ə 7-ci addımı əlavə edir. Rev A-nın qalan bölmələri §0.4-dəki qeydlərlə qüvvədə qalır. |
-| Əsas götürülüb | Sensor siyahısı Rev A (11 dek 2026); naqil sxemi Rev B.4 (KiCad, 11 vərəq); PCU proqramı v0.9.6 |
+| Əvəz edir | Rev C.4, C.3 və C.2 (11 dek 2026), Rev C.1 və Rev C (10 dek 2026). Rev C kimi, Rev A-nın (11 noy 2026) §5.2 və §6.2–6.6 bölmələrini əvəz edir və §7.5-ə 7-ci addımı əlavə edir. Rev A-nın qalan bölmələri §0.4-dəki qeydlərlə qüvvədə qalır. |
+| Əsas götürülüb | Sensor siyahısı Rev A (11 dek 2026); naqil sxemi Rev B.5 (KiCad, 11 vərəq, 15 dek 2026); PCU proqramı v0.9.21 və 15 dekabrın iki drayver düzəlişi (AD7606 SPI rejimi, ADS1220 reset gözləməsi) |
 | Harada saxlanılır | GitHub **OdlarYurdu/Helios**, `docs/electronics/` qovluğu: Markdown mənbəyi, Word və PDF, İngilis və Azərbaycan dillərində. Sxem: `hardware/`. Proqram: `common/`, `firmware/`, `gui/`. |
 
-> **Niyə "Rev C.4".** Rev C 10 dekabrda sxem və proqramla tutuşdurularaq yoxlanıldı; üç yer Rev C.1-də düzəldildi. Rev C.2 live zero qaydasını düzəltdi və IEPE bias oxunuşunu əlavə etdi. Sonra v0.9.4 proqramının yoxlanması testlərin görə bilmədiyi iki aparat xətası tapdı: AD7606-nın çevirmə siqnalı Teensy-nin PWM-i olmayan pinində idi, A20-nin çıxış buferləri isə tərsinə aktivləşirdi; Rev C.3 sxem Rev B.4-dəki düzəlişləri yazır. Ardınca v0.9.5 proqramı kənardan yoxlanıldı. Rev C.4 bundan sonra v0.9.6 proqramında dəyişənləri (kontaktorlar bütün sınaq boyu izlənir, vibrasiya RMS-i daha tez yenilənir, impuls girişləri filtrlənir) və yeni açıq məsələləri yazır (§0.2). Sxem hələ də Rev B.4-dür. Hər sənədin öz hərfi var: sensor siyahısı Rev A, naqil sxemi Rev B…B.4, bu sənəd isə Rev C…C.4-dür, ona görə heç kim onları qarışdırmır. (Komandanın 1 dekabr tarixli sensor siyahısının adı Rev B idi; 11 dekabrda sxemə uyğunlaşdırıldı və Rev A adlandırıldı: `docs/sensors/`.)
+> **Niyə "Rev C.5".** Rev C 10 dekabrda sxem və proqramla tutuşdurularaq yoxlanıldı; üç yer Rev C.1-də düzəldildi. Rev C.2 live zero qaydasını düzəltdi və IEPE bias oxunuşunu əlavə etdi. Sonra v0.9.4 proqramının yoxlanması testlərin görə bilmədiyi iki aparat xətası tapdı: AD7606-nın çevirmə siqnalı Teensy-nin PWM-i olmayan pinində idi, A20-nin çıxış buferləri isə tərsinə aktivləşirdi; Rev C.3 sxem Rev B.4-dəki düzəlişləri yazır. Ardınca v0.9.5 proqramı kənardan yoxlanıldı. Rev C.4 bundan sonra v0.9.6 proqramında dəyişənləri (kontaktorlar bütün sınaq boyu izlənir, vibrasiya RMS-i daha tez yenilənir, impuls girişləri filtrlənir) və yeni açıq məsələləri yazır (§0.2). Rev C.5 sxem Rev B.5-i yazır: 15 dekabrda sxem kodla şəbəkə-şəbəkə tutuşduruldu, batareya NTC-lərinin qayıdışının heç yerə qoşulmadığı tapıldı, açıq məsələ 17 və 18 bağlandı; eyni yoxlama iki sensor drayverini düzəltdi (§0.2). Hər sənədin öz hərfi var: sensor siyahısı Rev A, naqil sxemi Rev B…B.5, bu sənəd isə Rev C…C.5-dir, ona görə heç kim onları qarışdırmır. (Komandanın 1 dekabr tarixli sensor siyahısının adı Rev B idi; 11 dekabrda sxemə uyğunlaşdırıldı və Rev A adlandırıldı: `docs/sensors/`.)
 
 ## 0. Xülasə
 
@@ -19,7 +19,7 @@ Bu sənəd HELIOS 1 sınaq stendinin elektronikasının nəyi ölçdüyünü, ha
 
 ### 0.1 Rev A-dan bəri nə dəyişib
 
-| § | Mövzu | Rev A (11 noy) | Rev C … C.4 (10–11 dek) |
+| § | Mövzu | Rev A (11 noy) | Rev C … C.5 (10–16 dek) |
 |---|---|---|---|
 | 5.2 | Kanal siyahısı | 39 ID-li siyahıdan 46 siqnal | Sensor siyahısı Rev A-dən 78 kanal: kritik sensorlar ikiqat, PT-28 + 2 × PT-29 "3-dən 2" səsvermə ilə, LP-06 nöqtəvi səviyyələr, ZT-40 servo əks-əlaqəsi |
 | 6.2 | Çeviricilər | 5 × ADS131M08 (biri 32 kSPS) + 6 × MAX31865 | 5 × ADS131M08 4 kSPS + AD7606 20 kSPS + 3 × ADS1220 + 7 × MAX31865 + 8 × MAX31856 |
@@ -30,6 +30,19 @@ Bu sənəd HELIOS 1 sınaq stendinin elektronikasının nəyi ölçdüyünü, ha
 | 7.5 | Yoxlama | — | Yeni 7-ci addım: watchdog-un işə düşmə sınağı |
 
 ### 0.2 Rev C-dən sonra nə dəyişib
+
+**Rev C.4 → Rev C.5 (16 dek 2026)**
+
+Naqil sxemi kodla şəbəkə-şəbəkə tutuşduruldu (Rev B.5, 15 dek): `pins.h`-dakı hər Teensy pini, `channels.cpp`-dəki hər DAQ yeri (dekoderlərdən keçməklə) və `io.cpp`-dəki A20 / A21 xəritələri. CI bu yoxlamanı indi hər dəyişiklikdə təkrarlayır (`tools/ci/wiring_check.py`). Heç bir pin və kanal yerini dəyişməyib.
+
+| § | Rev C.4 deyirdi | Rev C.5 deyir | Niyə |
+|---|---|---|---|
+| 6.2.1, 6.3 | TT-37 batareya NTC-ləri: A5-də 3.3 V-a 10 k pull-up | Eyni, və **NTC qayıdışları A5 AGND-yə (pin 45)** gedir, pull-up-ların yanına | Rev B.4-də dörd qayıdış heç bir lövhəyə getməyən bir etiketdə (NTC_AGND) bitirdi. Bölücülər açıq idi: A0–A3 3.3 V oxuyardı, dörd TT-37 abort kanalının hamısı Broken wire olardı. KiCad ERC bunu görə bilmədi (şəbəkənin dörd pini var idi, hamısı sensor) |
+| 6.3, 6.3.1 | U2-nin bus tərəfi VESC 1-dən qidalanır | U2-nin bus tərəfi A5-dəki **PS4**-dən (izolyasiyalı 5 V → 5 V, 1 W, B0505S-1WR3 sinfi); VESC-lərin CAN_5V pinləri qoşulmur | 1-ci kanal sönəndə VESC 2-də də CAN olmurdu (açıq məsələ 17, bağlandı) |
+| 6.3 | DIO_INT (pin 24), A21 kəsilməsi | Üstəlik A5-də +3V3_PCU-ya **10 k pull-up** | TCA9555-in INT çıxışı open drain-dir (açıq məsələ 18, bağlandı) |
+| 6.2 | AD7606 ardıcıl oxunuşu (kod SPI mode 3 işlədirdi) | **SPI mode 2** (CPOL 1, CPHA 0) | AD7606 hər biti SCLK-nin yüksələn kənarında çıxarır; mode 3 biti eyni kənarda oxuyurdu. Dəzgah yoxlaması qalır (§11 bənd 1) |
+| 6.2 | ADS1220 RESET-dən sonra qurulur | Drayver registrləri yazmazdan əvvəl **RESET-dən sonra 60 µs gözləyir** | Çip 50 µs + 32 t(CLK) ərzində əmrləri qəbul etmir. Yazı itə bilərdi və hər 1 s-lik təkrar bunu təkrarlayardı: yük hüceyrələri heç işə düşməyə bilərdi |
+| 1, 11, Əlavə A | Sxem Rev B.4, proqram v0.9.6 | Sxem Rev B.5, proqram v0.9.21 + iki drayver düzəlişi; bənd 17, 18 bağlandı; yeni hissə PS4 sensor siyahısında (Electronics vərəqi) | — |
 
 **Rev C.3 → Rev C.4 (11 dek 2026)**
 
@@ -75,7 +88,7 @@ Kənar yoxlama v0.9.5 proqramını, sxemi və bu sənədi yoxladı. Hər tapınt
 
 ### 0.3 Burada qeydə alınan qərarlar
 
-Bunlar 10–11 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3 → B.4), Rev C ilə C.1-in, v0.9.4 proqramının yoxlanmasından və v0.9.5-in kənar yoxlamasından çıxıb. Artıq sxemdə və proqramdadır.
+Bunlar 10–15 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3 → B.4 → B.5), Rev C ilə C.1-in, v0.9.4 proqramının yoxlanmasından və v0.9.5-in kənar yoxlamasından çıxıb. Artıq sxemdə və proqramdadır.
 
 1. Watchdog vaxtı 10 ms yox, 57–69 ms. TPS3431 daha qısa ola bilmir: onun ən kiçik CWD-si 100 pF-dir. Bunu qəbul edirik (səbəblər §6.6.2-də).
 2. Watchdog latch-i U9 (74LVC1G74 + 74LVC1G08) və PCU qutusunda S2 WDT RESET düyməsi. İşə düşmədən sonra çıxışlar S2 basılana və ya qida kəsilənə qədər sönülü qalır.
@@ -106,8 +119,8 @@ Bunlar 10–11 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3 → B
 | Mənbə | Ondan nə götürdük |
 |---|---|
 | Sensor siyahısı Rev A (11 dek 2026) | Sensor ID-ləri, diapazonlar, hissələr, hansı sensorların ikiqat olduğu. Ən son sensor siyahısıdır və Rev A §5.2-dən üstündür. |
-| Naqil sxemi Rev B.4 (11 dek 2026); Rev B.5 (15 dek) heç bir pini və kanalı dəyişmir: TT-37 NTC-lərinin qayıdışını A5 AGND-yə bağlayır (B.4-də heç bir lövhəyə getmirdi), U2-nin bus tərəfini PS4-dən qidalandırır və DIO_INT pull-up-ını əlavə edir (§11 bənd 17, 18). B.5-dən bəri CI netlist-i `channels.cpp`, `pins.h` və `io.h` ilə tutuşdurur (`tools/ci/wiring_check.py`). | Lövhələr, mikrosxemlər, şəbəkələr (net), pin xəritəsi. 11 vərəq. KiCad ERC (`--severity-all`): Rev B.4-də 0 pozuntu (KiCad 10.0.8, 11 dek; hesabat `hardware/wiring/erc/`-dədir). Bütün simvol pinləri passive-dir, ona görə ERC yalnız bağlantıları yoxlayır; pin xəritəsini netlist müqayisəsi (B.4 B.3 ilə: yalnız FAST_CONVST və CS_A0 yerini dəyişib) və `pins.h` yoxlayır. KiCad 7/8/9-da açılır, EasyEDA Pro-ya import olunur. |
-| PCU proqramı v0.9.6 | `firmware/src/pins.h` (pinlər), `common/src/channels.cpp` (kanal siyahısı və DAQ xəritəsi; §5.2-dəki cədvəl ondan `tools/docgen/channel_table.py` ilə yaradılır), `common/include/helios/io.h` (çıxışlar, girişlər), `config/helios1-limits.txt` (parametrlər və hədlər). |
+| Naqil sxemi Rev B.5 (15 dek 2026). Pinlər və kanallar Rev B.4-dəki kimidir; B.5 TT-37 NTC qayıdışlarını A5 AGND-yə bağlayır, U2-nin bus tərəfini PS4-dən qidalandırır və DIO_INT pull-up-ını əlavə edir (§0.2). CI netlist-i `channels.cpp`, `pins.h` və `io.cpp` ilə tutuşdurur (`tools/ci/wiring_check.py`, 1351 yoxlama). | Lövhələr, mikrosxemlər, şəbəkələr (net), pin xəritəsi. 11 vərəq. KiCad ERC: Rev B.5-də 0 xəta, 0 xəbərdarlıq (KiCad 10.0.9, 15 dek; hesabat `hardware/wiring/erc/`-dədir). Bütün simvol pinləri passive-dir, ona görə ERC yalnız bağlantıları yoxlayır; pin xəritəsini netlist müqayisəsi (B.4 B.3 ilə: yalnız FAST_CONVST və CS_A0 yerini dəyişib) və `pins.h` yoxlayır. KiCad 7/8/9-da açılır, EasyEDA Pro-ya import olunur. |
+| PCU proqramı v0.9.21 (+ 15 dekabrın drayver düzəlişləri) | `firmware/src/pins.h` (pinlər), `common/src/channels.cpp` (kanal siyahısı və DAQ xəritəsi; §5.2-dəki cədvəl ondan `tools/docgen/channel_table.py` ilə yaradılır), `common/include/helios/io.h` (çıxışlar, girişlər), `config/helios1-limits.txt` (parametrlər və hədlər). |
 | Datasheet-lər | TI TPS3431 (watchdog vaxtı), Infineon BTT6050-1ERA (kILIS), TI ADS131M08, ADI AD7606, TI ADS1220, ADI MAX31865 və MAX31856, TI AMC1311B. |
 
 ## 5.2 Kanal siyahısı (78 kanal)
@@ -264,7 +277,7 @@ Bunlar 10–11 dekabr sxem yoxlamalarından (Rev B → B.1 → B.2 → B.3 → B
 | AD7606 | ±5 V diapazon. IEPE (PT-28D, VT-33) A18 vasitəsilə (4 mA, 24 V, AC-coupled çıxış), ADXL1001 (VT-12, VT-19), 20 kSPS | 50 ms üzrə rms, hər 10 ms-də yeni dəyər; ADXL DC səviyyəsi 0.5–4.5 V-dan kənardırsa = nasazlıq; istənilən giriş tam şkalada = qısa qapanma. Full-scale **pik**-dir: PT-28D 69 bar pk, VT-33 500 g pk (§11 məsələ 14) |
 | IEPE bias oxunuşu (D.6, D.7) | R70 / R71: A18 terminalından 470 kΩ / 100 kΩ 1 % + 100 nF. AD7606-nın 1 MΩ girişi ilə nisbət ≈ 0.162 olur (24 V → 3.9 V); parametr `dyn.iepe_bias_divider`, **stenddə ölç**. 4 mA mənbəyə yük < 20 µA | Bias < 3 V = qısa qapanma, > 20 V = qırıq tel (açıq giriş 24 V compliance-də, ≈ 22–23 V-da durur). Sensor datasheet-ləri gələnə qədər **PLACEHOLDER** (`dyn.iepe_short_below_v`, `dyn.iepe_open_above_v`); tipik bias 8–12 V |
 | ADS1220 | Körpü, gücləndirmə 128, ratiometrik | Səviyyə boş / dolu mV/V-dən; dartı sıfırdan |
-| TT-37 NTC | A5-də 3.3 V-a 10 k pull-up | Açıq dövrə və qısa qapanma aşkarlanır |
+| TT-37 NTC | A5-də 3.3 V-a 10 k pull-up, qayıdış A5 AGND-yə | Açıq dövrə və qısa qapanma aşkarlanır |
 
 > **Live zero — niyə sağlam ölçü heç vaxt 0 olmamalıdır.** Sağlam sensor 0 göstərə bilirsə, qırıq tel də 0 göstərir və heç kim fərqinə varmır. Təzyiq ötürücülərində 4–20 mA-nı məhz buna görə seçmişik: 4 mA = 0 bar, 0 mA = qırıq tel. 0.5–4.5 V sensorlarda da eyni fikirdir: 0.25 V-dan aşağı = nasazlıq. ET-36 öz "live zero"-sunu batareyanın özündən alır. Bölücü qoruyucudan sonra və K1-dən əvvəl qoşulub, ona görə həmişə batareyanı görür; sağlam 12S batareya 36–50.4 V olur. 30 V-dan aşağı ölçü nasazlıqdır: bölücünün teli qırılıb, batareya çıxarılıb və ya qoruyucu yanıb. PCU kanalı "Broken wire" (qırıq tel) kimi işarələyir və kanal yenidən sağlam oxunana qədər FIRE əmrini qəbul etmir. Rev C-də ET-36-nın qırıq teli sağlam 0 V kimi görünürdü.
 
@@ -285,11 +298,11 @@ Bu xəritə son variantdır. `firmware/src/pins.h` və sxemin PCU vərəqi ilə 
 | 9 | DRDY_F | AD7606 BUSY | **DRDY AFE-F** |
 | 10 | CS_F | AD7606 chip select | **CS AFE-F** |
 | 11 / 12 / 13 | SPI0 MOSI / MISO / SCK | Yalnız AD7606 (MOSI qoşulmayıb) | **AFE-F idi** |
-| 14–17 | A0–A3 | Batareya NTC-ləri TT-37-1…4, 3.3 V-a 10 k pull-up | eyni |
+| 14–17 | A0–A3 | Batareya NTC-ləri TT-37-1…4, 3.3 V-a 10 k pull-up, qayıdış A5 AGND-yə (pin 45) | eyni |
 | 18 / 19 | I2C SDA / SCL | A20 və A21, 400 kHz, 2.2 k pull-up | eyni |
 | 20 / 21 | A6 / A7 | MON_24V / MON_5V (diaqnostika, bölücülər A5-dədir) | eyni |
-| 22 / 23 | CAN1 TX / RX | İzolyasiyalı transiver U2 → VESC 1 (id 1), VESC 2 (id 2) | eyni |
-| 24 | DIO_INT | A21 TCA9555 kəsilməsi (interrupt), aktiv aşağı | eyni |
+| 22 / 23 | CAN1 TX / RX | İzolyasiyalı transiver U2 (bus tərəfi PS4-dən) → VESC 1 (id 1), VESC 2 (id 2) | eyni |
+| 24 | DIO_INT | A21 TCA9555 kəsilməsi (interrupt), aktiv aşağı, 10 k pull-up | eyni |
 | 25 | SERVO2_PWM | TVC servo 2, 50 Hz. 10 k pull-down | **boş** |
 | 26 / 27 / 39 | SPI1 MOSI / SCK / MISO | Bütün yavaş və orta mikrosxemlər, U5, U6 vasitəsilə | eyni |
 | 28 | FAST_CONVST | AD7606 çevirmə, hardware PWM 20 kHz (FlexPWM3_1_B). 10 k pull-down | **RTD_A0** |
@@ -312,7 +325,7 @@ Bu xəritə son variantdır. `firmware/src/pins.h` və sxemin PCU vərəqi ilə 
 - SPI1 chip select: 4 bitlik ünvanı CS_A0…A3-ə yaz, sonra CS_EN_S (U6) və ya CS_EN_T (U5) xəttini aşağı çək. U5 və U6 74HC154 4-dən-16-ya dekoderlərdir. Eyni anda yalnız bir qurğu seçilir.
 - U6: Y0–Y4 AFE-S1…S5, Y5–Y7 ADS1220 LC1…LC3. U5: Y0–Y6 MAX31865 R.0…R.6, Y7–Y14 MAX31856 T.0…T.7.
 - I2C ünvanları: A20 TCA9555 0x20, ADS7828 0x48 və 0x49; A21 TCA9555 0x21.
-- CAN1, 500 kbit/s: hər iki VESC bir şindədir, VESC 1 (LOX) id 1, VESC 2 (yanacaq) id 2. CAN2 S1 üçün boş qalır.
+- CAN1, 500 kbit/s: hər iki VESC bir şindədir, VESC 1 (LOX) id 1, VESC 2 (yanacaq) id 2. U2-nin bus tərəfini VESC yox, A5-dəki PS4 (izolyasiyalı 5 V → 5 V) qidalandırır: hər VESC tək başına cavab verir. CAN2 S1 üçün boş qalır.
 
 ## 6.4 Çıxışlar (A20 lövhəsi)
 
@@ -428,7 +441,7 @@ Rev A-nın 6-cı addımından sonra əlavə et. Burada **bench firmware** istifa
 6. S2 WDT RESET-i bas: `wdt` `OK` göstərir. Yük yeni `out V10 on` əmrinə qədər sönülü qalır.
 7. **Keçmədi:** terminal `FAIL` yazır (500 ms ərzində işə düşmədi), və ya DO_EN_HW 57–69 ms-dən kənarda düşür, və ya yük özü yenidən yanır. Düzəldilənə qədər PCU firmware-ni yükləmə.
 
-## 11. Rev C.4-dən sonra açıq məsələlər
+## 11. Rev C.5-dən sonra açıq məsələlər
 
 | # | Məsələ | Kim |
 |---|---|---|

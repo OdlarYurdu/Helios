@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.21 (15 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.4, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.21 (15 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -584,7 +584,7 @@ linked from the README; keep both in step.)
 | Schematic | `hardware/wiring/*.kicad_sch`, `hardware/HELIOS1_wiring_schematic_RevB5.pdf` |
 
 Source documents the numbers come from: Sensor list Rev A (11 Dec 2026, `docs/sensors/`),
-HEL1-ELEC-002 Rev C.4 (11 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
+HEL1-ELEC-002 Rev C.5 (16 Dec 2026, `docs/electronics/`; replaces Rev A §5.2
 and §6.2–6.6), HEL1-ELEC-002 Rev A (11 Nov 2026) and HEL1-ELEC-001 Rev A (5 Nov 2026), both
 first drafts kept in `docs/electronics/original/` with a status note per section
 (ELEC-001 §8–§9 and ELEC-002 §4 are still in force), pump team
