@@ -2,6 +2,15 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+- **CI: a repository that is down no longer stops the package install.** On
+  PR #79 the Microsoft package repository answered 403, `apt-get update`
+  failed and `update && install` skipped the install, so the sanitizers job
+  found no Qt and tested nothing. All jobs now install through
+  `tools/ci/apt_install.sh`: a failed update is a warning, the install is
+  tried up to three times and decides the step.
+
 ## v0.9.23 — 16 Dec — Wiring Rev B.5, two sensor driver fixes, ELEC-002 Rev C.5
 
 Protocol **v10**, SD log format **4** and the settings keys as in v0.9.21. The
