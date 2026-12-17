@@ -67,10 +67,23 @@ public:
     AckResult command(const Command& c, uint32_t nowMs, const Snapshot& s);
 
     // The PCU's output stage (A20: I2C expander, DO_EN) works. false: every
-    // output is already off in hardware, so the sequencer aborts (a hot
-    // abort still stops the pumps over CAN) and refuses ARM until it is back.
+    // output is already off in hardware, K1/K2 included, so the sequencer
+    // aborts (a hot abort still stops the pumps over CAN), takes a closed
+    // contactor for dropped out (its pump is released, and it is not asked
+    // for again before SAFE, so A20 coming back cannot close it without the
+    // pre-charge) and refuses ARM until it is back.
     void setOutputStageOk(bool ok, uint32_t nowMs);
     bool outputStageOk() const { return outputStageOk_; }
+
+    // The PCU's input stage (A21) answers. false: every input reads as off,
+    // but A21 losing them switched nothing off (A21 runs from 24V_AUX and +5V,
+    // not from behind the E-stop). The switch watch still aborts (an unknown
+    // E-stop chain is an open one), but the contactors are not taken for
+    // dropped out and the pumps ramp down into their battery instead of being
+    // released. A cut the PCU saw before A21 was lost still counts: a
+    // released pump stays released until SAFE.
+    void setInputStageOk(bool ok) { inputStageOk_ = ok; }
+    bool inputStageOk() const { return inputStageOk_; }
 
     // The SD log is being written (the firmware tells PcuRuntime every
     // tick). Without it ARM is refused (AckResult::NoLog); lost in ARMED ..
@@ -193,6 +206,7 @@ private:
     uint32_t manualOnMs_[16] = {};
     void manualOff(uint16_t bits, ManualOffReason why);
     bool outputStageOk_ = true;
+    bool inputStageOk_ = true;
     bool sdLogOk_ = true;  // PcuRuntime sets it; the Sequencer alone (tests) has a log
     uint8_t vescFault_[2] = {0, 0};
     bool vescOffline_[2] = {false, false};
@@ -200,6 +214,10 @@ private:
     bool tankVent_ = false;  // tank above its high limit: He closed, vents open (see tankVent())
     float pump_[2] = {0, 0};
     float pumpAtShutdown_[2] = {0, 0};
+    // Its battery was seen cut (E-stop chain or ARM key open with A21
+    // answering, or its contactor dropped out): SET_CURRENT 0 until SAFE or
+    // the next ARM, whatever the inputs read afterwards.
+    bool pumpReleased_[2] = {false, false};
 
     Precharge precharge_[2];
     bool contactorsOn_ = false;

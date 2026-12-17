@@ -56,7 +56,12 @@ authenticate** anyone:
   from the chip's fuses, cycle counter and clocks, so a log of yesterday's
   test does not fit today's. This stops a playback, **not a forgery**: the
   token is on the fiber in clear, so someone who can read it and send can
-  still copy it.
+  still copy it. The console keeps the token from the PCU packet with the
+  highest sequence number (a reordered older one does not bring back an old
+  token); a packet more than 64 behind is a new PCU boot, and so is the
+  PCU's *stale token* answer to the console's own command (a restart in the
+  PCU's first second: one press refused, the next goes through;
+  `CommandTokenTracker` in `protocol.h`).
 
 What keeps it safe is the wiring: no wireless anywhere in the command path
 (HEL1-ELEC-002 §6.6), no route to another network, the laptop used for
@@ -97,7 +102,7 @@ always runs; the same bytes sent again after 2 s are refused as stale
 | 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 (`EventCode` in `types.h`; 14 = check-out outputs switched off by the PCU, arg = output bits, value = why: 1 ABORT, 2 heartbeat lost, 3 60 s limit. Added in v0.9.16 without a version change: an older console shows it as "Event 14") |
 | 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 (`AckResult`; version 9: 6 = NoLog, ARM without an SD card log; version 11: 7 = NotOwner, another console ARMED this test; version 12: 8 = StaleToken), command token u32 (version 12: the token in force after this command) |
 | 4 | Limits | PCU → ground | one page every 100 ms | the settings in use, see below (version 4; pages with a kind byte and the channel pages since version 5; START hold time and pressure reference since version 6) |
-| 16 | Command | ground → PCU | on operator action | command u8, argument u32, command token u32 (version 12: from the PCU's latest Telemetry or Ack) |
+| 16 | Command | ground → PCU | on operator action | command u8, argument u32, command token u32 (version 12: from the PCU's newest Telemetry or Ack, see the replay guard) |
 | 17 | Heartbeat | ground → PCU | 20 Hz | empty |
 
 ### Telemetry payload
@@ -129,9 +134,11 @@ always runs; the same bytes sent again after 2 s are refused as stale
 | status | 78 × u8 | OK, broken wire, short, no data, not fitted |
 | command token | u32 | version 12: the token the next ARM, PRESSURIZE, FIRE, SET STAGE or SET OUTPUT *on* must carry; not written to the SD log |
 
-Actuator health is a **report**, with one exception: bit 11 (*output stage
-lost*) means the PCU can no longer switch any output, so it aborts with
-reason 16 and refuses ARM ([SEQUENCE.md](SEQUENCE.md)). No other bit aborts
+Actuator health is a **report**, with two exceptions: bit 11 (*output stage
+lost*) and bit 15 (*watchdog latch tripped*) mean the PCU can no longer
+switch any output (DO_EN low), so it aborts with reason 16 and refuses ARM
+([SEQUENCE.md](SEQUENCE.md)). Bit 12 (*input stage lost*) aborts only
+through the inputs it zeroes (*safety chain open*). No other bit aborts
 (a new abort limit needs team sign-off). The console shows it in the header (amber) and
 logs each change. "VESC offline" is not shown while its contactor is open or
 closed for less than 2 s: the VESC is unpowered or still booting then.

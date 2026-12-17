@@ -106,6 +106,8 @@ void loop() {
         helios::fw::linkSetActuatorHealth(health, vescFault[0], vescFault[1]);  // [link] telemetry + SD log
         // [io] A20 lost or watchdog latched (outputs off): abort a running test, refuse ARM.
         g_seq.setOutputStageOk(helios::act::outputStageUsable(health), now);
+        // [io] A21 lost: inputs unknown (read as off), the contactors stay driven.
+        g_seq.setInputStageOk((health & helios::act::InputsLost) == 0);
     }
     helios::fw::linkTick(now, micros(), g_snap);  // [link] [sd] sequencer step, telemetry, logging
     helios::fw::actuatorsApply(now, g_seq, g_snap);  // [can] [servo] [io] apply outputs

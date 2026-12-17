@@ -47,8 +47,10 @@ Code: `drivers/vesc_can.*`, `drivers/can_hub.*`, `drivers/servo.*`,
 - **Lost**: 3 I2C errors in a row (or a read-back that does not match) →
   DO_EN low at once, `act::OutputsLost`. `main.cpp` hands it to
   `Sequencer::setOutputStageOk()`: a running test **aborts** with
-  `Output stage lost` (the PCU can no longer switch a valve) and ARM is
-  refused until A20 answers again. A retry every 100 ms brings it back
+  `Output stage lost` (the PCU can no longer switch a valve), a closed
+  contactor counts as dropped out (its pump is released, and K1/K2 are not
+  asked for again before SAFE, so A20 coming back cannot close them without
+  the pre-charge) and ARM is refused until A20 answers again. A retry every 100 ms brings it back
   (all off, then DO_EN high).
 - Current read-back: IS → 1.2 kΩ (5V6 zener; 10 kΩ + BAT54S clamp to 3.3 V)
   → 2 × ADS7828 (0x48 / 0x49, 12 bit, 2.5 V). One channel every 2 ms (a full
@@ -73,7 +75,9 @@ TCA9555 at 0x21 behind 24 V optocouplers. Read when DIO_INT (pin 24) goes
 low, and every 10 ms anyway. 3 errors in a row → `act::InputsLost`, and every
 input reads **off** (SAFE chain, ARM key, valve and igniter switches: the
 interlocks then refuse every step, and a running test aborts on the safe
-chain). Retried every 100 ms.
+chain). Off here means unknown: the sequencer is told (`setInputStageOk`), so
+the contactors stay driven and the pumps ramp down; A21 runs from 24V_AUX and
++5V, so losing it cuts nothing. Retried every 100 ms.
 
 ## Local inputs (before the sequencer step)
 
@@ -101,8 +105,11 @@ LP-06 (point levels) and ZT-40 (TVC feedback) are on the AFE chips now
   braking into a bus with no battery stops switching early, far below the 75 V class rating.
   Current: **battery current max regen** no more than the pack's charge rating (the ramp-down in
   SHUTDOWN brakes the pumps into the battery). Open item 23 ([docs/OPEN_ITEMS.md](../docs/OPEN_ITEMS.md)).
-- The PCU never brakes a pump whose battery is cut: with the E-stop chain or the ARM key open, or its
-  contactor dropped out, it sends `SET_CURRENT 0` at once instead of the ramp-down (`Sequencer::runState`).
+- The PCU never brakes a pump whose battery is cut: with the E-stop chain or the ARM key open, its
+  contactor dropped out, or A20 lost (DO_EN low), it sends `SET_CURRENT 0` at once instead of the
+  ramp-down (`Sequencer::runState`), and keeps doing so until SAFE whatever the inputs read later.
+  With A21 lost the switches are unknown, not open: a cut not seen before then is not seen (open
+  item 23), and the pumps ramp down.
 - Speed set point: `SET_RPM` (ERPM = rpm × pole pairs) at 100 Hz. Below 1 krpm the
   PCU sends `SET_CURRENT 0` (motor coasts) instead of holding 0 rpm.
 - Fault code: polled every 100 ms with `COMM_GET_VALUES_SELECTIVE` (mask bit 15).

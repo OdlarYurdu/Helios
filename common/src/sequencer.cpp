@@ -338,6 +338,7 @@ void Sequencer::enter(State s, uint32_t now) {
             manual_ = 0;
             tankVent_ = false;
             pump_[0] = pump_[1] = 0;
+            pumpReleased_[0] = pumpReleased_[1] = false;
             countdown_ = false;
             tMs_ = 0;
             for (auto& p : precharge_) p = Precharge{};
@@ -350,6 +351,7 @@ void Sequencer::enter(State s, uint32_t now) {
         case State::Armed:
             manual_ = 0;
             tankVent_ = false;
+            pumpReleased_[0] = pumpReleased_[1] = false;
             for (auto& p : precharge_) {
                 p = Precharge{};
                 p.phase = 1;
@@ -386,7 +388,20 @@ void Sequencer::enter(State s, uint32_t now) {
 
 void Sequencer::setOutputStageOk(bool ok, uint32_t nowMs) {
     outputStageOk_ = ok;
-    if (!ok) abort(AbortReason::OutputStageLost, kNoChannel, nowMs);
+    if (ok) return;
+    // DO_EN is low (A20 lost or the watchdog latch): every output is off in
+    // hardware, K1/K2 included, whatever the aux contacts read (A21 shares
+    // the I2C bus and may be lost too). A contactor that was on has dropped
+    // out: its pump is released (runState) and it is not asked for again
+    // before SAFE, so A20 answering again cannot close it without the
+    // pre-charge.
+    for (auto& p : precharge_) {
+        if (p.phase >= 1 && p.phase <= 3) {
+            p.phase = 4;
+            p.done = false;
+        }
+    }
+    abort(AbortReason::OutputStageLost, kNoChannel, nowMs);
 }
 
 static_assert(out::COUNT <= 16, "manualOnMs_ has one slot per output bit");
@@ -559,8 +574,10 @@ void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
                 // precharge.contactor_confirm_ms (aux chatter under vibration
                 // is shorter) = the contactor dropped out: stop driving it
                 // (it must never close again onto an empty ESC bank without
-                // the pre-charge) and abort.
-                if (aux) {
+                // the pre-charge) and abort. With A21 lost the aux contact is
+                // unknown, not open: keep driving it (opening it would break
+                // the pump current under load).
+                if (aux || !inputStageOk_) {
                     p.auxLost = false;
                 } else if (!p.auxLost) {
                     p.auxLost = true;
@@ -755,9 +772,15 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
     // speed makes the VESC brake, and with its contactor open that energy
     // has nowhere to go but the VESC's own capacitor bank (over-voltage).
     // 0 -> SET_CURRENT 0: the pump coasts down on the liquid load.
-    const bool supplyCut = !has(s.inputs, in::SAFE_CHAIN) || !has(s.inputs, in::ARM_KEY);
+    // With A21 lost the inputs are unknown, not open: A21 losing them cut
+    // nothing (A21 is on 24V_AUX), so the ramp-down goes on into the battery.
+    // A cut seen once is kept until SAFE or the next ARM: A21 lost a moment
+    // after a real E-stop (the contactors breaking the pump current is a
+    // likely moment for an I2C error) must not bring the ramp-down back.
+    const bool supplyCut = inputStageOk_ && (!has(s.inputs, in::SAFE_CHAIN) || !has(s.inputs, in::ARM_KEY));
     for (uint8_t i = 0; i < 2; ++i) {
-        if (supplyCut || precharge_[i].phase == 4) pump_[i] = 0;
+        if (supplyCut || precharge_[i].phase == 4) pumpReleased_[i] = true;
+        if (pumpReleased_[i]) pump_[i] = 0;
     }
 
     // Contactors: open in SAFING once the pumps have stopped (or after

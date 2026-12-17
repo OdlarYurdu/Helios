@@ -98,8 +98,8 @@ void Link::receive() {
             case MsgType::Ack: {
                 Ack a;
                 if (!decodeAck(p, n, a)) break;
-                pending_.remove(a.commandSeq);
-                tokens_.take(a.token, h.seq);
+                const bool ownCommand = pending_.remove(a.commandSeq) != 0;
+                tokens_.takeAck(a, h.seq, ownCommand);
                 emit ackReceived(a);
                 break;
             }

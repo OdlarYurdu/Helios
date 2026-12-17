@@ -231,6 +231,7 @@ private:
         plant_.actuatorHealth(bits, vf);
         rt_.setActuatorHealth(bits, vf[0], vf[1]);
         seq_.setOutputStageOk(act::outputStageUsable(bits), now);
+        seq_.setInputStageOk((bits & act::InputsLost) == 0);
         rt_.setSdOk(sdOk());
         rt_.tick(now, now * 1000u, s);
         const float pumps[2] = {seq_.pumpCommandKrpm(0), seq_.pumpCommandKrpm(1)};

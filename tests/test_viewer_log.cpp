@@ -166,6 +166,7 @@ struct Pad {
         plant.actuatorHealth(bits, vf);  // as the firmware and helios1-pcu-sim do
         rt.setActuatorHealth(bits, vf[0], vf[1]);
         seq.setOutputStageOk(act::outputStageUsable(bits), ms);
+        seq.setInputStageOk((bits & act::InputsLost) == 0);
         const uint32_t before = ground.telemetry;
         rt.tick(ms, ms * 1000u, snap);
         const float pumps[2] = {seq.pumpCommandKrpm(0), seq.pumpCommandKrpm(1)};
