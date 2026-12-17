@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <QNEthernet.h>
 
+#include "helios/crc32.h"
+
 namespace helios::fw {
 namespace {
 
@@ -36,6 +38,14 @@ uint32_t pack(const IPAddress& a) {
 void linkBegin(Sequencer& seq, LogWriter* log) {
     static PcuRuntime rt(seq, g_sink, log);  // static, no heap
     g_rt = &rt;
+    {
+        // Replay guard: a command token that differs every boot (chip id,
+        // cycle count after the SD and limits set-up, RTC), so a datagram
+        // recorded before a restart does not match either.
+        const uint32_t words[5] = {HW_OCOTP_CFG0, HW_OCOTP_CFG1, ARM_DWT_CYCCNT, static_cast<uint32_t>(rtc_get()),
+                                   micros()};
+        rt.seedCommandToken(crc32(reinterpret_cast<const uint8_t*>(words), sizeof words));
+    }
     // net.pcu_ip from the limits file (10.10.0.10 built in); /24 on the fiber.
     const uint32_t ip = seq.limits().cfg.pcuIp;
     const IPAddress pcuIp(static_cast<uint8_t>(ip >> 24), static_cast<uint8_t>((ip >> 16) & 0xFF),

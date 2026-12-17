@@ -69,15 +69,22 @@ struct GroundSink : PacketSink {
     std::vector<Ack> acks;
     Telemetry last;
     uint32_t telemetry = 0;
+    uint32_t token = PcuRuntime::kDefaultTokenSeed;  // replaced by the first packet
     bool send(const uint8_t* data, size_t len, uint32_t) override {
         Header h;
         const uint8_t* p = nullptr;
         size_t n = 0;
         if (decodeFrame(data, len, h, p, n) != DecodeError::None) return true;
-        if (h.type == MsgType::Telemetry && decodeTelemetry(p, n, last)) ++telemetry;
+        if (h.type == MsgType::Telemetry && decodeTelemetry(p, n, last)) {
+            ++telemetry;
+            token = last.cmdToken;
+        }
         if (h.type == MsgType::Ack) {
             Ack a;
-            if (decodeAck(p, n, a)) acks.push_back(a);
+            if (decodeAck(p, n, a)) {
+                acks.push_back(a);
+                token = a.token;
+            }
         }
         return true;
     }
@@ -133,6 +140,7 @@ struct Pad {
         rt.setSdOk(true);
     }
     void deliver(const uint8_t* b, size_t n) { rt.onDatagram(b, n, kGroundIp, ms, ms * 1000u); }
+    bool telemetryOrAckSeen() const { return ground.telemetry > 0 || !ground.acks.empty(); }
     void heartbeat() {
         uint8_t b[kMaxPacket];
         Header h;
@@ -146,7 +154,7 @@ struct Pad {
         h.seq = groundSeq++;
         h.timeMs = ms;
         const size_t before = ground.acks.size();
-        deliver(b, encodeCommand(h, Command{c, arg}, b, sizeof b));
+        deliver(b, encodeCommand(h, Command{c, arg, telemetryOrAckSeen() ? ground.token : rt.commandToken()}, b, sizeof b));
         return ground.acks.size() == before + 1 ? ground.acks.back().result : AckResult::Unknown;
     }
     void step() {

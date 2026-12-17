@@ -346,6 +346,7 @@ size_t encodeTelemetry(const Header& hdr, const Telemetry& t, uint8_t* buf, size
     w.u8(kChannelCount);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.f32(t.value[i]);
     for (uint8_t i = 0; i < kChannelCount; ++i) w.u8(t.status[i]);
+    w.u32(t.cmdToken);
     return endFrame(w);
 }
 
@@ -369,6 +370,7 @@ size_t encodeAck(const Header& hdr, const Ack& a, uint8_t* buf, size_t cap) {
     w.u32(a.commandSeq);
     w.u8(u8of(a.cmd));
     w.u8(u8of(a.result));
+    w.u32(a.token);
     return endFrame(w);
 }
 
@@ -379,6 +381,7 @@ size_t encodeCommand(const Header& hdr, const Command& c, uint8_t* buf, size_t c
     beginFrame(w, h);
     w.u8(u8of(c.cmd));
     w.u32(c.arg);
+    w.u32(c.token);
     return endFrame(w);
 }
 
@@ -439,6 +442,7 @@ bool decodeTelemetry(const uint8_t* p, size_t n, Telemetry& t) {
     if (r.u8() != kChannelCount) return false;  // channel table out of step
     for (uint8_t i = 0; i < kChannelCount; ++i) t.value[i] = r.f32();
     for (uint8_t i = 0; i < kChannelCount; ++i) t.status[i] = r.u8();
+    t.cmdToken = r.u32();
     return r.ok() && r.atEnd();
 }
 
@@ -456,6 +460,7 @@ bool decodeAck(const uint8_t* p, size_t n, Ack& a) {
     a.commandSeq = r.u32();
     a.cmd = static_cast<Cmd>(r.u8());
     a.result = static_cast<AckResult>(r.u8());
+    a.token = r.u32();
     return r.ok() && r.atEnd();
 }
 
@@ -463,6 +468,7 @@ bool decodeCommand(const uint8_t* p, size_t n, Command& c) {
     Reader r(p, n);
     c.cmd = static_cast<Cmd>(r.u8());  // uint8_t-based enum: an unknown command is answered AckResult::Unknown
     c.arg = r.u32();
+    c.token = r.u32();
     return r.ok() && r.atEnd();
 }
 

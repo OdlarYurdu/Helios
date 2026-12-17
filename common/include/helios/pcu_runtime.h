@@ -18,6 +18,10 @@
 //     link alive), its commands are refused (AckResult::NotOwner) and only its
 //     ABORT runs. In SAFING and SAFE the lock is off: a backup laptop can take
 //     over after an abort and send SAFE. One SD text record per stranger and lock.
+//   - replay guard: ARM, PRESSURIZE, FIRE, SET STAGE and an output ON must
+//     carry the command token of the PCU's latest Telemetry or Ack; it changes
+//     with every command run, so an old datagram is refused
+//     (AckResult::StaleToken). ABORT, HOLD, SAFE and an output OFF need none.
 //   - no heartbeat for cfg.heartbeatTimeoutMs (250 ms) -> the Sequencer aborts
 //     (the abort logic itself is the Sequencer's, not changed here)
 //
@@ -116,6 +120,13 @@ public:
     // ARMED .. PURGE with an owner: only ownerIp() keeps the link alive and commands.
     bool locked() const;
     uint32_t ownerIp() const { return ownerIp_; }
+    // Replay guard (see "Link rules"). The firmware seeds it once at boot
+    // with something different every boot, so a datagram recorded before a
+    // restart does not match either.
+    void seedCommandToken(uint32_t seed);
+    uint32_t commandToken() const { return token_; }
+    uint32_t staleCommands() const { return stale_; }  // refused as old, since boot
+    static constexpr uint32_t kDefaultTokenSeed = 0x48454C31u;  // "HEL1"
 
 private:
     template <typename Encode>
@@ -123,6 +134,7 @@ private:
     template <typename Encode>
     void sendTo(uint32_t ip, uint32_t nowMs, Encode encode);
     void noteForeign(uint32_t ip, uint32_t nowUs);
+    void rotateToken();
     void logCommand(uint32_t nowUs, uint32_t seq, uint32_t fromIp, const Command& c, AckResult r);
     void fill(Telemetry& t) const;
     void sendTelemetry(uint32_t nowMs);
@@ -173,6 +185,9 @@ private:
 
     // The console that ARMED (see locked()), and the strangers already named
     // in the log during this lock.
+    uint32_t token_ = kDefaultTokenSeed;
+    uint32_t stale_ = 0;
+
     bool haveOwner_ = false;
     uint32_t ownerIp_ = 0;
     static constexpr uint8_t kMaxNoted = 4;

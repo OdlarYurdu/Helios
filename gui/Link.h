@@ -61,4 +61,10 @@ private:
     bool mismatchReported_ = false;
     bool havePcuMs_ = false;
     quint32 lastPcuMs_ = 0;
+    // The PCU's command token (replay guard, protocol 12) from its newest
+    // Telemetry or Ack, told apart by the PCU's packet sequence number.
+    void takeToken(quint32 token, quint32 pcuSeq);
+    bool haveToken_ = false;
+    quint32 token_ = 0;
+    quint32 tokenSeq_ = 0;
 };

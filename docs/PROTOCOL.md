@@ -43,16 +43,26 @@ authenticate** anyone:
   the interlocks (key switch and the other hardware inputs, pre-charge,
   checks), and the heartbeat timeout, the redlines and the hardware E-stop
   (which cuts the valve supply, not software) all stay in charge.
-- **No replay protection.** A datagram the network repeats (same sender,
-  sequence number and command, within a short window) runs once
-  (`repeated_command_datagram_runs_once`). A recorded packet played back
-  later runs again.
+- **Replay guard** (version 12). A datagram the network repeats (same
+  sender, sequence number and command, within 2 s) runs once
+  (`repeated_command_datagram_runs_once`). Beyond that, the PCU keeps a
+  32-bit **command token**: it sends it in every Telemetry and Ack, and draws
+  a new one after every command it runs. ARM, PRESSURIZE, FIRE, SET STAGE and
+  SET OUTPUT *on* must carry the token now in force; a recorded packet played
+  back later carries an old one and is refused with Ack result 8 *stale
+  token*, not run (`old_command_played_back_later_is_refused`). ABORT, HOLD,
+  SAFE and SET OUTPUT *off* only make the stand safer and run with any token
+  (`token_needed_to_start_not_to_stop`). The first token after power-on comes
+  from the chip's fuses, cycle counter and clocks, so a log of yesterday's
+  test does not fit today's. This stops a playback, **not a forgery**: the
+  token is on the fiber in clear, so someone who can read it and send can
+  still copy it.
 
 What keeps it safe is the wiring: no wireless anywhere in the command path
 (HEL1-ELEC-002 §6.6), no route to another network, the laptop used for
 nothing else on test day. If the stand ever needs a shared or routed network,
 the protocol needs a message authentication code (e.g. HMAC-SHA256 with a key
-on both sides) and a replay window first; that is a protocol version change.
+on both sides, over the token too) first; that is a protocol version change.
 
 ## Packet
 
@@ -61,7 +71,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **11**) |
+| 2 | 1 | Protocol version (now **12**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -75,7 +85,9 @@ A packet with a wrong magic, version, length or CRC is dropped without an answer
 A command datagram the network delivers twice (same sender, sequence number,
 command and argument, within 2 s) is answered again with the first Ack and
 **not run a second time**. ABORT always runs. The console gives every packet
-a new sequence number, so a command typed again always runs.
+a new sequence number and the newest command token, so a command typed again
+always runs; the same bytes sent again after 2 s are refused as stale
+(version 12).
 
 ## Messages
 
@@ -83,9 +95,9 @@ a new sequence number, so a command typed again always runs.
 |---:|---|---|---|---|
 | 1 | Telemetry | PCU → ground | 50 Hz | see below |
 | 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 (`EventCode` in `types.h`; 14 = check-out outputs switched off by the PCU, arg = output bits, value = why: 1 ABORT, 2 heartbeat lost, 3 60 s limit. Added in v0.9.16 without a version change: an older console shows it as "Event 14") |
-| 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 (`AckResult`; version 9: 6 = NoLog, ARM without an SD card log; version 11: 7 = NotOwner, another console ARMED this test) |
+| 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 (`AckResult`; version 9: 6 = NoLog, ARM without an SD card log; version 11: 7 = NotOwner, another console ARMED this test; version 12: 8 = StaleToken), command token u32 (version 12: the token in force after this command) |
 | 4 | Limits | PCU → ground | one page every 100 ms | the settings in use, see below (version 4; pages with a kind byte and the channel pages since version 5; START hold time and pressure reference since version 6) |
-| 16 | Command | ground → PCU | on operator action | command u8, argument u32 |
+| 16 | Command | ground → PCU | on operator action | command u8, argument u32, command token u32 (version 12: from the PCU's latest Telemetry or Ack) |
 | 17 | Heartbeat | ground → PCU | 20 Hz | empty |
 
 ### Telemetry payload
@@ -115,6 +127,7 @@ a new sequence number, so a command typed again always runs.
 | channel count | u8 | must equal the receiver's table (78) or the packet is rejected |
 | values | 78 × f32 | engineering units, see `channels.cpp`; FT-14 is calculated by the PCU |
 | status | 78 × u8 | OK, broken wire, short, no data, not fitted |
+| command token | u32 | version 12: the token the next ARM, PRESSURIZE, FIRE, SET STAGE or SET OUTPUT *on* must carry; not written to the SD log |
 
 Actuator health is a **report**, with one exception: bit 11 (*output stage
 lost*) means the PCU can no longer switch any output, so it aborts with
@@ -169,7 +182,8 @@ Ack results: 0 accepted, 1 not allowed in this state, 2 blocked by a switch or
 check, 3 bad argument, 4 unknown command, 5 no valid limits file (ARM only,
 version 3; see [LIMITS.md](LIMITS.md)), 6 no SD card log (ARM only, version 9),
 7 not owner: another console ARMED this test (ARMED to PURGE, every command
-but ABORT, version 11).
+but ABORT, version 11), 8 stale token: an old command, the PCU has run another
+since or restarted (version 12; the console says "press it again").
 
 The ground station sends **ABORT three times** in a row, so one lost packet cannot
 stop it. A command with no Ack within 1 s is shown as "No answer from the PCU".

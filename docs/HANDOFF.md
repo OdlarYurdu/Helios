@@ -50,7 +50,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.5 + `HELIOS1_wiring_schematic_RevB5.pdf`; CI: `tools/ci/wiring_check.py` |
 | Boards | `hardware/boards/` | Every custom board part by part (KiCad 10, PDF, BOM each), written by `tools/boards/boards.py`; CI: `boards.py --check`. Bench checks before building: `hardware/boards/README.md` |
-| Tests | `tests/`, `firmware/test/` | 306 tests in 12 programs ([TESTS.md](TESTS.md)); whole runs also across the clock wraps (`tests/plant/time_shift.h`); CI: `tools/ci/time_lint.py` (time stamps, interrupt-shared variables; `--selftest` plants known bugs); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
+| Tests | `tests/`, `firmware/test/` | 310 tests in 12 programs ([TESTS.md](TESTS.md)); whole runs also across the clock wraps (`tests/plant/time_shift.h`); CI: `tools/ci/time_lint.py` (time stamps, interrupt-shared variables; `--selftest` plants known bugs); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -61,7 +61,7 @@ PCU on 127.0.0.1 for the unchanged console. It is never built for the Teensy.
 
 Link: UDP over fiber Ethernet (two 100BASE-FX converters). PCU 10.10.0.10:5005,
 laptop 10.10.0.2:5006. Console heartbeat every 50 ms; PCU aborts after 250 ms
-without one. Protocol **v11**, SD log format **4**.
+without one. Protocol **v12**, SD log format **4**.
 
 Safety layers (HEL1-ELEC-001 §9): L1 abort limits at 1 kHz, L2 operator ABORT,
 L3 heartbeat — software. L4 watchdog U3, L5 hard-wired E-stop chain, L6 passive
@@ -585,6 +585,7 @@ linked from the README; keep both in step.)
 17. **CAN bus side power (EL):** U2's bus side takes its 5 V from VESC 1 only (A2 CAN_5V not connected), and both VESCs' CAN grounds are their B- (the two motor strings share a reference through CAN_GND; no current flows, there is no second path). With channel 1 down (LK1 pulled, FU1 blown) VESC 2 has no CAN either. Option: feed U2's bus side from an isolated DC-DC on the PCU, or one isolated transceiver per VESC (CAN1 + CAN2; CAN2 is reserved for the S1 team today), which also keeps the two motor strings apart.
 18. **Small hardware items (EL):** external 4.7–10 k pull-up on DIO_INT on A5 (today the Teensy's internal one; A21 is also polled every 10 ms); if the remote WDT RESET over W13 core 7 is built, add a series resistor and an RC filter at U9 /PRE; OUT15 is on 24V_AUX (not cut by the E-stop): no valve on it.
 19. **Differences from Rev A (D1–D9, team decision):** reading HEL1-ELEC-001 / -002 Rev A against the code found nine places where the code differs from a section still in force: no pump outlet limit (D1), VESC fault only a warning (D2), no motor temperature (D3), no thrust limit (D4), sensor vote instead of abort (D5), tank overpressure vents only after SHUTDOWN and PURGE (D6), no purge valve (D7), ignition confirmed by spark-unit current (D8), SD log at 1 kHz instead of every raw sample (D9). Table in `docs/TRACEABILITY.md`, OPEN_ITEMS 17–21. EL decided D2, D4, D5, D6 on 11 Dec (D2 and D6 are in the code, protocol v10); on 12 Dec the team extended D5 to a dead speed sensor (dropped, no abort, v0.9.14); D1, D3, D7, D8, D9 wait on the team.
+20. **E-stop under load (EL, pump team):** the E-stop opens K1/K2 with the pumps at up to 300 A. LEV200 breaks 2000 A once at 320 V DC, so the contactor is fine on paper. The PCU now releases a pump whose battery is cut instead of braking it into the VESC's capacitors (`Sequencer::runState`, two tests). Still open: VESC maximum input voltage and regen current in VESC Tool, a TVS on the VESC bus once the VESC is chosen, and an E-stop at full speed on water with a scope on the VESC bus (OPEN_ITEMS 23).
 
 ---
 

@@ -80,6 +80,8 @@ const char* ackResultText(AckResult r) {
         case AckResult::NoLimits: return "blocked: no valid limits file on the SD card";
         case AckResult::NoLog: return "blocked: the SD card log is not being written";
         case AckResult::NotOwner: return "refused: another console ARMED this test (ABORT works from any console)";
+        case AckResult::StaleToken:
+            return "refused: an old command (the PCU ran another command since, or restarted); press it again";
     }
     return "?";
 }

@@ -749,6 +749,17 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
             break;
     }
 
+    // A pump whose battery is cut is released, not ramped down: the E-stop
+    // chain and the ARM key open K1/K2 in hardware, and a contactor that
+    // dropped out (phase 4) is no longer driven. A SET_RPM below the motor's
+    // speed makes the VESC brake, and with its contactor open that energy
+    // has nowhere to go but the VESC's own capacitor bank (over-voltage).
+    // 0 -> SET_CURRENT 0: the pump coasts down on the liquid load.
+    const bool supplyCut = !has(s.inputs, in::SAFE_CHAIN) || !has(s.inputs, in::ARM_KEY);
+    for (uint8_t i = 0; i < 2; ++i) {
+        if (supplyCut || precharge_[i].phase == 4) pump_[i] = 0;
+    }
+
     // Contactors: open in SAFING once the pumps have stopped (or after
     // stop.contactor_open_ms if a speed sensor has failed: the pump command
     // is already zero).

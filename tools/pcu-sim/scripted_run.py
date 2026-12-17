@@ -30,8 +30,8 @@ import threading
 import time
 import zlib
 
-PROTOCOL_VERSION = 11                      # kProtocolVersion
-TELEMETRY, COMMAND, HEARTBEAT = 1, 16, 17  # MsgType
+PROTOCOL_VERSION = 12                      # kProtocolVersion
+TELEMETRY, ACK, COMMAND, HEARTBEAT = 1, 3, 16, 17  # MsgType
 ARM, PRESSURIZE, FIRE, SAFE, SET_STAGE = 1, 2, 3, 5, 6  # Cmd
 READY, MAINSTAGE, SAFING = 4, 8, 11       # State
 HEARTBEAT_LOST, REDLINE = 2, 3            # AbortReason
@@ -51,6 +51,7 @@ class Ground:
         self.state = None
         self.abort = 0
         self.heartbeat = True
+        self.token = 0
         self.running = True
         self.lock = threading.Lock()
         threading.Thread(target=self._loop, daemon=True).start()
@@ -63,7 +64,8 @@ class Ground:
             self.sock.sendto(head + struct.pack("<I", zlib.crc32(head)), self.pcu)
 
     def command(self, cmd, arg=0):
-        self._send(COMMAND, struct.pack("<BI", cmd, arg))
+        # Replay guard: the PCU's command token from its latest packet.
+        self._send(COMMAND, struct.pack("<BII", cmd, arg, self.token))
 
     def _loop(self):
         due = time.monotonic()
@@ -77,6 +79,8 @@ class Ground:
                 continue
             if len(data) > 15 and data[:2] == b"H1" and data[3] == TELEMETRY:
                 self.state, self.abort = data[14], data[15]
+            if len(data) > 22 and data[:2] == b"H1" and data[3] in (TELEMETRY, ACK):
+                self.token = struct.unpack_from("<I", data, len(data) - 8)[0]  # last field before the CRC
 
     def wait(self, state, seconds):
         end = time.monotonic() + seconds
