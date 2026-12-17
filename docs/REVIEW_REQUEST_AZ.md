@@ -24,7 +24,7 @@ partlayış və ya yanğın ola bilər.
 
 | Hissə | Versiya |
 |---|---|
-| Proqram | v0.9.23 |
+| Proqram | v0.9.24 |
 | Sxem | Rev B.5 |
 | Sənəd | HEL1-ELEC-002 Rev C.5 |
 | Protokol | v10 |
