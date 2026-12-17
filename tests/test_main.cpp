@@ -173,6 +173,7 @@ TEST(telemetry_round_trip) {
         t.value[i] = static_cast<float>(i) * 1.5f - 3.0f;
         t.status[i] = static_cast<uint8_t>(i % 5);
     }
+    t.cmdToken = 0x13572468u;
     uint8_t buf[kMaxPacket];
     Header h;
     h.seq = 77;
@@ -193,6 +194,7 @@ TEST(telemetry_round_trip) {
     CHECK(r.limitsSource == 1 && r.limitsError == 7 && r.limitsVersion == 4321 && r.limitsLine == 12 &&
           r.limitsCrc == 0xDEADBEEFu);
     CHECK(r.actHealth == t.actHealth && r.vescFault[0] == 5 && r.vescFault[1] == 17);
+    CHECK(r.cmdToken == 0x13572468u);
     CHECK(std::memcmp(r.value, t.value, sizeof t.value) == 0);
     CHECK(std::memcmp(r.status, t.status, sizeof t.status) == 0);
 
@@ -209,7 +211,7 @@ TEST(command_round_trip) {
     uint8_t buf[64];
     Header h;
     h.seq = 9;
-    const size_t n = encodeCommand(h, Command{Cmd::SetOutput, (5u << 1) | 1u}, buf, sizeof buf);
+    const size_t n = encodeCommand(h, Command{Cmd::SetOutput, (5u << 1) | 1u, 0xA1B2C3D4u}, buf, sizeof buf);
     Header h2;
     const uint8_t* p = nullptr;
     size_t pn = 0;
@@ -217,7 +219,7 @@ TEST(command_round_trip) {
     CHECK(h2.type == MsgType::Command);
     Command c;
     CHECK(decodeCommand(p, pn, c));
-    CHECK(c.cmd == Cmd::SetOutput && c.arg == ((5u << 1) | 1u));
+    CHECK(c.cmd == Cmd::SetOutput && c.arg == ((5u << 1) | 1u) && c.token == 0xA1B2C3D4u);
     CHECK(encodeCommand(h, Command{}, buf, 10) == 0);  // too small: refused, no overflow
 }
 
@@ -882,6 +884,67 @@ TEST(contactor_dropping_out_in_mainstage_is_hot_abort) {
     CHECK(!(s.seq.outputs() & bit(out::K2_CONTACTOR)));
     s.run(300);
     CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);  // controlled: LOX first
+}
+
+// E-stop or ARM key in a burn: the hardware opens K1/K2, so the VESCs have
+// no battery. A speed ramp-down would make them brake the spinning pumps
+// and pump that energy into their capacitor bank alone (over-voltage). The
+// PCU releases the motors instead (command 0 -> SET_CURRENT 0, coast). A
+// normal abort keeps the contactors closed and still ramps down.
+static void releasedOnCut(uint8_t sw, AbortReason why) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(300);
+    CHECK(s.seq.pumpCommandKrpm(0) > 20.0f && s.seq.pumpCommandKrpm(1) > 20.0f);
+    s.plant.setSwitch(sw, false);
+    s.step();
+    CHECK(s.seq.state() == State::Shutdown);
+    CHECK(s.seq.abortReason() == why);
+    bool released = true;
+    for (int i = 0; i < 300 && s.seq.state() == State::Shutdown; ++i) {
+        if (s.seq.pumpCommandKrpm(0) != 0.0f || s.seq.pumpCommandKrpm(1) != 0.0f) released = false;
+        s.step();
+    }
+    CHECK(released);
+}
+
+TEST(estop_in_a_burn_releases_the_pumps_instead_of_braking) {
+    releasedOnCut(in::SAFE_CHAIN, AbortReason::SafetyChainOpen);
+    releasedOnCut(in::ARM_KEY, AbortReason::ArmKeyOff);
+    // Contactors closed (operator ABORT): ramp down, the battery takes it.
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(300);
+    CHECK(s.cmd(Cmd::Abort) == AckResult::Ok);
+    s.run(50);
+    CHECK(s.seq.state() == State::Shutdown);
+    CHECK(s.seq.pumpCommandKrpm(0) > 10.0f && s.seq.pumpCommandKrpm(1) > 10.0f);
+}
+
+// K2 drops out in a burn: PU2 has no battery and is released; PU1 still
+// has its own and ramps down as usual.
+TEST(lost_contactor_releases_only_its_own_pump) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(300);
+    s.tweak = [](Snapshot& sn, State) { sn.inputs = static_cast<uint16_t>(sn.inputs & ~bit(in::K2_AUX)); };
+    s.run(100);  // aux chatter shorter than 200 ms: nothing changes
+    CHECK(s.seq.state() == State::Mainstage);
+    CHECK(s.seq.pumpCommandKrpm(1) > 20.0f);
+    CHECK(s.runUntil(State::Shutdown, 400));
+    CHECK(s.seq.abortReason() == AbortReason::ContactorFailed);
+    s.run(20);
+    CHECK(s.seq.pumpCommandKrpm(1) == 0.0f);
+    CHECK(s.seq.pumpCommandKrpm(0) > 10.0f);
 }
 
 TEST(switch_interlocks) {

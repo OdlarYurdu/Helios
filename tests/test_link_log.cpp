@@ -63,6 +63,8 @@ struct GroundSink : PacketSink {
     std::vector<Event> eventList;
     uint32_t lastIp = 0;
     uint32_t lastTelemetryIp = 0;
+    uint32_t token = 0;  // the PCU's command token, from its latest Telemetry or Ack
+    bool sawToken = false;
     Telemetry lastTelemetry;
     bool fail = false;
     uint32_t limitsPages = 0;
@@ -78,10 +80,24 @@ struct GroundSink : PacketSink {
         size_t n = 0;
         if (decodeFrame(data, len, h, p, n) != DecodeError::None) { ++bad; return true; }
         if (h.type == MsgType::Telemetry) {
-            if (decodeTelemetry(p, n, lastTelemetry)) { ++telemetry; lastTelemetryIp = ip; } else ++bad;
+            if (decodeTelemetry(p, n, lastTelemetry)) {
+                ++telemetry;
+                lastTelemetryIp = ip;
+                token = lastTelemetry.cmdToken;
+                sawToken = true;
+            } else {
+                ++bad;
+            }
         } else if (h.type == MsgType::Ack) {
             Ack a;
-            if (decodeAck(p, n, a)) { acks.push_back(a); ackIps.push_back(ip); } else ++bad;
+            if (decodeAck(p, n, a)) {
+                acks.push_back(a);
+                ackIps.push_back(ip);
+                token = a.token;
+                sawToken = true;
+            } else {
+                ++bad;
+            }
         } else if (h.type == MsgType::Event) {
             Event e;
             if (decodeEvent(p, n, e)) { ++events; eventList.push_back(e); } else ++bad;
@@ -169,6 +185,9 @@ struct Pad {
         rt.setSdOk(true);  // a card that takes the log, as the firmware reports every tick
     }
 
+    // The token a console would send: from the PCU's latest packet (before the
+    // first one, as a console that has just seen it).
+    uint32_t token() const { return ground.sawToken ? ground.token : rt.commandToken(); }
     void deliver(const uint8_t* b, size_t n, uint32_t ip = kGroundIp) { rt.onDatagram(b, n, ip, ms, ms * 1000u); }
 
     void heartbeat(uint32_t ip = kGroundIp) {
@@ -183,7 +202,7 @@ struct Pad {
         Header h;
         h.seq = groundSeq++;
         h.timeMs = ms;
-        deliver(b, encodeCommand(h, Command{c, arg}, b, sizeof b), ip);
+        deliver(b, encodeCommand(h, Command{c, arg, token()}, b, sizeof b), ip);
         return h.seq;
     }
     // Sends a command and returns the PCU's answer from the Ack.
@@ -512,7 +531,8 @@ TEST(arm_needs_heartbeat_through_the_link) {
 
 // The network may deliver one datagram twice: the PCU answers the copy with
 // the first answer and does not run the command again. A new sequence number,
-// or the same one 2 s later (a restarted console), runs; ABORT always runs.
+// The same bytes 2 s later are a new datagram with an old token: refused
+// (old_command_played_back_later_is_refused). ABORT always runs.
 TEST(repeated_command_datagram_runs_once) {
     Pad p;
     p.run(200);
@@ -520,7 +540,7 @@ TEST(repeated_command_datagram_runs_once) {
     Header h;
     h.seq = p.groundSeq++;
     h.timeMs = p.ms;
-    const size_t n = encodeCommand(h, Command{Cmd::SetStage, 5}, b, sizeof b);
+    const size_t n = encodeCommand(h, Command{Cmd::SetStage, 5, p.token()}, b, sizeof b);
     p.deliver(b, n);
     p.deliver(b, n);  // the copy
     CHECK(p.ground.acks.size() == 2);
@@ -529,17 +549,18 @@ TEST(repeated_command_datagram_runs_once) {
     CHECK(p.rt.duplicateCommands() == 1);
     // ARM, then its copy: the copy is answered Ok (not WrongState), not run.
     h.seq = p.groundSeq++;
-    const size_t na = encodeCommand(h, Command{Cmd::Arm, 0}, b, sizeof b);
+    const size_t na = encodeCommand(h, Command{Cmd::Arm, 0, p.token()}, b, sizeof b);
     p.deliver(b, na);
     CHECK(p.seq.state() == State::Armed);
     p.run(5);
     p.deliver(b, na);
     CHECK(p.ground.acks.back().result == AckResult::Ok && p.rt.duplicateCommands() == 2);
-    // Same sequence number after the 2 s window: a new command (restarted
-    // console), run again: ARM in ARMED is refused.
+    // The same bytes after the 2 s window: not a network copy, and its token
+    // is old (ARM ran since): refused as stale, not run.
     p.run(PcuRuntime::kDuplicateWindowMs + 1);
     p.deliver(b, na);
-    CHECK(p.ground.acks.back().result == AckResult::WrongState && p.rt.duplicateCommands() == 2);
+    CHECK(p.ground.acks.back().result == AckResult::StaleToken && p.rt.duplicateCommands() == 2);
+    CHECK(p.seq.state() == State::Armed);
     // ABORT is never held back, copy or not.
     h.seq = p.groundSeq++;
     const size_t nb = encodeCommand(h, Command{Cmd::Abort, 0}, b, sizeof b);
@@ -547,6 +568,79 @@ TEST(repeated_command_datagram_runs_once) {
     p.deliver(b, nb);
     CHECK(p.rt.duplicateCommands() == 2);
     CHECK(p.seq.state() == State::Safing);
+}
+
+// ------------------------------------------------------- replay guard --
+
+// A command datagram played back later (a capture, a tool, a stuck buffer)
+// carries an old token: refused, not run. Up to protocol v11 the simulator
+// campaign's replay run had an old FIRE accepted 90 s later in READY.
+TEST(old_command_played_back_later_is_refused) {
+    Pad p;
+    CHECK(p.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(p.toReady());
+    uint8_t fire[kMaxPacket];
+    Header h;
+    h.seq = p.groundSeq++;
+    h.timeMs = p.ms;
+    const size_t nf = encodeCommand(h, Command{Cmd::Fire, 0, p.token()}, fire, sizeof fire);
+    p.deliver(fire, nf);
+    CHECK(p.ground.acks.back().result == AckResult::Ok);
+    CHECK(p.seq.state() == State::Terminal);
+    CHECK(p.cmd(Cmd::Hold) == AckResult::Ok);
+    CHECK(p.seq.state() == State::Ready);
+    p.run(PcuRuntime::kDuplicateWindowMs + 1000);
+    p.deliver(fire, nf);  // the same bytes, 3 s later
+    CHECK(p.ground.acks.back().result == AckResult::StaleToken);
+    CHECK(p.ground.acks.back().token == p.rt.commandToken());  // the ack says what is current
+    p.run(200);
+    CHECK(p.seq.state() == State::Ready);
+    CHECK(p.rt.staleCommands() == 1);
+    // The console's own FIRE, with the token it has now, runs.
+    CHECK(p.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(p.seq.state() == State::Terminal);
+    CHECK(p.cmd(Cmd::Abort) == AckResult::Ok);
+    p.card.close(p.log);
+    uint32_t staleLogged = 0;
+    for (const auto& r : p.card.records()) {
+        LogCommand c;
+        if (logDecodeCommand(r, c) && c.cmd.cmd == Cmd::Fire && c.result == AckResult::StaleToken) ++staleLogged;
+    }
+    CHECK(staleLogged == 1);
+}
+
+// Commands that only make the stand safer run with any token; those that
+// start something need the current one, also across a PCU restart.
+TEST(token_needed_to_start_not_to_stop) {
+    Pad p;
+    p.run(100);
+    uint8_t b[kMaxPacket];
+    Header h;
+    auto send = [&](Command c) {
+        h.seq = p.groundSeq++;
+        h.timeMs = p.ms;
+        p.deliver(b, encodeCommand(h, c, b, sizeof b));
+        return p.ground.acks.back().result;
+    };
+    const uint32_t wrong = p.token() ^ 0x5A5A5A5Au;
+    CHECK(send(Command{Cmd::SetOutput, (5u << 1) | 1u, wrong}) == AckResult::StaleToken);  // ON
+    CHECK(send(Command{Cmd::SetOutput, 5u << 1, wrong}) == AckResult::Ok);                 // OFF
+    CHECK(send(Command{Cmd::SetStage, 3, wrong}) == AckResult::StaleToken);
+    CHECK(send(Command{Cmd::Arm, 0, wrong}) == AckResult::StaleToken);
+    CHECK(p.seq.state() == State::Safe);
+    CHECK(send(Command{Cmd::Arm, 0, p.token()}) == AckResult::Ok);
+    CHECK(send(Command{Cmd::Safe, 0, wrong}) == AckResult::Ok);  // disarm
+    CHECK(send(Command{Cmd::Abort, 0, wrong}) == AckResult::Ok);
+    // A new boot, a new seed: a token from before the restart does not match.
+    const uint32_t before = p.token();
+    Pad q;
+    q.rt.seedCommandToken(0x0C0FFEE1u);
+    q.run(100);
+    CHECK(q.token() != before);
+    h.seq = q.groundSeq++;
+    q.deliver(b, encodeCommand(h, Command{Cmd::Arm, 0, before}, b, sizeof b));
+    CHECK(q.ground.acks.back().result == AckResult::StaleToken);
+    CHECK(q.cmd(Cmd::Arm) == AckResult::Ok);
 }
 
 // ------------------------------------------------- second console lock --

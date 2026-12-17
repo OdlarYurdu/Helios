@@ -153,6 +153,7 @@ public:
         plant_.setTankLitres(limits.cfg.tankLitres[0]);
         plant_.refill();
         rt_.setObserver(&printer_);
+        rt_.seedCommandToken(QRandomGenerator::global()->generate());  // as the PCU: new every start
         if (!logDir.isEmpty()) openLog(logDir);
         clock_.start();
     }

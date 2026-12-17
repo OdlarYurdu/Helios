@@ -41,7 +41,9 @@ namespace helios {
 // 10: abort reason VescFault, check::VescOk (layout unchanged).
 // 11: console lock: AckResult::NotOwner, from ARMED to PURGE only the console
 //     that ARMED counts (layout unchanged).
-constexpr uint8_t kProtocolVersion = 11;
+// 12: replay guard: command token in Command, Ack and Telemetry (layout changed),
+//     AckResult::StaleToken.
+constexpr uint8_t kProtocolVersion = 12;
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;
@@ -100,6 +102,9 @@ struct Telemetry {
     uint32_t groupWarn = 0;
     // LOX flow from the LT-06 level fall (cross-check of the calculated FT-14).
     float ft14LevelLps = 0;
+    // The token the next ARM / PRESSURIZE / FIRE / SET STAGE / output ON must
+    // carry (see Command::token). Not in the SD log.
+    uint32_t cmdToken = 0;
     float value[kChannelCount] = {};
     uint8_t status[kChannelCount] = {};  // ChannelStatus
 };
@@ -114,12 +119,32 @@ struct Event {
 struct Command {
     Cmd cmd = Cmd::Abort;
     uint32_t arg = 0;
+    // Replay guard (version 12): the PCU's command token from its latest
+    // Telemetry or Ack. The token changes with every command the PCU runs, so
+    // an old datagram played back later carries a stale one and is refused
+    // (AckResult::StaleToken) when commandNeedsToken().
+    uint32_t token = 0;
 };
+
+// Commands that start something or change the plan need the current token;
+// those that only make the stand safer (ABORT, HOLD, SAFE, an output OFF)
+// run whatever token they carry, so a console never waits to stop.
+inline bool commandNeedsToken(const Command& c) {
+    switch (c.cmd) {
+        case Cmd::Arm:
+        case Cmd::Pressurize:
+        case Cmd::Fire:
+        case Cmd::SetStage: return true;
+        case Cmd::SetOutput: return (c.arg & 1u) != 0;  // ON
+        default: return false;
+    }
+}
 
 struct Ack {
     uint32_t commandSeq = 0;
     Cmd cmd = Cmd::Abort;
     AckResult result = AckResult::Ok;
+    uint32_t token = 0;  // the PCU's command token now (version 12)
 };
 
 // The limits the PCU uses, so the console can draw them without a copy of

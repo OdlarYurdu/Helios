@@ -83,6 +83,8 @@ enum class AckResult : uint8_t {
     NoLog,        // protocol v9. ARM: the SD log is not being written
     NotOwner,     // protocol v11. ARMED .. PURGE: another console ARMED this test
                   // (only its commands run; ABORT runs from any console)
+    StaleToken,   // protocol v12. An old command (played back, or sent before the
+                  // PCU ran another one): not run. Send it again.
 };
 
 const char* ackResultText(AckResult r);

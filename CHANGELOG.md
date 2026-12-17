@@ -4,9 +4,9 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
-Protocol **v11** (console lock, below), SD log format **4** and the settings
-keys as in v0.9.24. Console, simulator and PCU firmware must all be this
-version: a v10 console and a v11 PCU drop each other's packets.
+Protocol **v12** (console lock and replay guard, below), SD log format **4**
+and the settings keys as in v0.9.24. Console, simulator and PCU firmware must
+all be this version: a v11 console and a v12 PCU drop each other's packets.
 From a long run of the simulator (35 scenarios: every fault, the E-stop and
 the switches in every state, packet loss, duplicates, delay, heartbeat gaps,
 wrong commands and garbage during a burn, five tests back to back, a second
@@ -37,6 +37,27 @@ users have reported, checked against this code:
   lock is off, so a backup laptop can take over and send SAFE. The SD log
   names each stranger once per lock. Both tests fail on the old code
   ([PROTOCOL.md](docs/PROTOCOL.md#security-model), [CONSOLE.md](docs/CONSOLE.md#backup-laptop-windows)).
+- **An old command played back no longer runs (protocol v12).** The
+  simulator run replayed a recorded FIRE datagram after a HOLD, and the PCU
+  fired again. Now the PCU sends a command token in its telemetry and acks
+  and draws a new one after every command; ARM, PRESSURIZE, FIRE, SET STAGE
+  and an output ON must carry the current one, or they are refused with the
+  new Ack result 8 *stale token* (counted, and in the SD log). ABORT, HOLD,
+  SAFE and an output OFF need no token. The first token after power-on is
+  random (the chip's fuses and clocks), so yesterday's log cannot be played
+  into today's test. A forger who reads the fiber can still copy the token:
+  that needs a key ([PROTOCOL.md](docs/PROTOCOL.md#security-model)). The three
+  tests fail on the old code; the campaign's replay scenario now passes.
+- **E-stop in a burn: the pumps coast, they are not braked.** The E-stop
+  and the ARM key open K1/K2 in hardware, but the PCU then ran its normal
+  0.4 s ramp-down over CAN: the VESC speed loop brakes, and with no battery
+  connected that energy can only go into the VESC's own capacitor bank
+  (over-voltage, a known way to kill a VESC). Now a pump whose battery is
+  cut (E-stop chain, ARM key, or its own contactor dropped out) gets
+  `SET_CURRENT 0` at once and coasts; the other pump still ramps down into
+  its battery. Both tests fail on the old code. The contactor itself is fine
+  on paper (LEV200: 2000 A break at 320 V; we break ≤ 300 A at 50.4 V).
+  Open item 23 lists the VESC settings and the stand test with a scope.
 - **A dead I2C bus no longer trips the watchdog.** Teensy's Wire waited up to
   16 ms for a free bus and 50 ms for a transfer; a shorted SDA or a hung
   expander on A20/A21 could hold the 1 ms loop past the 57 ms watchdog, so

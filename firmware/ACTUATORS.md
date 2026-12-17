@@ -97,6 +97,12 @@ LP-06 (point levels) and ZT-40 (TVC feedback) are on the AFE chips now
 - Both on CAN1 (isolated transceiver U2), 120 Ω at both ends of the bus. CAN2 is spare.
 - CAN status messages: rate **≥ 50 Hz**, send STATUS 1, 4 and 5.
 - **Timeout 100 ms**, timeout brake current 0: if the Teensy stops talking, the motor is released.
+- Motor → General → Voltage: **maximum input voltage about 56 V** (12S pack, 50.4 V full), so a VESC
+  braking into a bus with no battery stops switching early, far below the 75 V class rating.
+  Current: **battery current max regen** no more than the pack's charge rating (the ramp-down in
+  SHUTDOWN brakes the pumps into the battery). Open item 23 ([docs/OPEN_ITEMS.md](../docs/OPEN_ITEMS.md)).
+- The PCU never brakes a pump whose battery is cut: with the E-stop chain or the ARM key open, or its
+  contactor dropped out, it sends `SET_CURRENT 0` at once instead of the ramp-down (`Sequencer::runState`).
 - Speed set point: `SET_RPM` (ERPM = rpm × pole pairs) at 100 Hz. Below 1 krpm the
   PCU sends `SET_CURRENT 0` (motor coasts) instead of holding 0 rpm.
 - Fault code: polled every 100 ms with `COMM_GET_VALUES_SELECTIVE` (mask bit 15).

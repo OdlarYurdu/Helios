@@ -83,7 +83,13 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
         // stays with the owner; no repeat bookkeeping (ABORT always runs).
         ++foreign_;
         noteForeign(fromIp, nowUs);
-        a.result = c.cmd == Cmd::Abort ? seq_.command(c, nowMs, snap_) : AckResult::NotOwner;
+        if (c.cmd == Cmd::Abort) {
+            a.result = seq_.command(c, nowMs, snap_);
+            rotateToken();
+        } else {
+            a.result = AckResult::NotOwner;
+        }
+        a.token = token_;
         if (observer_ != nullptr) observer_->onCommand(c, a.result, nowMs);
         sendTo(fromIp, nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
         logCommand(nowUs, h.seq, fromIp, c, a.result);
@@ -100,13 +106,30 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
     if (duplicate) {
         ++duplicates_;
         a.result = lastCmdResult_;
+        a.token = token_;
         send(nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
+        return;
+    }
+
+    // Replay guard: a command that starts something must carry the token of
+    // the PCU's latest Telemetry or Ack. The token changes with every command
+    // run, so a datagram played back later (or sent before the console saw
+    // the last answer) is refused, not run; the ack gives the current token.
+    if (commandNeedsToken(c) && c.token != token_) {
+        ++stale_;
+        a.result = AckResult::StaleToken;
+        a.token = token_;
+        if (observer_ != nullptr) observer_->onCommand(c, a.result, nowMs);
+        send(nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
+        logCommand(nowUs, h.seq, fromIp, c, a.result);
         return;
     }
 
     // A command before the first sample (boot) sees an empty snapshot: all
     // inputs off, so anything but ABORT is refused by the interlocks.
     a.result = seq_.command(c, nowMs, snap_);
+    rotateToken();
+    a.token = token_;
     if (c.cmd == Cmd::Arm && a.result == AckResult::Ok) {  // this console owns the test now
         haveOwner_ = true;
         ownerIp_ = fromIp;
@@ -122,6 +145,21 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
     send(nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
 
     logCommand(nowUs, h.seq, fromIp, c, a.result);
+}
+
+void PcuRuntime::seedCommandToken(uint32_t seed) {
+    token_ = seed != 0 ? seed : kDefaultTokenSeed;
+    rotateToken();
+}
+
+void PcuRuntime::rotateToken() {
+    // xorshift32: never 0, a long cycle; no secret (the link is not
+    // authenticated), it only has to change.
+    uint32_t x = token_;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    token_ = x;
 }
 
 void PcuRuntime::logCommand(uint32_t nowUs, uint32_t seq, uint32_t fromIp, const Command& c, AckResult r) {
@@ -162,6 +200,7 @@ void PcuRuntime::fill(Telemetry& t) const {
     uint16_t f = 0;
     if (sdOk_) f |= flag::SdOk;
     t.flags = f;
+    t.cmdToken = token_;
     seq_.fillTelemetry(t);
     t.inputs = snap_.inputs;
     t.actHealth = actHealth_;

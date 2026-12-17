@@ -957,6 +957,13 @@ void MainWindow::onAck(const Ack& a) {
                            "ABORT works from here. After the abort (SAFING) this console can take over and send SAFE.")
                 .arg(cmdName(a.cmd)),
             QStringLiteral("#ff8a80"), Error);
+    } else if (a.result == AckResult::StaleToken) {
+        // Replay guard: the command was older than the PCU's last one (sent
+        // before its answer arrived, or played back). Nothing ran.
+        log(QStringLiteral("PCU refused %1 as an old command (it ran another command just before, or restarted). "
+                           "Nothing happened; check the state and press it again.")
+                .arg(cmdName(a.cmd)),
+            QStringLiteral("#ffcc80"), Error);
     }
 }
 
