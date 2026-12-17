@@ -187,6 +187,13 @@ void PcuRuntime::tick(uint32_t nowMs, uint32_t nowUs, const Snapshot& s) {
         loggedOnce_ = true;
         lastLogMs_ = nowMs;
     }
+    // The first Link record one period after the first tick, however long
+    // setup() took (a time stamp of 0 is not "never": the clock may read
+    // anything at the first tick).
+    if (!statsStarted_) {
+        statsStarted_ = true;
+        lastStatsMs_ = nowMs;
+    }
     if (nowMs - lastStatsMs_ >= cfg_.linkStatsPeriodMs) {
         LogLink l = stats_;
         l.maxHeartbeatGapMs = gapSinceStats_;

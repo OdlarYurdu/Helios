@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 
@@ -18,6 +19,7 @@
 #include "max31865.h"
 #include "adc_scheduler.h"
 #include "sensor_frontend.h"
+#include "time_shift.h"
 #include "../src/pins.h"  // pure constexpr: its static_asserts are checked here too
 #include <vector>
 
@@ -403,14 +405,15 @@ struct Rig {
         return h;
     }
 
-    explicit Rig(bool withDyn = true) : fe(hw(*this, withDyn)) {
+    explicit Rig(bool withDyn = true, uint32_t startMs = 0) : fe(hw(*this, withDyn)), ms(startMs) {
+        clock.us = startMs * 1000u;
         dynBus.adc = &dyn;
         dynBus.volts = [](int in, uint32_t) { return dynRest(in); };
         for (int i = 0; i < kAdcCount; ++i) adcChip[i].volts = midscale(i);
         for (auto& c : rtdChip) c.ohms = 110.0;
         for (auto& c : tcChip) c.tempC = 200.0;
         for (auto& c : lcChip) c.clock = &clock;
-        fe.begin(0);
+        fe.begin(ms);
     }
 
     void stepMs() {
@@ -1049,13 +1052,14 @@ struct DmaRig {
         return h;
     }
 
-    explicit DmaRig(bool s1Present = true) : fe(hw(*this)) {
+    explicit DmaRig(bool s1Present = true, uint32_t startMs = 0) : fe(hw(*this)), ms(startMs) {
+        clock.us = startMs * 1000u;
         adcChip[0].present = s1Present;
         bus.chips = adcChip;
         bus.sched = &sched;
         for (int i = 0; i < kAdcCount; ++i) adcChip[i].volts = midscale(i);
         for (auto& c : rtdChip) c.ohms = 110.0;
-        fe.begin(0);
+        fe.begin(ms);
     }
 
     // One millisecond = 4 conversions (4 kSPS). Each: both DRDY lines fall
@@ -1253,6 +1257,107 @@ TEST(sensor_conditioning_from_the_limits_file) {
     CHECK(defaultCal(ch::VT19_2, l).kind == Conditioning::AccelRms && defaultCal(ch::VT19_2, l).dcLoV == 0.5f);
     CHECK(defaultCal(ch::LT06, l).kind == Conditioning::NotFitted);
     CHECK(defaultCal(ch::WT34, l).kind == Conditioning::LoadCellForce);
+}
+
+
+// ---- Clock wraps (time shift) ----------------------------------------------------
+
+// Every channel's status and a few values, as one row.
+std::string sensorRow(const Snapshot& snap) {
+    std::string r = "st ";
+    for (uint8_t c = 0; c < kChannelCount; ++c) r += static_cast<char>('a' + (snap.status[c] & 0x0F));
+    return r + timeshift::row(" pt03 %.5f tt10 %.4f tt02 %.4f", snap.value[ch::PT03_1], snap.value[ch::TT10_1],
+                              snap.value[ch::TT02]);
+}
+
+// The polled sensor layer, all chips: the ADCs stop (stale) and come back,
+// S1 browns out and is set up again, the AD7606 stops and comes back.
+timeshift::Trace sensorRun(uint32_t startMs) {
+    Rig r(true, startMs);
+    timeshift::Trace t;
+    auto run = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+            r.stepMs();
+            t.push_back(sensorRow(r.snap) + timeshift::row(" n %lu %lu ready %d ref %d", static_cast<unsigned long>(r.fe.adcSamples(0)),
+                                                         static_cast<unsigned long>(r.fe.dynSamples()), r.fe.adcReady(0) ? 1 : 0,
+                                                         r.fe.refValid() ? 1 : 0));
+        }
+    };
+    run(100);
+    r.adcRunning = false;
+    run(40);
+    r.adcRunning = true;
+    run(20);
+    r.adcChip[0].powerOn();
+    r.adcChip[0].pendingSet = false;
+    run(1100);
+    r.dynRunning = false;
+    run(100);
+    r.dynRunning = true;
+    run(100);
+    return t;
+}
+
+TEST(sensor_layer_is_the_same_across_the_clock_wraps) {
+    const timeshift::Trace base = sensorRun(0);
+    // The scenario does what it says: PT-03-1 OK, stale while the ADCs stop,
+    // stale while S1 is set up again, OK at the end.
+    auto pt03 = [&](size_t i) { return static_cast<uint8_t>(base[i][3 + ch::PT03_1] - 'a'); };
+    CHECK(pt03(99) == st(ChannelStatus::Ok));
+    CHECK(pt03(139) == st(ChannelStatus::Stale));
+    CHECK(pt03(200) == st(ChannelStatus::Stale));
+    CHECK(pt03(base.size() - 1) == st(ChannelStatus::Ok));
+    // The wraps: in the ADC stop, in the S1 set-up again, in the AD7606 stop;
+    // micros() (ADS1220 conversion waits) in the S1 set-up and the AD7606 stop.
+    const uint32_t starts[] = {timeshift::msWrapAfter(120), timeshift::msWrapAfter(400), timeshift::msWrapAfter(1300),
+                               timeshift::usWrapAfter(400), timeshift::usWrapAfter(1300)};
+    for (uint32_t s : starts) {
+        const std::string diff = timeshift::firstDifference(base, sensorRun(s), s);
+        if (!diff.empty()) std::printf("    start %lu: %s\n", static_cast<unsigned long>(s), diff.c_str());
+        CHECK(diff.empty());
+    }
+}
+
+// The DMA path: one burst per DRDY; both DRDY lines dead (the loop polls),
+// back, then one line dead.
+timeshift::Trace dmaRun(uint32_t startMs) {
+    DmaRig r(true, startMs);
+    timeshift::Trace t;
+    auto run = [&](int n) {
+        for (int i = 0; i < n; ++i) {
+            r.stepMs();
+            t.push_back(sensorRow(r.snap) + timeshift::row(" b %lu p %lu d %lu x %lu n %lu",
+                                                         static_cast<unsigned long>(r.sched.bursts()),
+                                                         static_cast<unsigned long>(r.sched.polledBursts()),
+                                                         static_cast<unsigned long>(r.sched.delayed()),
+                                                         static_cast<unsigned long>(r.sched.dropped()),
+                                                         static_cast<unsigned long>(r.fe.adcSamples(1))));
+        }
+    };
+    run(300);
+    r.line[0] = r.line[1] = false;
+    run(300);
+    r.line[0] = r.line[1] = true;
+    run(300);
+    r.line[1] = false;
+    run(300);
+    return t;
+}
+
+TEST(dma_reads_are_the_same_across_the_clock_wraps) {
+    const timeshift::Trace base = dmaRun(0);
+    // Both lines dead: the loop's own reads (p) take over.
+    auto polled = [&](size_t i) { return std::strtoul(base[i].c_str() + base[i].find(" p ") + 3, nullptr, 10); };
+    CHECK(polled(299) == 0);
+    CHECK(polled(599) > 200);
+    CHECK(polled(base.size() - 1) == polled(599));  // one line is enough
+    const uint32_t starts[] = {timeshift::usWrapAfter(150), timeshift::usWrapAfter(450), timeshift::usWrapAfter(1000),
+                               timeshift::msWrapAfter(450), timeshift::msWrapAfter(1000)};
+    for (uint32_t s : starts) {
+        const std::string diff = timeshift::firstDifference(base, dmaRun(s), s);
+        if (!diff.empty()) std::printf("    start %lu: %s\n", static_cast<unsigned long>(s), diff.c_str());
+        CHECK(diff.empty());
+    }
 }
 
 }  // namespace

@@ -13,6 +13,7 @@
 #include "helios/limits.h"
 #include "helios/redlines.h"
 #include "servo.h"
+#include "time_shift.h"
 #include "vesc_can.h"
 
 using namespace helios;
@@ -359,11 +360,15 @@ struct Rig {
     Actuators act{hub.port(0), hub.port(1), pwm, port, cfg};
     FakeVesc v1{can1, 1, 7}, v2{can1, 2, 7};
     uint32_t ms = 0;
+    uint32_t start = 0;       // clock at power-on (time-shift tests start near a wrap)
+    bool vescSilent = false;  // the VESCs stop sending STATUS frames
     uint16_t healthEver = 0;
     uint16_t mismatchEver = 0;
     float maxCmdKrpm = 0;
     int32_t maxErpm = 0;
     bool outputsMatched = true;
+
+    explicit Rig(uint32_t startMs = 0) : ms(startMs), start(startMs) {}
 
     static ActuatorConfig makeCfg() {
         ActuatorConfig c;
@@ -386,7 +391,7 @@ struct Rig {
         if (port.bits != seq.outputs()) outputsMatched = false;
         v1.serviceTx();
         v2.serviceTx();
-        if (ms % 20 == 0) {  // VESC status at 50 Hz, speed from ST-12 / ST-19
+        if (!vescSilent && (ms - start) % 20 == 0) {  // VESC status at 50 Hz, speed from ST-12 / ST-19
             v1.sendStatus(snap.value[ch::ST12_1]);
             v2.sendStatus(snap.value[ch::ST19_1]);
         }
@@ -394,7 +399,7 @@ struct Rig {
         const float tvc[2] = {pwmToDeg(0), pwmToDeg(1)};
         plant.step(1, port.bits, pumps, tvc);
         maxCmdKrpm = std::max(maxCmdKrpm, v1.krpm);
-        if (ms > 50) healthEver |= act.health();
+        if (ms - start > 50) healthEver |= act.health();
         mismatchEver |= static_cast<uint16_t>(act.health() & (act::LoxMainMismatch | act::FuelMainMismatch));
         Event e;
         while (seq.popEvent(e)) {
@@ -457,6 +462,78 @@ TEST(actuators_full_burn_through_can_and_pwm) {
     CHECK(r.healthEver == 0);
     CHECK(r.mismatchEver == 0);
     CHECK(r.maxCmdKrpm <= 26.01f);
+}
+
+// The same burn through CAN and PWM from clock 0 and with millis() wrapping
+// in the countdown, in mainstage and inside the VESC STATUS time-out (the
+// VESCs go silent after safing) and in the pre-charge: every millisecond must look the same.
+struct BurnTrace {
+    timeshift::Trace rows;
+    uint32_t fireRow = 0, mainstageRow = 0, silentRow = 0;
+};
+
+BurnTrace burn(uint32_t startMs) {
+    Rig r(startMs);
+    r.plant.setTankLitres(9.0f);
+    BurnTrace t;
+    auto record = [&] {
+        const VescStatus& a = r.act.vesc(0);
+        const VescStatus& b = r.act.vesc(1);
+        t.rows.push_back(timeshift::row(
+            "st %d port %04x pwm %u/%d %u/%d krpm %.3f %.3f health %04x vesc %d%d%d%d %d%d%d%d %.2f %.2f",
+            static_cast<int>(r.seq.state()), static_cast<unsigned>(r.port.bits), static_cast<unsigned>(r.pwm.us[0]),
+            r.pwm.on[0] ? 1 : 0, static_cast<unsigned>(r.pwm.us[1]), r.pwm.on[1] ? 1 : 0, r.v1.krpm, r.v2.krpm,
+            static_cast<unsigned>(r.act.health()), a.online ? 1 : 0, a.tempOk ? 1 : 0, a.voltageOk ? 1 : 0, a.fault,
+            b.online ? 1 : 0, b.tempOk ? 1 : 0, b.voltageOk ? 1 : 0, b.fault, a.krpm, b.krpm));
+    };
+    auto run = [&](uint32_t n) {
+        for (uint32_t i = 0; i < n; ++i) {
+            r.step();
+            record();
+        }
+    };
+    auto until = [&](State s, uint32_t maxMs) {
+        for (uint32_t i = 0; i < maxMs && r.seq.state() != s; ++i) {
+            r.step();
+            record();
+        }
+    };
+    auto cmd = [&](Cmd c, uint32_t arg = 0) {
+        t.rows.push_back(timeshift::row("cmd %d -> %d", static_cast<int>(c), static_cast<int>(r.cmd(c, arg))));
+    };
+    run(10);
+    cmd(Cmd::SetStage, 10);
+    cmd(Cmd::Arm);
+    run(1000);
+    cmd(Cmd::Pressurize);
+    until(State::Ready, 120000);
+    t.fireRow = static_cast<uint32_t>(t.rows.size());
+    cmd(Cmd::Fire);
+    until(State::Mainstage, 15000);
+    t.mainstageRow = static_cast<uint32_t>(t.rows.size());
+    run(500);
+    until(State::Safing, 40000);
+    run(2000);
+    t.silentRow = static_cast<uint32_t>(t.rows.size());
+    r.vescSilent = true;
+    run(400);
+    r.vescSilent = false;
+    run(200);
+    return t;
+}
+
+TEST(burn_through_can_and_pwm_is_the_same_across_the_ms_wrap) {
+    const BurnTrace base = burn(0);
+    CHECK(base.mainstageRow > base.fireRow && base.silentRow > base.mainstageRow);
+    // The silent VESCs must go offline in the base run, or the time-out is not exercised.
+    CHECK(base.rows[base.silentRow + 399].find("vesc 0") != std::string::npos);
+    const uint32_t starts[] = {timeshift::msWrapAfter(300), timeshift::msWrapAfter(base.fireRow + 50), timeshift::msWrapAfter(base.mainstageRow + 200),
+                               timeshift::msWrapAfter(base.silentRow + 100)};
+    for (uint32_t s : starts) {
+        const std::string diff = timeshift::firstDifference(base.rows, burn(s).rows, s);
+        if (!diff.empty()) std::printf("    start %lu: %s\n", static_cast<unsigned long>(s), diff.c_str());
+        CHECK(diff.empty());
+    }
 }
 
 // Both VESCs on one bus: each driver sees only its own status and reply.

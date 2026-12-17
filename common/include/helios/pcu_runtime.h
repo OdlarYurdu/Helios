@@ -138,6 +138,7 @@ private:
     uint32_t lastNotSafeMs_ = 0;
     bool everNotSafe_ = false;
     uint32_t lastStatsMs_ = 0;
+    bool statsStarted_ = false;  // lastStatsMs_ set by the first tick
     uint32_t lastLimitsPageMs_ = 0;
     bool sentLimitsPage_ = false;
     uint8_t nextLimitsPage_ = 0;

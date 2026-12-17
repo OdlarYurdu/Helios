@@ -25,6 +25,8 @@ jobs:
         run: python3 tools/ci/wiring_check.py && python3 tools/ci/wiring_check.py --selftest
       - name: Board schematics match the system schematic and are up to date
         run: python3 tools/boards/boards.py --check
+      - name: Time stamps compared across clock wraps, interrupt-shared variables (time_lint and its planted bugs)
+        run: python3 tools/ci/time_lint.py && python3 tools/ci/time_lint.py --selftest
       - name: Keep the test results
         if: always()
         uses: actions/upload-artifact@v6

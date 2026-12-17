@@ -4,6 +4,31 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
+- **Clock-wrap tests and a time / interrupt lint.** The full-checks kept
+  finding the same two kinds of bug one at a time (a time stamp compared
+  outside a difference, a variable shared with an interrupt); now each kind
+  is checked everywhere on every push.
+  - Time-shift tests (`tests/plant/time_shift.h`): the whole console-driven
+    run (pre-charge, countdown, burn, safing, heartbeat loss), the burn through
+    CAN and PWM (VESC time-outs), the pump speed inputs, the sensor layer (stale,
+    chip reset, AD7606, DMA bursts, dead DRDY), the I/O stages and the watchdog
+    run from clock 0 and again with `millis()` (49.7 days) or `micros()`
+    (71.6 minutes) wrapping inside them; every millisecond must match. Ten
+    planted time bugs (`now >= last + T` in the heartbeat, telemetry,
+    pre-charge, VESC, output verify, ADC stale, DMA poll, pulse, watchdog
+    code) each failed at least one of them.
+  - `tools/ci/time_lint.py` (CI, with `--selftest`): raw time-stamp
+    comparisons, ms/µs mixes, signed time differences, 8/16-bit stamps, a
+    stamp compared with 0, and members written on an interrupt path (from
+    `attachInterrupt` and the DMA callbacks into the drivers) that are not
+    atomic. A deliberate case carries `time-ok:` / `isr-ok:` with the
+    reason: the signed pulse age, `AdcScheduler::current_` and the two
+    DMA rings.
+  - Found and fixed: the SD log's first Link record came at a time that
+    depended on how long `setup()` took (`lastStatsMs_` started at 0 with no
+    "started" flag); the +5V_REF reading counted as invalid for one tick
+    when its sample came in the millisecond the clock read 0
+    (`refLastMs_ != 0` meant "seen"). Each has a test that fails on the old code.
 - **Board schematics: every custom board, part by part** (`hardware/boards/`,
   [README](hardware/boards/README.md)). A5 PCU carrier, A20, A21, the AFE
   boards (one PCB, populations for A11 / A12 / A13 / A17; A16 differential),
