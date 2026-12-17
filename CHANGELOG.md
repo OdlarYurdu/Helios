@@ -9,6 +9,20 @@ Fixes and additions that keep them compatible raise the last number: v0.10.1,
 v0.10.2. Changes are collected under *Unreleased* and released together when
 needed, not after every merge.
 
+## Unreleased
+
+Compatible with v0.10.0 (protocol v12, SD log format 4, settings keys
+unchanged): only the console changed.
+
+- **The console follows a PCU restart it could not see.** If the PCU
+  restarted within its first seconds, its clock went back less than 1 s and
+  the console saw no restart; it kept the old command token until the new
+  boot's packet count passed the old one, so ARM, FIRE and the others were
+  refused for a few seconds as "an old command". The console now takes the
+  token from any packet more than 64 behind the newest (a fiber reorders a
+  few at most): that is a new boot. Found in the v0.10.0 full check; the test
+  fails on the old rule (`CommandTokenTracker` in `protocol.h`).
+
 ## v0.10.0 — 17 Dec — Protocol v12: one console per test, replay guard, E-stop pump release, I2C budget
 
 Protocol **v12** (console lock and replay guard, below), SD log format **4**
