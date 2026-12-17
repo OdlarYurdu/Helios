@@ -61,6 +61,16 @@ struct Header {
     uint32_t timeMs = 0;
 };
 
+// The sender restarted: its time since boot (Header::timeMs) went back by more
+// than kRestartBackMs. Modular, so the 49.7-day wrap of the counter is not a
+// restart, and a packet the network delayed a little is not either. The
+// console uses it to tell a PCU restart (brown-out, crash) from a link drop.
+constexpr uint32_t kRestartBackMs = 1000;
+inline bool senderRestarted(uint32_t lastMs, uint32_t nowMs) {
+    const uint32_t back = lastMs - nowMs;
+    return back > kRestartBackMs && back < 0x80000000u;
+}
+
 struct Telemetry {
     State state = State::Safe;
     AbortReason abortReason = AbortReason::None;

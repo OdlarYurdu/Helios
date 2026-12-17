@@ -70,6 +70,10 @@ void Link::receive() {
             emit versionMismatch(static_cast<uint8_t>(data[2]));
         }
         if (err != DecodeError::None) continue;
+        // Every PCU packet carries its time since boot: going back = restart.
+        if (havePcuMs_ && senderRestarted(lastPcuMs_, h.timeMs)) emit pcuRestarted(lastPcuMs_, h.timeMs);
+        havePcuMs_ = true;
+        lastPcuMs_ = h.timeMs;
         switch (h.type) {
             case MsgType::Telemetry: {
                 Telemetry t;

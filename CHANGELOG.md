@@ -2,6 +2,31 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
+## Unreleased
+
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.24.
+From a long run of the simulator (35 scenarios: every fault, the E-stop and
+the switches in every state, packet loss, duplicates, delay, heartbeat gaps,
+wrong commands and garbage during a burn, five tests back to back, a second
+console, a 20-minute soak) and from failures other Teensy, Qt and Windows
+users have reported, checked against this code:
+
+- **The console says when the PCU restarted.** Every PCU packet carries its
+  time since boot; when it goes back by more than 1 s (a power dip, a crash, a
+  reset) the event log gets an error line. Before, a restart in a test looked
+  like a short LINK DOWN and then SAFE with no abort reason. The 49.7-day wrap
+  and a delayed packet do not count (`senderRestarted`, tested).
+- **The PCU logs why it restarted.** At boot the firmware writes the Teensy's
+  reset cause (power-on, crash, internal watchdog, overheating), the
+  CrashReport after a fault and the chip temperature to Serial and the SD log
+  ([SDLOG.md](docs/SDLOG.md#how-it-is-written-teensy-41)). Before, a restart in
+  a test left no trace of its cause.
+- **The log decoder on Windows opens paths with ə, ş, ı.** Windows gave
+  `helios1-logdecode.exe` such letters as `?` (the narrow `argv` and `fopen`
+  use the ANSI code page), so a log under `C:\Users\Həsən\` or in a folder
+  named in Azerbaijani was "not found". A manifest now gives it UTF-8; the
+  Windows CI writes a file into `Həsən ı ş` to check it.
+
 ## v0.9.24 — 17 Dec — Board schematics, eight timing fixes, clock-wrap tests
 
 Protocol **v10**, SD log format **4** and the settings keys as in v0.9.23. The

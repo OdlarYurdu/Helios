@@ -37,6 +37,19 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
 
+      # A folder with Azerbaijani letters (outside the ANSI code page): the
+      # log decoder must still write and read there (its UTF-8 manifest).
+      - name: Non-ASCII path (log decoder)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "Həsən ı ş"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $file = Join-Path $dir "limits ə.txt"
+          & build/Release/helios1-logdecode.exe --write-limits $file
+          if ($LASTEXITCODE -ne 0) { Write-Error "helios1-logdecode failed on $file"; exit 1 }
+          if (-not (Test-Path -LiteralPath $file)) { Write-Error "no file at $file"; exit 1 }
+          Write-Host "written: $file ($((Get-Item -LiteralPath $file).Length) bytes)"
+
       - name: Package
         shell: pwsh
         run: |
