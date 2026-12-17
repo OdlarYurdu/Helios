@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.23 (16 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
+first, then the files it points to. State as of **v0.9.24 (17 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -309,7 +309,7 @@ that window; the test fails on the old code.
 
 ---
 
-## 4. Software state (v0.9.23)
+## 4. Software state (v0.9.24)
 
 ### 4.1 Firmware architecture
 
@@ -515,6 +515,17 @@ that window; the test fails on the old code.
   without the wait); HEL1-ELEC-002 Rev C.5; PS4 in the sensor list. 278 tests.
   Protocol v10, log format 4, settings keys unchanged. (v0.9.22 is the same
   code released without the version bump: it calls itself 0.9.21.)
+- **v0.9.24:** board schematics for every custom board, part by part
+  (`hardware/boards/`, `tools/boards/boards.py --check` in CI; A20 output
+  pull-downs, 74HCT541, PS4 B0509S + LP2985-50, A21 WDT_OK on the logic cable,
+  A5 pull-ups and SPI source resistors, AFE short protection); eight timing
+  fixes from the hydrogen full-checks (sequencer: two transitions on one tick,
+  fuel main lag before PURGE; VESC STATUS 4/5 time-outs; ADC scheduler
+  35.8-minute stall and double burst; pulse input clock wraps; open-load bit);
+  whole runs also across the `millis()` / `micros()` wraps
+  (`tests/plant/time_shift.h`) and `tools/ci/time_lint.py` in CI, which found
+  the Link record start and the +5V_REF "0 = never" stamp. 295 tests.
+  Protocol v10, log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 

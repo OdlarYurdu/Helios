@@ -2,7 +2,11 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+## v0.9.24 — 17 Dec — Board schematics, eight timing fixes, clock-wrap tests
+
+Protocol **v10**, SD log format **4** and the settings keys as in v0.9.23. The
+Teensy firmware changed (timing fixes below); build the boards from
+`hardware/boards/` after the bench checks in its README.
 
 - **Clock-wrap tests and a time / interrupt lint.** The full-checks kept
   finding the same two kinds of bug one at a time (a time stamp compared
