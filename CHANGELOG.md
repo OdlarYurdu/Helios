@@ -2,7 +2,14 @@
 
 What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
-## Unreleased
+Version numbers (from v0.10.0, team decision 17 Dec): the middle number goes
+up when an older console, simulator or PCU firmware no longer works with the
+new one (protocol, SD log format or settings keys changed): v0.10.0, v0.11.0.
+Fixes and additions that keep them compatible raise the last number: v0.10.1,
+v0.10.2. Changes are collected under *Unreleased* and released together when
+needed, not after every merge.
+
+## v0.10.0 — 17 Dec — Protocol v12: one console per test, replay guard, E-stop pump release, I2C budget
 
 Protocol **v12** (console lock and replay guard, below), SD log format **4**
 and the settings keys as in v0.9.24. Console, simulator and PCU firmware must
