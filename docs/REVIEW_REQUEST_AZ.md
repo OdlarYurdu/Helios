@@ -47,7 +47,7 @@ Testlər PC-də, saxta (fake) çiplərlə və sadə stend modeli ilə işləyir.
 | Firmware giriş nöqtəsi, pin xəritəsi | `firmware/src/main.cpp`, `firmware/src/pins.h` |
 | Çip drayverləri (ADS131M08, AD7606, ADS1220, MAX31865/31856, TCA9555, ADS7828, VESC) | `firmware/drivers/` |
 | Sensor və aktuator qeydləri | `firmware/SENSORS.md`, `firmware/ACTUATORS.md`, `firmware/BENCH.md` |
-| Testlər | `tests/`, `firmware/test/` (312 test, 12 proqram); nəyi yoxlayır, nəyi yoxlaya bilmir: `docs/TESTS.md`; hər təhlükəsizlik tələbi → mənbə → kod → test → bench: `docs/TRACEABILITY.md` |
+| Testlər | `tests/`, `firmware/test/` (316 test, 12 proqram); nəyi yoxlayır, nəyi yoxlaya bilmir: `docs/TESTS.md`; hər təhlükəsizlik tələbi → mənbə → kod → test → bench: `docs/TRACEABILITY.md` |
 | Naqil sxemi (KiCad, 11 vərəq) | `hardware/wiring/*.kicad_sch`, PDF: `hardware/HELIOS1_wiring_schematic_RevB5.pdf` |
 | ERC hesabatı | `hardware/wiring/erc/erc_B5.rpt`; sxem ↔ kod: `tools/ci/wiring_check.py` (CI) |
 | Elektronika sənədi (EN + AZ) | `docs/electronics/HEL1-ELEC-002_RevC5_EN.md` / `_AZ.md` (+ .docx, .pdf) |
@@ -67,7 +67,7 @@ ctest --test-dir build
 | Yoxlama | Nəticə |
 |---|---|
 | Təmiz build: `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` | 0 xəbərdarlıq |
-| 12 test proqramı (312 test), adi rejimdə və AddressSanitizer + UBSan ilə | hamısı keçdi |
+| 12 test proqramı (316 test), adi rejimdə və AddressSanitizer + UBSan ilə | hamısı keçdi |
 | clang-tidy 18 (`clang-analyzer-*`, `bugprone-*`) | real problem yoxdur (aşağıya bax) |
 | Fuzz: link, ayar faylı və SD log dekoderləri (ctest-də mutasiya testləri, CI-də libFuzzer hər biri 60 s, ASan + UBSan ilə) | bir səhv tapıldı və v0.9.14-də düzəldildi (`redline.states` açarı), indi təmizdir |
 | KiCad 10 ERC, `--severity-all` | 0 xəta, 0 xəbərdarlıq |

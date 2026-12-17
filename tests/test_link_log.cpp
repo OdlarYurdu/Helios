@@ -91,7 +91,7 @@ struct GroundSink : PacketSink {
             if (decodeAck(p, n, a)) {
                 acks.push_back(a);
                 ackIps.push_back(ip);
-                tokens.take(a.token, h.seq);
+                tokens.takeAck(a, h.seq, true);  // every ack answers this console's command
             } else {
                 ++bad;
             }
@@ -666,6 +666,61 @@ TEST(token_follows_a_pcu_restart_the_console_did_not_see) {
     CHECK(t.token == 4);
     t.take(5, 0xFFFFFFF0u);  // just before the 2^32 wrap of the new count: behind
     CHECK(t.token == 4);
+}
+
+// The PCU restarts in its first second, after 64 packets or fewer: the new
+// boot's first packets look like reordered ones and are passed over, and the
+// console still has the old token. The PCU's StaleToken answer to the
+// console's own command carries its token now; the console takes it, so one
+// press is refused and the next goes through. Up to the v0.10.1 full check
+// the answer was passed over too, until the new count passed the old one.
+TEST(token_follows_an_early_pcu_restart_after_one_refusal) {
+    Pad a;
+    a.run(300);
+    CHECK(a.ground.tokens.have);
+    CHECK(a.ground.tokens.seq > 3 && a.ground.tokens.seq <= kTokenReorderWindow);
+    Pad b(200);  // the same PCU after the restart: new seed, count from 0
+    b.rt.seedCommandToken(0x0BADF00Du);
+    CHECK(!senderRestarted(a.ms, b.ms));  // invisible from the clock
+    b.ground.tokens = a.ground.tokens;    // the same console
+    b.run(40);
+    CHECK(b.ground.tokens.token != b.rt.commandToken());
+    CHECK(b.cmd(Cmd::SetStage, 5) == AckResult::StaleToken);
+    CHECK(b.ground.tokens.token == b.rt.commandToken());
+    CHECK(b.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+}
+
+// CommandTokenTracker at its edges.
+TEST(token_tracker_edges) {
+    CommandTokenTracker t;
+    t.take(1, 100);
+    t.take(2, 100 - kTokenReorderWindow);  // 64 behind: reordered, passed over
+    CHECK(t.token == 1);
+    t.take(3, 100 - kTokenReorderWindow - 1);  // 65 behind: a new boot
+    CHECK(t.token == 3 && t.seq == 35);
+    CommandTokenTracker w;
+    w.take(4, 0xFFFFFFFEu);
+    w.take(5, 1);  // newer, across the 2^32 wrap
+    CHECK(w.token == 5 && w.seq == 1);
+    t.forget();  // a restart seen from the clock: the next packet counts, whatever its seq
+    t.take(6, 0xFFFFFFF0u);
+    CHECK(t.have && t.token == 6);
+    // Acks: a StaleToken answer to this console's own command is the token now.
+    CommandTokenTracker k;
+    k.take(1, 40);
+    Ack ack;
+    ack.result = AckResult::Ok;
+    ack.token = 7;
+    k.takeAck(ack, 3, true);  // an Ok answer 37 behind: reordered, passed over
+    CHECK(k.token == 1);
+    ack.result = AckResult::StaleToken;
+    k.takeAck(ack, 3, false);  // not an answer this console waits for
+    CHECK(k.token == 1);
+    k.takeAck(ack, 3, true);
+    CHECK(k.token == 7 && k.seq == 3);
+    ack.token = 8;
+    k.takeAck(ack, 4, true);  // newer: taken as any packet
+    CHECK(k.token == 8);
 }
 
 // ------------------------------------------------- second console lock --

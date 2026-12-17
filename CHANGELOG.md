@@ -12,7 +12,8 @@ needed, not after every merge.
 ## Unreleased
 
 Compatible with v0.10.0 (protocol v12, SD log format 4, settings keys
-unchanged): only the console changed.
+unchanged), but the console **and the PCU firmware** changed: flash the PCU
+too.
 
 - **The console follows a PCU restart it could not see.** If the PCU
   restarted within its first seconds, its clock went back less than 1 s and
@@ -32,6 +33,29 @@ unchanged): only the console changed.
   pumps take the normal 0.4 s ramp-down into the battery. The test fails on
   the old code. (The abort reason is still *safety chain open*, as before;
   the console shows *input stage (A21) not answering* beside it.)
+- **A cut seen once stays seen** (v0.10.1 full check, found by Claude and
+  five review agents). A real E-stop in a burn, then A21 lost a moment later
+  (the contactors breaking the pump current is a likely moment for an I2C
+  error): the lost A21 hid the cut again, and the pumps, released at the
+  E-stop, were braked into the open contactors (up to 24 krpm asked for
+  20 ms after the E-stop). Now a pump released because its battery was cut
+  stays released until SAFE or the next ARM. The test fails on the old code.
+- **A20 lost: the contactors count as dropped out** (v0.10.1 full check,
+  found by the architect agent). A20 and A21 share the I2C bus, so a bus
+  fault loses both: DO_EN low opens K1/K2 in hardware, but with A21 lost the
+  PCU did not see it and braked the pumps into the open contactors for the
+  whole 0.4 s; with A21 answering, for 200 ms until the aux contacts were
+  missed (this part was there before). K1/K2 also stayed asked for, so A20
+  answering again before SAFING closed them without the pre-charge. Now
+  `setOutputStageOk(false)` (A20 lost or the watchdog latch) takes a closed
+  contactor for dropped out at once: its pump is released and it is not
+  asked for again before SAFE. The test fails on the old code.
+- **The console follows a restart in the PCU's first second too.** After 64
+  PCU packets or fewer the new boot's first packets look like reordered ones
+  and the token rule above passes over them. The PCU's *stale token* answer
+  to the console's own command now gives the console the token, so one press
+  is refused and the next goes through (it waited for the new count to pass
+  the old one). The test fails on the old rule (`CommandTokenTracker::takeAck`).
 
 ## v0.10.0 — 17 Dec — Protocol v12: one console per test, replay guard, E-stop pump release, I2C budget
 

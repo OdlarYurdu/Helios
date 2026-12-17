@@ -119,8 +119,8 @@ struct Event {
 struct Command {
     Cmd cmd = Cmd::Abort;
     uint32_t arg = 0;
-    // Replay guard (version 12): the PCU's command token from its latest
-    // Telemetry or Ack. The token changes with every command the PCU runs, so
+    // Replay guard (version 12): the PCU's command token from its newest
+    // Telemetry or Ack (CommandTokenTracker). The token changes with every command the PCU runs, so
     // an old datagram played back later carries a stale one and is refused
     // (AckResult::StaleToken) when commandNeedsToken().
     uint32_t token = 0;
@@ -129,28 +129,6 @@ struct Command {
 // Commands that start something or change the plan need the current token;
 // those that only make the stand safer (ABORT, HOLD, SAFE, an output OFF)
 // run whatever token they carry, so a console never waits to stop.
-// The console's copy of the PCU's command token, kept from the newest PCU
-// packet by its sequence number: a Telemetry reordered behind a newer Ack must
-// not bring back an older token. A packet more than kTokenReorderWindow behind
-// is not a reordered one (a fiber reorders a few packets at most): the PCU has
-// restarted and counts from 0 again. That also covers a restart the console
-// cannot see from the clock (one in the PCU's first seconds, less than
-// kRestartBackMs back, see senderRestarted).
-constexpr uint32_t kTokenReorderWindow = 64;
-struct CommandTokenTracker {
-    bool have = false;
-    uint32_t token = 0;
-    uint32_t seq = 0;  // the PCU packet that gave it
-    void forget() { have = false; }
-    void take(uint32_t newToken, uint32_t pcuSeq) {
-        const uint32_t behind = seq - pcuSeq;  // modular: a newer packet is "far behind"
-        if (have && behind != 0 && behind <= kTokenReorderWindow) return;
-        have = true;
-        token = newToken;
-        seq = pcuSeq;
-    }
-};
-
 inline bool commandNeedsToken(const Command& c) {
     switch (c.cmd) {
         case Cmd::Arm:
@@ -167,6 +145,38 @@ struct Ack {
     Cmd cmd = Cmd::Abort;
     AckResult result = AckResult::Ok;
     uint32_t token = 0;  // the PCU's command token now (version 12)
+};
+
+// The console's copy of the PCU's command token, kept from the newest PCU
+// packet by its sequence number: a Telemetry reordered behind a newer Ack must
+// not bring back an older token. A packet more than kTokenReorderWindow behind
+// is not a reordered one (a fiber reorders a few packets at most): the PCU has
+// restarted and counts from 0 again. That covers a restart the console cannot
+// see from the clock (kRestartBackMs or less back, see senderRestarted) once
+// the old boot had sent more than 64 packets. After fewer (a restart in the
+// PCU's first second) its first packets look reordered; the PCU's StaleToken
+// answer to the console's own command then carries the token (takeAck), so
+// one press is refused and the next goes through.
+constexpr uint32_t kTokenReorderWindow = 64;
+struct CommandTokenTracker {
+    bool have = false;
+    uint32_t token = 0;
+    uint32_t seq = 0;  // the PCU packet that gave it
+    void forget() { have = false; }
+    void take(uint32_t newToken, uint32_t pcuSeq) {
+        const uint32_t behind = seq - pcuSeq;  // modular: a newer packet is "far behind"
+        if (have && behind != 0 && behind <= kTokenReorderWindow) return;
+        have = true;
+        token = newToken;
+        seq = pcuSeq;
+    }
+    // An Ack. ownCommand: it answers a command this console sent and still
+    // waits for. A StaleToken answer to it is the PCU's token now, whatever
+    // its sequence number says.
+    void takeAck(const Ack& a, uint32_t pcuSeq, bool ownCommand) {
+        if (ownCommand && a.result == AckResult::StaleToken) have = false;
+        take(a.token, pcuSeq);
+    }
 };
 
 // The limits the PCU uses, so the console can draw them without a copy of

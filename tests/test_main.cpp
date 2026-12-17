@@ -965,6 +965,78 @@ TEST(input_stage_lost_in_a_burn_ramps_the_pumps_down) {
     CHECK(!(s.seq.outputs() & (bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR))));
 }
 
+// A real E-stop in a burn, then A21 lost a moment later (the contactors
+// breaking the pump current is a likely moment for an I2C error). The PCU saw
+// the cut: the pumps stay released for the rest of the test. Up to the
+// v0.10.1 full check the lost A21 hid the cut again and the pumps were braked
+// into the open contactors (up to 24 krpm asked for 20 ms after the E-stop).
+TEST(estop_then_input_stage_lost_keeps_the_pumps_released) {
+    for (const uint32_t gapMs : {1u, 20u, 150u}) {
+        Stand s;
+        CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+        CHECK(s.toReady());
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+        CHECK(s.runUntil(State::Mainstage, 20000));
+        s.run(300);
+        s.plant.setSwitch(in::SAFE_CHAIN, false);
+        s.step();
+        CHECK(s.seq.state() == State::Shutdown);
+        CHECK(s.seq.pumpCommandKrpm(0) == 0.0f && s.seq.pumpCommandKrpm(1) == 0.0f);
+        s.run(gapMs);
+        s.seq.setInputStageOk(false);
+        s.tweak = [](Snapshot& sn, State) { sn.inputs = 0; };
+        bool released = true;
+        for (int i = 0; i < 400 && s.seq.state() == State::Shutdown; ++i) {
+            s.step();
+            if (s.seq.pumpCommandKrpm(0) != 0.0f || s.seq.pumpCommandKrpm(1) != 0.0f) released = false;
+        }
+        CHECK(released);
+    }
+}
+
+// The I2C bus fails in a burn: A20 is lost (DO_EN low, so K1/K2 open in
+// hardware), alone or with A21 on the same bus. The PCU knows the contactors
+// are off: the pumps are released at once, and K1/K2 are not asked for again,
+// so they cannot close without the pre-charge when A20 answers before SAFING.
+// Up to the v0.10.1 full check the pumps were braked into the open contactors
+// (for 200 ms with A21 answering, for the whole ramp-down with A21 lost) and
+// K1/K2 stayed asked for.
+TEST(output_stage_lost_in_a_burn_releases_the_pumps_and_the_contactors) {
+    for (int with21 = 0; with21 < 2; ++with21) {
+        Stand s;
+        CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+        CHECK(s.toReady());
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+        CHECK(s.runUntil(State::Mainstage, 20000));
+        s.run(300);
+        if (with21) s.tweak = [](Snapshot& sn, State) { sn.inputs = 0; };
+        const uint16_t k = static_cast<uint16_t>(bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR) |
+                                                 bit(out::KP1_PRECHARGE) | bit(out::KP2_PRECHARGE));
+        bool released = true, kOff = true;
+        for (int i = 0; i < 300; ++i) {  // main.cpp reports it every tick while it is lost
+            s.seq.setOutputStageOk(false, s.ms);
+            s.seq.setInputStageOk(with21 == 0);
+            s.step();
+            if (s.seq.pumpCommandKrpm(0) != 0.0f || s.seq.pumpCommandKrpm(1) != 0.0f) released = false;
+            if (s.seq.outputs() & k) kOff = false;
+        }
+        CHECK(s.seq.abortReason() == AbortReason::OutputStageLost);
+        CHECK(released);
+        CHECK(kOff);
+        // A20 answers again, A21 (if lost) does not: nothing closes.
+        for (int i = 0; i < 500; ++i) {
+            s.seq.setOutputStageOk(true, s.ms);
+            s.seq.setInputStageOk(with21 == 0);
+            s.step();
+            if (s.seq.outputs() & k) kOff = false;
+            if (s.seq.pumpCommandKrpm(0) != 0.0f || s.seq.pumpCommandKrpm(1) != 0.0f) released = false;
+        }
+        CHECK(released);
+        CHECK(kOff);
+        CHECK(s.seq.state() != State::Safe);  // SAFE still needs the operator
+    }
+}
+
 // K2 drops out in a burn: PU2 has no battery and is released; PU1 still
 // has its own and ramps down as usual.
 TEST(lost_contactor_releases_only_its_own_pump) {

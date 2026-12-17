@@ -23,8 +23,9 @@
 // act::OutputFault.
 //
 // InputStage reads A21 when DIO_INT is low and at least every pollMs. When it
-// stops answering every input reads off (the safe side: E-stop chain, ARM
-// key open) and act::InputsLost is set.
+// stops answering every input reads off (the interlocks refuse and a
+// running test aborts) and act::InputsLost is set; the sequencer takes them
+// as unknown, not open, for the contactors and pumps (setInputStageOk).
 //
 // No Arduino, no heap: the host tests drive it through a fake bus.
 #pragma once
