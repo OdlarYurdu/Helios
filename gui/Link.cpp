@@ -41,18 +41,10 @@ quint32 Link::sendCommand(Cmd cmd, quint32 arg) {
     Header h;
     h.seq = txSeq_++;
     h.timeMs = static_cast<uint32_t>(clock_.elapsed());
-    const size_t n = encodeCommand(h, Command{cmd, arg, token_}, buf, sizeof buf);
+    const size_t n = encodeCommand(h, Command{cmd, arg, tokens_.token}, buf, sizeof buf);
     sock_.writeDatagram(reinterpret_cast<const char*>(buf), static_cast<qint64>(n), pcu_, pcuPort_);
     pending_.insert(h.seq, Pending{cmd, clock_.elapsed()});
     return h.seq;
-}
-
-void Link::takeToken(quint32 token, quint32 pcuSeq) {
-    // A packet older than the one that gave the token (reordered) keeps it.
-    if (haveToken_ && static_cast<qint32>(pcuSeq - tokenSeq_) < 0) return;
-    haveToken_ = true;
-    token_ = token;
-    tokenSeq_ = pcuSeq;
 }
 
 void Link::sendHeartbeat() {
@@ -80,7 +72,7 @@ void Link::receive() {
         if (err != DecodeError::None) continue;
         // Every PCU packet carries its time since boot: going back = restart.
         if (havePcuMs_ && senderRestarted(lastPcuMs_, h.timeMs)) {
-            haveToken_ = false;  // a new boot counts its packets from 0 again
+            tokens_.forget();  // a new boot counts its packets from 0 again
             emit pcuRestarted(lastPcuMs_, h.timeMs);
         }
         havePcuMs_ = true;
@@ -94,7 +86,7 @@ void Link::receive() {
                     up_ = true;
                     emit linkChanged(true);
                 }
-                takeToken(t.cmdToken, h.seq);
+                tokens_.take(t.cmdToken, h.seq);
                 emit telemetryReceived(t, h.timeMs);
                 break;
             }
@@ -107,7 +99,7 @@ void Link::receive() {
                 Ack a;
                 if (!decodeAck(p, n, a)) break;
                 pending_.remove(a.commandSeq);
-                takeToken(a.token, h.seq);
+                tokens_.take(a.token, h.seq);
                 emit ackReceived(a);
                 break;
             }

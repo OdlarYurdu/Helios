@@ -63,8 +63,7 @@ struct GroundSink : PacketSink {
     std::vector<Event> eventList;
     uint32_t lastIp = 0;
     uint32_t lastTelemetryIp = 0;
-    uint32_t token = 0;  // the PCU's command token, from its latest Telemetry or Ack
-    bool sawToken = false;
+    CommandTokenTracker tokens;  // the PCU's command token, as the console keeps it
     Telemetry lastTelemetry;
     bool fail = false;
     uint32_t limitsPages = 0;
@@ -83,8 +82,7 @@ struct GroundSink : PacketSink {
             if (decodeTelemetry(p, n, lastTelemetry)) {
                 ++telemetry;
                 lastTelemetryIp = ip;
-                token = lastTelemetry.cmdToken;
-                sawToken = true;
+                tokens.take(lastTelemetry.cmdToken, h.seq);
             } else {
                 ++bad;
             }
@@ -93,8 +91,7 @@ struct GroundSink : PacketSink {
             if (decodeAck(p, n, a)) {
                 acks.push_back(a);
                 ackIps.push_back(ip);
-                token = a.token;
-                sawToken = true;
+                tokens.take(a.token, h.seq);
             } else {
                 ++bad;
             }
@@ -187,7 +184,7 @@ struct Pad {
 
     // The token a console would send: from the PCU's latest packet (before the
     // first one, as a console that has just seen it).
-    uint32_t token() const { return ground.sawToken ? ground.token : rt.commandToken(); }
+    uint32_t token() const { return ground.tokens.have ? ground.tokens.token : rt.commandToken(); }
     void deliver(const uint8_t* b, size_t n, uint32_t ip = kGroundIp) { rt.onDatagram(b, n, ip, ms, ms * 1000u); }
 
     void heartbeat(uint32_t ip = kGroundIp) {
@@ -641,6 +638,34 @@ TEST(token_needed_to_start_not_to_stop) {
     q.deliver(b, encodeCommand(h, Command{Cmd::Arm, 0, before}, b, sizeof b));
     CHECK(q.ground.acks.back().result == AckResult::StaleToken);
     CHECK(q.cmd(Cmd::Arm) == AckResult::Ok);
+}
+
+// The PCU restarts in its first seconds: its clock goes back less than
+// kRestartBackMs, so the console sees no restart, but the packet count starts
+// at 0 again. Up to v0.10.0 the console kept the old token until the new
+// count passed the old one (seconds of "old command, press again").
+TEST(token_follows_a_pcu_restart_the_console_did_not_see) {
+    Pad a;
+    a.run(2000);
+    CHECK(a.ground.tokens.seq > kTokenReorderWindow);
+    Pad b(1200);  // the same PCU after the restart: new seed, count from 0
+    b.rt.seedCommandToken(0x0BADF00Du);
+    CHECK(!senderRestarted(a.ms, b.ms));  // invisible from the clock
+    b.ground.tokens = a.ground.tokens;    // the same console
+    b.run(100);
+    CHECK(b.ground.tokens.token == b.rt.commandToken());
+    CHECK(b.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+    // A packet a few behind the newest (reordered) keeps the newer token.
+    CommandTokenTracker t;
+    t.take(1, 100);
+    t.take(2, 98);
+    CHECK(t.token == 1);
+    t.take(3, 101);
+    CHECK(t.token == 3);
+    t.take(4, 3);  // far behind: a new boot
+    CHECK(t.token == 4);
+    t.take(5, 0xFFFFFFF0u);  // just before the 2^32 wrap of the new count: behind
+    CHECK(t.token == 4);
 }
 
 // ------------------------------------------------- second console lock --

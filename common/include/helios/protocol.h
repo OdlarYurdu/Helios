@@ -129,6 +129,28 @@ struct Command {
 // Commands that start something or change the plan need the current token;
 // those that only make the stand safer (ABORT, HOLD, SAFE, an output OFF)
 // run whatever token they carry, so a console never waits to stop.
+// The console's copy of the PCU's command token, kept from the newest PCU
+// packet by its sequence number: a Telemetry reordered behind a newer Ack must
+// not bring back an older token. A packet more than kTokenReorderWindow behind
+// is not a reordered one (a fiber reorders a few packets at most): the PCU has
+// restarted and counts from 0 again. That also covers a restart the console
+// cannot see from the clock (one in the PCU's first seconds, less than
+// kRestartBackMs back, see senderRestarted).
+constexpr uint32_t kTokenReorderWindow = 64;
+struct CommandTokenTracker {
+    bool have = false;
+    uint32_t token = 0;
+    uint32_t seq = 0;  // the PCU packet that gave it
+    void forget() { have = false; }
+    void take(uint32_t newToken, uint32_t pcuSeq) {
+        const uint32_t behind = seq - pcuSeq;  // modular: a newer packet is "far behind"
+        if (have && behind != 0 && behind <= kTokenReorderWindow) return;
+        have = true;
+        token = newToken;
+        seq = pcuSeq;
+    }
+};
+
 inline bool commandNeedsToken(const Command& c) {
     switch (c.cmd) {
         case Cmd::Arm:
