@@ -72,6 +72,14 @@ public:
     void setOutputStageOk(bool ok, uint32_t nowMs);
     bool outputStageOk() const { return outputStageOk_; }
 
+    // The PCU's input stage (A21) answers. false: every input reads as off,
+    // but nothing was switched off (A21 runs from 24V_AUX and +5V, not from
+    // behind the E-stop). The switch watch still aborts (an unknown E-stop
+    // chain is an open one), but the contactors are not taken for dropped out
+    // and the pumps ramp down into their battery instead of being released.
+    void setInputStageOk(bool ok) { inputStageOk_ = ok; }
+    bool inputStageOk() const { return inputStageOk_; }
+
     // The SD log is being written (the firmware tells PcuRuntime every
     // tick). Without it ARM is refused (AckResult::NoLog); lost in ARMED ..
     // TERMINAL it is a cold abort (AbortReason::SdLogLost), nothing has
@@ -193,6 +201,7 @@ private:
     uint32_t manualOnMs_[16] = {};
     void manualOff(uint16_t bits, ManualOffReason why);
     bool outputStageOk_ = true;
+    bool inputStageOk_ = true;
     bool sdLogOk_ = true;  // PcuRuntime sets it; the Sequencer alone (tests) has a log
     uint8_t vescFault_[2] = {0, 0};
     bool vescOffline_[2] = {false, false};

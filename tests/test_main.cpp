@@ -927,6 +927,44 @@ TEST(estop_in_a_burn_releases_the_pumps_instead_of_braking) {
     CHECK(s.seq.pumpCommandKrpm(0) > 10.0f && s.seq.pumpCommandKrpm(1) > 10.0f);
 }
 
+// A21 lost in a burn: every input reads as off, but A21 is on 24V_AUX and
+// +5V, not behind the E-stop, so nothing was cut. The switch watch aborts (an
+// unknown chain is an open one); the contactors stay driven (their aux
+// contacts are unknown, not open) and the pumps ramp down into the battery
+// in 0.4 s, as in any hot abort, instead of coasting.
+TEST(input_stage_lost_in_a_burn_ramps_the_pumps_down) {
+    Stand s;
+    CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(s.toReady());
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(s.runUntil(State::Mainstage, 20000));
+    s.run(300);
+    s.seq.setInputStageOk(false);
+    s.tweak = [](Snapshot& sn, State) { sn.inputs = 0; };
+    s.step();
+    CHECK(s.seq.state() == State::Shutdown);
+    CHECK(s.seq.abortReason() == AbortReason::SafetyChainOpen);
+    s.run(200);
+    CHECK(s.seq.pumpCommandKrpm(0) > 10.0f && s.seq.pumpCommandKrpm(1) > 10.0f);
+    s.run(150);
+    CHECK(s.seq.pumpCommandKrpm(0) > 0.0f && s.seq.pumpCommandKrpm(0) < 5.0f);  // still ramping at 0.35 s
+    CHECK(s.seq.outputs() & bit(out::K1_CONTACTOR));
+    CHECK(s.seq.outputs() & bit(out::K2_CONTACTOR));
+    // A21 answers again: the aux contacts read closed, nothing more happens.
+    s.seq.setInputStageOk(true);
+    s.tweak = nullptr;
+    s.run(300);
+    CHECK(s.seq.abortReason() == AbortReason::SafetyChainOpen);
+    CHECK(s.seq.outputs() & bit(out::K1_CONTACTOR));
+    // Lost again for the rest: SAFING still opens the contactors once the
+    // pumps have stopped (or after stop.contactor_open_ms).
+    s.seq.setInputStageOk(false);
+    s.tweak = [](Snapshot& sn, State) { sn.inputs = 0; };
+    CHECK(s.runUntil(State::Safing, 10000));
+    s.run(6000);
+    CHECK(!(s.seq.outputs() & (bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR))));
+}
+
 // K2 drops out in a burn: PU2 has no battery and is released; PU1 still
 // has its own and ramps down as usual.
 TEST(lost_contactor_releases_only_its_own_pump) {

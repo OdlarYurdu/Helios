@@ -559,8 +559,10 @@ void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
                 // precharge.contactor_confirm_ms (aux chatter under vibration
                 // is shorter) = the contactor dropped out: stop driving it
                 // (it must never close again onto an empty ESC bank without
-                // the pre-charge) and abort.
-                if (aux) {
+                // the pre-charge) and abort. With A21 lost the aux contact is
+                // unknown, not open: keep driving it (opening it would break
+                // the pump current under load).
+                if (aux || !inputStageOk_) {
                     p.auxLost = false;
                 } else if (!p.auxLost) {
                     p.auxLost = true;
@@ -755,7 +757,9 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
     // speed makes the VESC brake, and with its contactor open that energy
     // has nowhere to go but the VESC's own capacitor bank (over-voltage).
     // 0 -> SET_CURRENT 0: the pump coasts down on the liquid load.
-    const bool supplyCut = !has(s.inputs, in::SAFE_CHAIN) || !has(s.inputs, in::ARM_KEY);
+    // With A21 lost the inputs are unknown, not open: nothing was cut (A21 is
+    // on 24V_AUX), so the ramp-down goes on into the battery.
+    const bool supplyCut = inputStageOk_ && (!has(s.inputs, in::SAFE_CHAIN) || !has(s.inputs, in::ARM_KEY));
     for (uint8_t i = 0; i < 2; ++i) {
         if (supplyCut || precharge_[i].phase == 4) pump_[i] = 0;
     }

@@ -22,6 +22,16 @@ unchanged): only the console changed.
   token from any packet more than 64 behind the newest (a fiber reorders a
   few at most): that is a new boot. Found in the v0.10.0 full check; the test
   fails on the old rule (`CommandTokenTracker` in `protocol.h`).
+- **A21 lost in a burn: the contactors stay closed, the pumps ramp down.**
+  With the input stage (A21) not answering, every input reads as off. The
+  switch watch aborts as before, but the PCU also took the contactors' aux
+  contacts as open: after 200 ms it stopped driving K1/K2, opening them under
+  the pump current, and released the pumps. A21 runs from 24V_AUX and +5V,
+  not from behind the E-stop, so nothing was really cut. Now the sequencer
+  is told A21 is lost (`setInputStageOk`): the contactors stay driven and the
+  pumps take the normal 0.4 s ramp-down into the battery. The test fails on
+  the old code. (The abort reason is still *safety chain open*, as before;
+  the console shows *input stage (A21) not answering* beside it.)
 
 ## v0.10.0 — 17 Dec — Protocol v12: one console per test, replay guard, E-stop pump release, I2C budget
 
