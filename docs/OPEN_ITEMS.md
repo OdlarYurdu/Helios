@@ -51,6 +51,7 @@ with the date and the commit or document that closed it; keep the row.
 | 19 | **No pump outlet limit** (D1). Rev A: PT-13 / PT-20 above 1.3 × nominal (42 / 36 bar) → hot abort; today they are monitor channels. Pump team to give the values at 26 krpm. | P3/P4, EL | Decision |
 | 20 | **SD log at 1 kHz, not every raw sample** (D9). PT-28 and the accelerometers are sampled at 32 kSPS but logged at 1 kHz (vibration as RMS), so instability cannot be studied after a test. Proposal: log the AD7606 raw in START and MAINSTAGE. | P2, EL | Decision |
 | 21 | **Smaller Rev A differences.** Closed 11 Dec by EL: D2 (a VESC fault now blocks FIRE and aborts, R-25), D4 (no thrust limit, Pc covers it), D5 (sensor vote kept; 12 Dec: a dead speed sensor is dropped the same way, no abort). Still open: D3 no motor temperature, D7 no purge valve; see [TRACEABILITY.md](TRACEABILITY.md#differences-from-rev-a). | EL, S1, S3, S&O, pump team | Decision |
+| 22 | **Board schematics: check on the bench before the first build** ([hardware/boards/README.md](../hardware/boards/README.md#before-building-check-on-the-bench)): B0509S pinout of the part bought; ADS131M08 330 kΩ input gives ~2.8 % on 4:1 dividers (calibrate non-ratiometric channels end to end); SPI1 at 20 MHz through the cables; 4-20 mA short test; U7 short-circuit heat; Y1 clock at the last AFE board; LM334 on A18 rated 0–70 °C; A15 jumpers = `rtdThreeWire` 0x45; A14 cold junction. Supply monitors MON_24V / MON_5V are wired on A5 but the firmware does not read them yet. | EL | Bench |
 The PCU reads every setting from the SD card file ([docs/LIMITS.md](LIMITS.md)); the built-in
 values are in [`common/include/helios/config.h`](../common/include/helios/config.h),
 [`common/src/redlines.cpp`](../common/src/redlines.cpp), [`common/src/channels.cpp`](../common/src/channels.cpp)
@@ -58,7 +59,7 @@ values are in [`common/include/helios/config.h`](../common/include/helios/config
 
 ## Next steps
 
-1. Build the PCU and A20 / A21 to the schematic, then the first power-on with the bench firmware
+1. Build the boards from [hardware/boards](../hardware/boards/README.md) (open item 22), then the first power-on with the bench firmware
    ([firmware/BENCH.md](../firmware/BENCH.md)): each bus one by one, each session recorded
    in a copy of [firmware/BENCH_LOG.md](../firmware/BENCH_LOG.md).
 2. Calibrate on the stand (open item 12) and write the values into the settings file.

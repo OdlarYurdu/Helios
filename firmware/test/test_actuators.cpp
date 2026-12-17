@@ -184,6 +184,35 @@ TEST(vesc_decodes_status_frames) {
     CHECK_NEAR(d.status().krpm, 26.0f, 1e-4f);
 }
 
+// STATUS 4 and STATUS 5 each have their own time-out: with STATUS 1 still
+// arriving the driver is online, but temperature and voltage go stale.
+TEST(vesc_status4_and_status5_go_stale_on_their_own) {
+    FakeCan bus;
+    VescConfig cfg;
+    cfg.controllerId = 10;
+    VescDriver d(bus, cfg);
+    CanFrame s4;
+    s4.id = vesc::canId(vesc::Status4, 10);
+    s4.len = 8;
+    CanFrame s5;
+    s5.id = vesc::canId(vesc::Status5, 10);
+    s5.len = 8;
+
+    bus.rx.push_back(status1(10, 26000, 1, 0.1f));
+    d.update(10);
+    CHECK(d.status().online && !d.status().tempOk && !d.status().voltageOk);  // STATUS 1 only
+    bus.rx.push_back(s4);
+    bus.rx.push_back(s5);
+    d.update(20);
+    CHECK(d.status().tempOk && d.status().voltageOk);
+    for (uint32_t t = 30; t <= 200; t += 10) {  // STATUS 1 and 4 go on, STATUS 5 stops
+        bus.rx.push_back(status1(10, 26000, 1, 0.1f));
+        bus.rx.push_back(s4);
+        d.update(t);
+    }
+    CHECK(d.status().online && d.status().tempOk && !d.status().voltageOk);
+}
+
 TEST(vesc_command_stream_and_timeout) {
     FakeCan bus;
     VescConfig cfg;

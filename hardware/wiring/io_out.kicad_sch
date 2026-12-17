@@ -331,7 +331,7 @@
 )
 
 (text "A20 parts (software team proposal, Dec 2026):" (at 271.78 98.298 0) (effects (font (size 1.75 1.75) bold) (justify left bottom)) (uuid 5b7889d8-ca7e-44ce-8fe0-a405cd20ab59))
-(text "- U1 TCA9555 I2C 16-bit expander, 0x20 -> U2/U3 74HC541 buffers;" (at 271.78 101.092 0) (effects (font (size 1.75 1.75)) (justify left bottom)) (uuid e5aa0f4f-574b-43fc-9cab-9bdcb5de9095))
+(text "- U1 TCA9555 I2C 16-bit expander, 0x20 -> U2/U3 74HCT541 buffers (+5V);" (at 271.78 101.092 0) (effects (font (size 1.75 1.75)) (justify left bottom)) (uuid e5aa0f4f-574b-43fc-9cab-9bdcb5de9095))
 (text "  /OE of U2/U3 = NOT DO_EN_HW through U4 74LVC1G04 (/OE is active low)." (at 271.78 103.886 0) (effects (font (size 1.75 1.75)) (justify left bottom)) (uuid 2ff7fe64-612a-44f9-a9af-d208610ba818))
 (text "- 16x BTT6050-1ERA (PROFET+ 24 V, single 50 mOhm, own IS pin each)." (at 271.78 106.68 0) (effects (font (size 1.75 1.75)) (justify left bottom)) (uuid 7be2036d-5ff0-460f-a4e8-3d76aa51e04d))
 (text "  10k pull-down on every IN: off at power-on and while U1 resets." (at 271.78 109.474 0) (effects (font (size 1.75 1.75)) (justify left bottom)) (uuid 4c91803b-eb0e-4d3f-b4e0-37c95edeca68))

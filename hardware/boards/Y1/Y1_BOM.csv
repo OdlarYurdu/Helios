@@ -1,0 +1,7 @@
+Qty,References,Part,Value,Rating / package
+1,C1,Capacitor,10uF,"25 V X7R 10 %, 0805"
+1,C2,Capacitor,100nF,"50 V X7R 10 %, 0603"
+1,FB1,Ferrite bead,600R @ 100 MHz,"0603, 500 mA"
+1,J1,3-way,3-way,2.54 mm locking header
+1,R1,Resistor,33R,"1 %, 100 ppm/K, 0.1 W, 0603"
+1,Y1,"CMOS oscillator 3.3 V, 3.2 x 2.5 mm",8.192 MHz,"CMOS 3.3 V, +-50 ppm, 3.2 x 2.5 mm (e.g. Abracon ASE-8.192MHZ)"

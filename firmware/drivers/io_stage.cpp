@@ -114,8 +114,11 @@ void OutputStage::service(uint32_t nowMs) {
         // the open-load settle time starts when all of that is true.
         const uint16_t live = held_ ? 0 : static_cast<uint16_t>(sent_ & supplied_);
         const uint16_t rose = static_cast<uint16_t>(live & ~live_);
+        // A new settle time: an open-load bit from before the output went
+        // off is old news until the read-back after this settle time.
         for (int i = 0; i < 16; ++i)
             if (rose & (1u << i)) onSince_[i] = nowMs;
+        open_ = static_cast<uint16_t>(open_ & ~rose);
         live_ = live;
     }
     if (nowMs - lastVerifyMs_ >= cfg_.verifyMs) {

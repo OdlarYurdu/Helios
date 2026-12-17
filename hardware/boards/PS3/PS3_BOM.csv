@@ -1,0 +1,6 @@
+Qty,References,Part,Value,Rating / package
+2,C1 C3,Capacitor,10uF,"25 V X7R 10 %, 0805"
+2,C2 C4,Capacitor,100nF,"50 V X7R 10 %, 0603"
+1,J1,4-way,4-way,2.54 mm locking header
+1,TP1,Test point,Test point,+3V3_A
+1,U1,LDO 3.3 V 600 mA,AP2112K-3.3TRG1,"600 mA LDO, SOT-23-5"

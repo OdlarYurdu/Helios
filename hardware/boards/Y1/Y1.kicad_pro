@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "filename": "Y1.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "b0919ca0-dc67-582b-9f5b-afacabdfa332",
+      "Root"
+    ],
+    [
+      "2bf8e4df-083b-5756-ad40-d3cae1b5402c",
+      "Y1 schematic"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

@@ -213,6 +213,25 @@ TEST(output_stage_no_open_load_without_supply_or_drive) {
     CHECK(!(s.out.health() & act::OutputOpenLoad));
 }
 
+// An open coil reported, the output off for a moment (shorter than one
+// read-back round, so its channel is not read while off), then on again:
+// the settle time starts again and nothing is reported until it is over.
+// Before the fix the old open-load bit showed at once on switch-on.
+TEST(output_stage_open_load_waits_for_the_settle_time_after_switch_on) {
+    Stage s;
+    s.out.begin(0);
+    s.load(0, 0.0f);
+    s.run(400, 0x0001);
+    CHECK(s.out.health() & act::OutputOpenLoad);
+    s.run(1, 0x0000);
+    s.run(1, 0x0001);
+    CHECK(!(s.out.health() & act::OutputOpenLoad));
+    s.run(150, 0x0001);
+    CHECK(!(s.out.health() & act::OutputOpenLoad));
+    s.run(250, 0x0001);
+    CHECK(s.out.health() & act::OutputOpenLoad);  // still open: reported again after the settle time
+}
+
 TEST(input_stage_reads_on_interrupt_and_poll) {
     FakeI2c bus;
     fake::Pin irq;  // high: nothing changed

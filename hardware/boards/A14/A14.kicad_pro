@@ -1,0 +1,29 @@
+{
+  "meta": {
+    "filename": "A14.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "0b822a1f-28e7-5905-ad49-71885bbcb3c0",
+      "Root"
+    ],
+    [
+      "9c3d9e1c-5f9b-54f6-8152-87cdbc97feb2",
+      "Connectors, supply"
+    ],
+    [
+      "aef2492b-d1bc-5767-8143-bc1eb6178128",
+      "Channels CH0-CH7"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

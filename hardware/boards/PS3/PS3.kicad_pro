@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "filename": "PS3.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "8024ded5-54e5-5972-96e0-4fcf3299a4ee",
+      "Root"
+    ],
+    [
+      "314495a7-75b3-5658-abb5-c324c1a6dd04",
+      "PS3 schematic"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

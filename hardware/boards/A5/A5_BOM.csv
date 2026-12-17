@@ -1,0 +1,53 @@
+Qty,References,Part,Value,Rating / package
+1,C1,"Capacitor, polarised (pin 1 = +)",47uF,"16 V electrolytic, 105 C, 5 x 5.4 mm"
+17,C2 C4 C6 C7 C8 C9 C10 C11 C12 C14 C16 C18 C23 C24 C26 C27 C28,Capacitor,100nF,"50 V X7R 10 %, 0603"
+2,C3 C5,Capacitor,10uF,"25 V X7R 10 %, 0805"
+1,C13,Capacitor,1nF,"2 kV X7R 10 %, 1206"
+1,C15,Capacitor,100pF,"50 V C0G 1 %, 0603"
+1,C17,Capacitor,1uF,"25 V X7R 10 %, 0603"
+2,C19 C20,Capacitor,4.7uF,"25 V X7R 10 %, 0805"
+1,C21,Capacitor,10nF,"50 V C0G/NP0 5 %, 0603"
+1,C22,Capacitor,2.2uF,"25 V X7R 10 %, 0603"
+1,C25,Capacitor,4.7nF,"100 V X7R 10 %, 0805"
+1,D1,"TVS diode, unidirectional",SMBJ6.0A,"600 W TVS, 6.0 V standoff, SMB"
+1,D2,Diode,SS14,"1 A 40 V Schottky, SMA"
+2,D3 D4,"TVS diode, unidirectional",PESD24VL1BA,"24 V bidirectional ESD, SOD-323"
+1,F1,PTC resettable fuse,PTC 1.1 A,"hold 1.1 A, trip 2.2 A, 16 V, 1812"
+1,J1,"TVC servo, 3-way","TVC servo, 3-way",2.54 mm locking header
+1,J2,"Power in, 3-way","Power in, 3-way",pluggable terminal 3.81 mm
+1,J3,"To A20 J1, 5-way","To A20 J1, 5-way","2.54 mm locking header, 1:1 cable"
+1,J4,"To A21 J1, 6-way","To A21 J1, 6-way","2.54 mm locking header, 1:1 cable"
+1,J5,"From A21 J4, 7-way","From A21 J4, 7-way","2.54 mm locking header, 1:1 cable"
+1,J6,"To A10 AD7606, 7-way","To A10 AD7606, 7-way",2.54 mm locking header
+1,J7,"SPI1 bus to AFE / A14 / A15 / A19, 7-way","SPI1 bus to AFE / A14 / A15 / A19, 7-way",2.54 mm locking header
+1,J8,"Chip selects AFE + ADS1220, 9-way","Chip selects AFE + ADS1220, 9-way",2.54 mm locking header
+1,J9,"Chip selects RTD + TC, 16-way","Chip selects RTD + TC, 16-way",2.54 mm locking header
+1,J10,"WDT RESET button S2, 2-way","WDT RESET button S2, 2-way",2.54 mm locking header (to S2 on the PCU box)
+1,J11,"Pack NTCs TT-37-1..4, 8-way","Pack NTCs TT-37-1..4, 8-way",pluggable terminal 3.81 mm
+1,J12,"CAN1 to ESC 1/2, 3-way","CAN1 to ESC 1/2, 3-way",pluggable terminal 3.81 mm (twisted pair + CAN_GND)
+1,JP1,"Solder jumper 2 pads, open","Solder jumper, CLOSED",closed = termination on (PCU at a bus end)
+1,PS4,"Isolated DC-DC 5 V -> 9 V 1 W, 1.5 kV (SIP-4)",B0509S-1WR3,"Mornsun, 5 V -> 9 V 1 W, 1.5 kV, SIP-4"
+13,R1 R12 R30 R31 R32 R33 R34 R35 R36 R37 R38 R39 R40,Resistor,100k,"1 %, 100 ppm/K, 0.1 W, 0603"
+3,R2 R3 R4,Resistor,10.0k,"1 %, 100 ppm/K, 0.1 W, 0603"
+4,R5 R6 R7 R8,Resistor,10.0k,"0.1 %, 25 ppm/K, 0.125 W, 0805 thin film"
+1,R9,Resistor,1M,"1 %, 0.25 W, 1206"
+12,R10 R11 R14 R16 R19 R20 R24 R25 R26 R27 R28 R29,Resistor,10k,"1 %, 100 ppm/K, 0.1 W, 0603"
+1,R13,Resistor,0R,"0 Ohm net tie, 0603, at the Teensy GND pin"
+1,R15,Resistor,2.2k,"1 %, 0.1 W, 0603"
+2,R17 R18,Resistor,60.4R,"1 %, 0.25 W, 1206"
+3,R21 R22 R23,Resistor,33R,"1 %, 100 ppm/K, 0.1 W, 0603"
+2,R41 R42,Resistor,2.2k,"1 %, 100 ppm/K, 0.1 W, 0603"
+1,TP1,Test point,Test point,+3V3_PCU
+1,TP2,Test point,Test point,+5V
+1,TP3,Test point,Test point,0V
+1,TP4,Test point,Test point,DO_EN_HW
+1,TP5,Test point,Test point,WDT_OK
+1,U1,"PJRC Teensy 4.1 (IMXRT1062, 600 MHz), on 2 x 24 sockets",Teensy 4.1,"PJRC TEENSY41 (with PSRAM), 2 x 24 female headers 2.54 mm"
+1,U2,"Isolated CAN transceiver, 5 V bus side",ISO1050DUBR,"SOP-8 (DUB), 2.5 kV isolation"
+1,U3,"Watchdog timer, programmable, open-drain output",TPS3431SDRBR,SON-8 (DRB)
+2,U5 U6,"4-to-16 line decoder, outputs active low",CD74HC154M96,SOIC-24
+1,U8,"Quad buffer, 3-state, TTL inputs (5 V supply)",SN74AHCT125DR,SOIC-14
+1,U9A,Single D flip-flop with preset and clear,74LVC1G74DCUR,VSSOP-8
+1,U9B,Single 2-input AND,74LVC1G08DBVR,SOT-23-5
+1,U20,"PJRC Ethernet kit: RJ45 MagJack with magnetics, 6-pin cable to Teensy 4.1",PJRC Ethernet kit,PJRC Ethernet kit for Teensy 4.1 (RJ45 MagJack + 6-pin cable)
+1,U21,"LDO 5.0 V 150 mA, low noise",LP2985-50DBVR,"150 mA LDO, SOT-23-5"

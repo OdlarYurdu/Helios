@@ -207,11 +207,16 @@ void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
     watchSwitches(s, nowMs);
     watchRedlines(s, nowMs);  // safety layer L1
     runPrecharge(s, nowMs);
-    const State before = state_;
-    runState(s, nowMs);
     // A transition inside runState: compute the new state's outputs now,
-    // so no output of the old state is held for an extra millisecond.
-    if (state_ != before) runState(s, nowMs);
+    // so no output of the old state is held for an extra millisecond. Two
+    // transitions can fall on one tick (START -> MAINSTAGE -> SHUTDOWN with
+    // the 1 s stage and the second Pc check at T+1.0 s), so run until the
+    // state stays; a few passes at most (no state loops back on the same tick).
+    for (int pass = 0; pass < 4; ++pass) {
+        const State before = state_;
+        runState(s, nowMs);
+        if (state_ == before) break;
+    }
     checks_ = computeChecks(s, heartbeatOk_);
 
     if (countdown_) tMs_ = sinceT0(nowMs);
@@ -712,7 +717,12 @@ void Sequencer::runState(const Snapshot& s, uint32_t now) {
                                 : 1.0f - clamp01(static_cast<float>(el) / static_cast<float>(cfg_.pumpRampDownMs));
             pump_[0] = pumpAtShutdown_[0] * k;
             pump_[1] = pumpAtShutdown_[1] * k;
-            if ((el >= cfg_.pumpRampDownMs && pumpsStopped(s)) || el >= cfg_.shutdownTimeoutMs) {
+            // Never before the fuel main has closed (stop.fuel_main_lag_ms):
+            // with pump_ramp_down_ms = 0 and pumps that already read stopped
+            // (an abort early in START) PURGE would otherwise close both mains
+            // together. The time-out waits for the lag too.
+            if (el >= cfg_.fuelMainLagMs &&
+                ((el >= cfg_.pumpRampDownMs && pumpsStopped(s)) || el >= cfg_.shutdownTimeoutMs)) {
                 pump_[0] = pump_[1] = 0;
                 enter(State::Purge, now);
             }

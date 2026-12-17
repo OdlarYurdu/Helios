@@ -41,6 +41,11 @@ bool AdcScheduler::startBurst() {
         delayed_.fetch_add(1);
         return false;
     }
+    // This burst reads the newest conversion, so it also serves any DRDY that
+    // came while the bus was taken: without this, a DRDY in the gap between
+    // releasing the bus and reading pending_ (unlockBus, onDone) started a
+    // burst and pending_ then started a second, stale one.
+    pending_.store(false);
     bursts_.fetch_add(1);
     if (!startFrom(0)) owner_.store(kIdle);
     return true;
@@ -81,8 +86,16 @@ void AdcScheduler::lockBus() {
 }
 
 void AdcScheduler::unlockBus() {
+    if (!releaseSlow()) return;  // was not locked (scheduler stopped)
+    runPending();
+}
+
+bool AdcScheduler::releaseSlow() {
     uint8_t slow = kSlow;
-    if (!owner_.compare_exchange_strong(slow, kIdle)) return;  // was not locked (scheduler stopped)
+    return owner_.compare_exchange_strong(slow, kIdle);
+}
+
+void AdcScheduler::runPending() {
     if (pending_.exchange(false)) startBurst();
 }
 
@@ -95,6 +108,12 @@ void AdcScheduler::service(uint32_t nowUs) {
     if (sinceEdge < kStallUs || sinceEdge > 0x7FFFFFFFu) return;
     if (nowUs - lastPollUs_.load() < kPeriodUs) return;
     lastPollUs_.store(nowUs);
+    // Keep the last edge at most kStallUs old while polling: with both DRDY
+    // lines dead its age would pass 2^31 µs after 35.8 minutes and read as an
+    // edge from the future above, stopping the reads for 35.8 minutes. The
+    // CAS leaves a real edge that came meanwhile alone.
+    uint32_t last = nowUs - sinceEdge;
+    lastEdgeUs_.compare_exchange_strong(last, nowUs - kStallUs);
     if (owner_.load() != kIdle) return;
     if (startBurst()) polled_.fetch_add(1);
 }

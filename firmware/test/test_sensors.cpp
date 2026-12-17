@@ -1002,6 +1002,17 @@ struct GuardedChip : SpiDevice {
     }
 };
 
+}  // namespace
+
+namespace helios::fw {
+struct AdcSchedulerTestAccess {
+    static bool release(AdcScheduler& s) { return s.releaseSlow(); }
+    static void runPending(AdcScheduler& s) { s.runPending(); }
+};
+}  // namespace helios::fw
+
+namespace {
+
 struct DmaRig {
     fake::Ads131m08 adcChip[kAdcCount];
     fake::Pin drdy[kAdcCount];
@@ -1121,6 +1132,42 @@ TEST(dma_edge_newer_than_the_loop_clock_is_not_a_stall) {
     CHECK(r.sched.polledBursts() == 0);
     r.sched.service(edge + AdcScheduler::kStallUs);  // a real stall still reads
     CHECK(r.sched.polledBursts() == 1);
+}
+
+// Both DRDY lines dead for good: the loop keeps reading on its own. The age
+// of the last edge used to pass 2^31 µs after 35.8 minutes and look like an
+// edge from the future, and the reads stopped for the next 35.8 minutes.
+TEST(dma_drdy_lines_dead_for_an_hour_loop_keeps_reading) {
+    DmaRig r;
+    r.run(5);
+    const uint32_t t0 = r.clock.us;
+    const uint32_t p0 = r.sched.polledBursts();
+    int calls = 0;
+    for (uint32_t s = 1; s <= 3600; ++s) {  // one call a second for an hour
+        r.sched.service(t0 + s * 1000000u);
+        r.bus.drain();
+        ++calls;
+    }
+    CHECK(r.sched.polledBursts() - p0 == static_cast<uint32_t>(calls));
+}
+
+// A DRDY in the gap of unlockBus() (the slow transfer released, the pending
+// flag not yet read) starts the burst itself; the pending flag of the edge
+// that came during the slow transfer must not add a second, stale burst.
+TEST(dma_drdy_while_the_bus_is_released_gives_one_burst) {
+    DmaRig r;
+    r.run(5);
+    const uint32_t t = r.clock.us + 1000;
+    r.sched.lockBus();
+    r.sched.onDrdy(t, 0);  // bus held by the slow chip: pending
+    CHECK(!r.bus.pending);
+    const uint32_t b0 = r.sched.bursts();
+    // The gap: owner already idle when the next DRDY's interrupt runs.
+    CHECK(AdcSchedulerTestAccess::release(r.sched));
+    r.sched.onDrdy(t + 250, 0);
+    AdcSchedulerTestAccess::runPending(r.sched);
+    r.bus.drain();
+    CHECK(r.sched.bursts() - b0 == 1);
 }
 
 TEST(dma_drdy_during_a_slow_transfer_is_late_not_lost) {

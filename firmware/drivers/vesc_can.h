@@ -85,6 +85,14 @@ struct VescStatus {
     float inputVoltageV = 0;
     uint8_t fault = 0;          // VESC mc_fault_code, 0 = none
     uint32_t lastStatusMs = 0;
+    // STATUS 4 (temperatures, input current) and STATUS 5 (input voltage)
+    // each fresh within statusTimeoutMs. VESC Tool chooses which STATUS
+    // frames are sent: STATUS 1 alone keeps `online` but not these, and
+    // the FET temperature / bus voltage channels then read Stale.
+    bool tempOk = false;
+    bool voltageOk = false;
+    uint32_t lastStatus4Ms = 0;
+    uint32_t lastStatus5Ms = 0;
     uint32_t framesRx = 0;
     uint32_t txDropped = 0;     // TX queue was full
     float commandKrpm = 0;      // last set point sent

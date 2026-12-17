@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "filename": "U7.kicad_pro",
+    "version": 1
+  },
+  "sheets": [
+    [
+      "4d5588b7-4120-5055-9e52-3d7630620931",
+      "Root"
+    ],
+    [
+      "17a815df-e9c0-5e39-bb65-638573ab1fa0",
+      "U7 schematic"
+    ]
+  ],
+  "erc": {
+    "rule_severities": {
+      "pin_not_driven": "ignore",
+      "power_pin_not_driven": "ignore",
+      "lib_symbol_issues": "ignore",
+      "lib_symbol_mismatch": "ignore",
+      "footprint_link_issues": "ignore"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+Qty,References,Part,Value,Rating / package
+2,C1 C8,Capacitor,10uF,"25 V X7R 10 %, 0805"
+3,C2 C5 C9,Capacitor,100nF,"50 V X7R 10 %, 0603"
+2,C3 C4,Capacitor,1uF,"25 V X7R 10 %, 0603"
+1,C7,Capacitor,1nF,"50 V C0G/NP0 5 %, 0603"
+1,J1,3-way,3-way,2.54 mm locking header
+1,Q1,"NPN 80 V 1 A, SOT-223",BCP56-16,"NPN 80 V 1 A, SOT-223"
+1,Q2,"NPN 45 V 100 mA, SOT-23",BC847B,"NPN 45 V, SOT-23"
+1,R3,Resistor,1.00k,"1 %, 100 ppm/K, 0.1 W, 0603"
+1,R4,Resistor,47R,"5 %, 2 W, 2512 (or 2 x 100R 1 W)"
+1,R5,Resistor,4.7R,"1 %, 0.5 W, 1206"
+1,R6,Resistor,10.0k,"1 %, 100 ppm/K, 0.1 W, 0603"
+1,TP1,Test point,Test point,+5V_REF
+1,U1,"Precision reference 5.000 V, 0.05 %, 3 ppm/K",REF5050AIDR,"SOIC-8, 0.05 %, 3 ppm/K"
+1,U2,"Precision op-amp 36 V, rail-to-rail",OPA197IDR,SOIC-8

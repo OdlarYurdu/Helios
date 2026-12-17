@@ -1,0 +1,11 @@
+Qty,References,Part,Value,Rating / package
+1,C1,"Capacitor, polarised (pin 1 = +)",22uF,16 V electrolytic or 10 V X7R 1206
+1,C2,Capacitor,10uF,"25 V X7R 10 %, 0805"
+25,C3 C100 C101 C104 C110 C111 C114 C120 C121 C124 C130 C131 C134 C140 C141 C144 C150 C151 C154 C160 C161 C164 C170 C171 C174,Capacitor,100nF,"50 V X7R 10 %, 0603"
+16,C102 C103 C112 C113 C122 C123 C132 C133 C142 C143 C152 C153 C162 C163 C172 C173,Capacitor,10nF,"50 V C0G/NP0 5 %, 0603"
+1,J1,"SPI1 + supply, 13-way","SPI1 + supply, 13-way",2.54 mm locking header (from A5 J7 / J9)
+1,J2,"Thermocouples CH0-CH3, 8-way","Thermocouples CH0-CH3, 8-way","pluggable terminal 3.81 mm, type K or copper"
+1,J3,"Thermocouples CH4-CH7, 8-way","Thermocouples CH4-CH7, 8-way","pluggable terminal 3.81 mm, type K or copper"
+16,R100 R101 R110 R111 R120 R121 R130 R131 R140 R141 R150 R151 R160 R161 R170 R171,Resistor,100R,"1 %, 100 ppm/K, 0.1 W, 0603"
+8,R102 R112 R122 R132 R142 R152 R162 R172,Resistor,10k,"1 %, 100 ppm/K, 0.1 W, 0603"
+8,U1 U2 U3 U4 U5 U6 U7 U8,"Thermocouple-to-digital converter, cold-junction sensor inside",MAX31856MUD+,TSSOP-14

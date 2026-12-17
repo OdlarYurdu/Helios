@@ -1,0 +1,15 @@
+Qty,References,Part,Value,Rating / package
+1,C1,"Capacitor, polarised (pin 1 = +)",22uF,16 V electrolytic or 10 V X7R 1206
+1,C2,Capacitor,10uF,"25 V X7R 10 %, 0805"
+22,C3 C100 C101 C102 C110 C111 C112 C120 C121 C122 C130 C131 C132 C140 C141 C142 C150 C151 C152 C160 C161 C162,Capacitor,100nF,"50 V X7R 10 %, 0603"
+7,FB1 FB2 FB3 FB4 FB5 FB6 FB7,Ferrite bead,600R @ 100 MHz,"0603, 200 mA"
+1,J1,"SPI1 + supply, 12-way","SPI1 + supply, 12-way",2.54 mm locking header (from A5 J7 / J9)
+1,J2,"RTDs CH0-CH3, 16-way","RTDs CH0-CH3, 16-way",pluggable terminal 3.81 mm
+1,J3,"RTDs CH4-CH6, 12-way","RTDs CH4-CH6, 12-way",pluggable terminal 3.81 mm
+3,JP10 JP12 JP16,"Solder jumper 2 pads, open","Solder jumper, CLOSED",JP-W: RTDIN+ to FORCE+ (closed = 3-wire)
+4,JP11 JP13 JP14 JP15,"Solder jumper 2 pads, open","Solder jumper, OPEN",JP-W: RTDIN+ to FORCE+ (closed = 3-wire)
+3,JP20 JP22 JP26,Jumper header 3 pins 2.54 mm (centre = common),"Solder jumper 3-pad, 2-3","JP-F: FORCE2 to 0V (1-2, 2/4-wire) or to FORCE+ (2-3, 3-wire)"
+4,JP21 JP23 JP24 JP25,Jumper header 3 pins 2.54 mm (centre = common),"Solder jumper 3-pad, 1-2","JP-F: FORCE2 to 0V (1-2, 2/4-wire) or to FORCE+ (2-3, 3-wire)"
+7,R100 R110 R120 R130 R140 R150 R160,Resistor,430R,"0.1 %, 10 ppm/K, 0.125 W, 0805 thin film (RREF)"
+7,R101 R111 R121 R131 R141 R151 R161,Resistor,10k,"1 %, 100 ppm/K, 0.1 W, 0603"
+7,U1 U2 U3 U4 U5 U6 U7,RTD-to-digital converter (PT100/PT1000),MAX31865AAP+,SSOP-20
