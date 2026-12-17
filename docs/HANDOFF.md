@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.9.24 (17 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
+first, then the files it points to. State as of **v0.10.0 (17 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -22,6 +22,11 @@ Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
   the user merges and creates the release on the web
   (`https://github.com/OdlarYurdu/Helios/releases/new?tag=vX.Y.Z&target=main`).
   A `v*` tag makes CI attach the Windows zip to the release.
+- **Version numbers** (user, 17 Dec): the middle number goes up when an older
+  console / simulator / firmware no longer works with the new one (protocol,
+  SD log format or settings keys changed): v0.10.0, v0.11.0. Compatible fixes
+  raise the last number: v0.10.1. Collect changes under *Unreleased* and
+  release only when the user asks, not after every merge.
 - Every change ends with: build, `ctest` green, CHANGELOG entry, docs updated,
   and CI green (`build` and `windows` workflows).
 - The user's goal (their words, Dec 2026): *"The schematic must have no errors
@@ -309,7 +314,7 @@ that window; the test fails on the old code.
 
 ---
 
-## 4. Software state (v0.9.24)
+## 4. Software state (v0.10.0)
 
 ### 4.1 Firmware architecture
 
@@ -531,6 +536,14 @@ that window; the test fails on the old code.
   (`tests/plant/time_shift.h`) and `tools/ci/time_lint.py` in CI, which found
   the Link record start and the +5V_REF "0 = never" stamp. 295 tests.
   Protocol v10, log format 4, settings keys unchanged.
+- **v0.10.0** (new numbering: the middle number = not compatible with older
+  versions): protocol v12. One console per test (the console that ARMED owns
+  it until SAFING, others get *not owner*, their ABORT runs); replay guard
+  (command token, *stale token*); a pump whose battery is cut is released, not
+  braked; I2C on our own LPI2C driver with a time budget (a dead bus no longer
+  trips the watchdog); the console says when the PCU restarted, the PCU logs
+  why; the log decoder opens Azerbaijani paths on Windows. 310 tests.
+  Protocol v12, log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 
