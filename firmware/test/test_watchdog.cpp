@@ -5,6 +5,7 @@
 
 #include "fw_test.h"
 #include "loop_timing.h"
+#include "time_shift.h"
 #include "watchdog.h"
 
 using namespace helios::fw;
@@ -190,6 +191,58 @@ TEST(loop_timing_reports_the_worst_times_once_per_period) {
     CHECK(!lt.report(20999, 2, 4, buf, sizeof buf));
     CHECK(lt.report(21000, 2, 4, buf, sizeof buf));
     CHECK(std::strlen(buf) < 255);  // fits one SD text record
+}
+
+namespace {
+
+// The kick, the loop-timing report and U3 from clock 0 and with millis()
+// wrapping in a late tick, in a 40 ms stall and in a hang: the same edges,
+// the same report times, the same trip.
+timeshift::Trace kickRun(uint32_t startMs) {
+    FakeU3 u3;
+    u3.nowMs = u3.lastEdgeMs = startMs;  // U3 starts timing at power-on
+    WatchdogKicker wd(u3);
+    LoopTiming lt;
+    char buf[160];
+    timeshift::Trace t;
+    uint32_t now = startMs;
+    wd.begin(now);
+    auto at = [&](bool loopRuns) {
+        ++now;
+        u3.advanceTo(now);
+        bool reported = false;
+        if (loopRuns) {
+            wd.tick(now);
+            reported = lt.report(now, wd.lateTicks(), wd.worstGapMs(), buf, sizeof buf);
+        }
+        t.push_back(timeshift::row("line %d edges %lu late %lu gap %lu trip %d rep %d", u3.level ? 1 : 0,
+                                   static_cast<unsigned long>(wd.edges()), static_cast<unsigned long>(wd.lateTicks()),
+                                   static_cast<unsigned long>(wd.worstGapMs()), u3.tripped ? 1 : 0, reported ? 1 : 0));
+    };
+    auto run = [&](int n, bool loopRuns) { for (int i = 0; i < n; ++i) at(loopRuns); };
+    run(100, true);
+    run(5, false);  // a 6 ms late tick
+    run(200, true);
+    run(39, false);  // a 40 ms stall
+    run(2000, true);
+    run(80, false);  // hung: U3 trips
+    run(100, true);
+    return t;
+}
+
+}  // namespace
+
+TEST(watchdog_kick_is_the_same_across_the_ms_wrap) {
+    const timeshift::Trace base = kickRun(0);
+    CHECK(base.back().find("trip 1") != std::string::npos);
+    CHECK(base[2300].find("trip 0") != std::string::npos);
+    const uint32_t starts[] = {timeshift::msWrapAfter(103), timeshift::msWrapAfter(320), timeshift::msWrapAfter(1000),
+                               timeshift::msWrapAfter(2370)};
+    for (uint32_t s : starts) {
+        const std::string diff = timeshift::firstDifference(base, kickRun(s), s);
+        if (!diff.empty()) std::printf("    start %lu: %s\n", static_cast<unsigned long>(s), diff.c_str());
+        CHECK(diff.empty());
+    }
 }
 
 TEST_MAIN()

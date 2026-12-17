@@ -6,6 +6,7 @@
 
 #include "fake_chips.h"
 #include "fw_test.h"
+#include "time_shift.h"
 #include "helios/types.h"
 #include "io_stage.h"
 
@@ -72,7 +73,7 @@ struct Stage {
     fake::OutPin doEn;
     OutputStage out{bus, doEn};
     uint32_t ms = 0;
-    Stage() { doEn.level = false; }
+    explicit Stage(uint32_t startMs = 0) : ms(startMs) { doEn.level = false; }
     void run(int n, uint16_t bits) {
         for (int i = 0; i < n; ++i) {
             ++ms;
@@ -253,6 +254,50 @@ TEST(input_stage_reads_on_interrupt_and_poll) {
     bus.in.present = true;
     in.read(200);
     CHECK(!in.lost() && in.read(201) == 0x00C1);
+}
+
+
+// The output and input stages from clock 0 and with millis() wrapping in the
+// open-load settle time, in the retry after a dead bus and in the read-back
+// after it: every millisecond must look the same.
+timeshift::Trace stageRun(uint32_t startMs) {
+    Stage s(startMs);
+    InputStage in(s.bus, nullptr);
+    timeshift::Trace t;
+    s.out.begin(startMs);
+    in.begin(startMs);
+    s.load(0, 1.0f);  // output 1 drives a 1 A valve; output 2 is open
+    auto run = [&](int n, uint16_t bits) {
+        for (int i = 0; i < n; ++i) {
+            s.run(1, bits);
+            const uint16_t inputs = in.read(s.ms);
+            t.push_back(timeshift::row("en %d health %04x out %04x in %04x lost %d", s.doEn.level ? 1 : 0,
+                                       static_cast<unsigned>(s.out.health()), static_cast<unsigned>(s.bus.outputs()),
+                                       static_cast<unsigned>(inputs), in.lost() ? 1 : 0));
+        }
+    };
+    run(50, 0x0001);
+    s.bus.in.pins = 0x0041;
+    run(400, 0x0003);  // output 2 switched on: open load after the settle time
+    s.bus.busDead = true;
+    run(60, 0x0003);
+    s.bus.busDead = false;
+    run(200, 0x0003);
+    run(1, 0x0000);
+    run(400, 0x0003);
+    return t;
+}
+
+TEST(io_stages_are_the_same_across_the_ms_wrap) {
+    const timeshift::Trace base = stageRun(0);
+    CHECK(base[440].find("health 0000") == std::string::npos);  // the open load was reported
+    const uint32_t starts[] = {timeshift::msWrapAfter(200), timeshift::msWrapAfter(480), timeshift::msWrapAfter(560),
+                               timeshift::msWrapAfter(800)};
+    for (uint32_t st : starts) {
+        const std::string diff = timeshift::firstDifference(base, stageRun(st), st);
+        if (!diff.empty()) std::printf("    start %lu: %s\n", static_cast<unsigned long>(st), diff.c_str());
+        CHECK(diff.empty());
+    }
 }
 
 }  // namespace

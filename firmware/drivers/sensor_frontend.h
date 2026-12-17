@@ -253,6 +253,7 @@ private:
     double refSum_ = 0;
     uint32_t refN_ = 0;
     uint32_t refLastMs_ = 0;
+    bool refSeen_ = false;  // refLastMs_ holds a sample's time (0 is a real time after a wrap)
     float refAdcV_ = 0;
     bool refValid_ = false;
     uint32_t adcSamples_[kAdcCount] = {};

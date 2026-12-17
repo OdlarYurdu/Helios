@@ -66,7 +66,7 @@ private:
     struct Slot {
         uint8_t bytes[kFrameBytes];
     };
-    Slot ring_[kRingSize];
+    Slot ring_[kRingSize];  // isr-ok: a slot is written before head_ is released, pop() reads only below head_
     std::atomic<uint32_t> head_{0};
     std::atomic<uint32_t> tail_{0};
     std::atomic<uint32_t> frames_{0};

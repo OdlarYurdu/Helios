@@ -10,6 +10,7 @@
 #include "helios/limits.h"
 #include "helios/sequencer.h"
 #include "local_io.h"
+#include "time_shift.h"
 
 using namespace helios;
 using namespace helios::fw;
@@ -192,6 +193,66 @@ TEST(local_pulse_restart_after_the_us_clock_wraps) {
 // spark) give no speed at all, so they cannot trip the overspeed limit.
 // Edges closer than 200 us are dropped. After 200 ms without an edge a new
 // run starts: the periods of the last run are never used again.
+// The pump speed input over 3.5 s from one clock: 26 krpm, a 600 ms stop,
+// 30 krpm with one noise spike. Edges are stamped like the interrupt does,
+// micros() and millis() of the same instant; loop() fills every millisecond.
+timeshift::Trace pulseRun(uint64_t t0Us) {
+    Io io;
+    timeshift::Trace rows;
+    uint64_t next = t0Us + 500;  // first edge, µs on the one clock
+    bool spiked = false;
+    auto edge = [&](uint64_t t) {
+        io.hs[0].edge(static_cast<uint32_t>(t), static_cast<uint32_t>(t / 1000u));
+    };
+    for (uint32_t k = 1; k <= 3500; ++k) {
+        const uint64_t tick = t0Us + static_cast<uint64_t>(k) * 1000u;
+        while (next <= tick) {
+            edge(next);
+            const uint64_t rel = next - t0Us;
+            if (rel < 1500000u) {
+                next += 2308;  // 26 krpm
+            } else if (rel < 2100000u) {
+                next = t0Us + 2100000u;  // stopped
+            } else {
+                if (!spiked && rel >= 2600000u) {
+                    edge(next + 700);  // one spike between two real edges
+                    spiked = true;
+                }
+                next += 2000;  // 30 krpm
+            }
+        }
+        io.fill(static_cast<uint32_t>(tick / 1000u));
+        rows.push_back(timeshift::row("%u %.4f run %lu", static_cast<unsigned>(io.snap.status[ch::ST12_1]),
+                                      io.snap.value[ch::ST12_1], static_cast<unsigned long>(io.hs[0].run)));
+    }
+    return rows;
+}
+
+TEST(local_pulse_speed_is_the_same_across_the_clock_wraps) {
+    const timeshift::Trace base = pulseRun(0);
+    // The scenario does what it says: 26 krpm, stopped, 30 krpm.
+    auto krpm = [&](size_t i) {
+        unsigned s = 0;
+        float v = -1;
+        std::sscanf(base[i].c_str(), "%u %f", &s, &v);
+        return v;
+    };
+    CHECK_NEAR(krpm(1000), 26.0f, 0.01f);
+    CHECK(krpm(1900) == 0.0f);
+    CHECK_NEAR(krpm(3000), 30.0f, 0.01f);
+    // micros() wraps while the pump turns, at the restart, and after the
+    // spike; millis() (and micros() with it) while it turns and while stopped.
+    const uint64_t kUsWrap = 1ull << 32;
+    const uint64_t kMsWrapUs = (1ull << 32) * 1000u;
+    const uint64_t starts[] = {kUsWrap - 700000u, kUsWrap - 2100000u, kUsWrap - 2650000u, kMsWrapUs - 700000u,
+                               kMsWrapUs - 1800000u};
+    for (uint64_t s : starts) {
+        const std::string diff = timeshift::firstDifference(base, pulseRun(s), static_cast<uint32_t>(s / 1000u));
+        if (!diff.empty()) std::printf("    start %llu us: %s\n", static_cast<unsigned long long>(s), diff.c_str());
+        CHECK(diff.empty());
+    }
+}
+
 TEST(local_pulse_noise_on_a_stopped_pump) {
     Io io;
     PulseSample p;

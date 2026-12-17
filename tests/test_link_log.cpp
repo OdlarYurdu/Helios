@@ -15,6 +15,7 @@
 #include "helios/io.h"
 #include "helios/pcu_runtime.h"
 #include "helios/sdlog.h"
+#include "time_shift.h"
 
 using namespace helios;
 
@@ -155,11 +156,12 @@ struct Pad {
     PcuRuntime rt{seq, ground, &log};
     Snapshot snap;
     uint32_t ms = 0;
+    uint32_t start = 0;  // clock at power-on (time-shift tests start near a wrap)
     uint32_t groundSeq = 1;
     bool heartbeats = true;
 
-    Pad() {
-        log.begin(makeHeader(0x1234ABCDu), 0);
+    explicit Pad(uint32_t startMs = 0) : ms(startMs), start(startMs) {
+        log.begin(makeHeader(0x1234ABCDu), startMs);
         rt.setSdOk(true);  // a card that takes the log, as the firmware reports every tick
     }
 
@@ -192,7 +194,7 @@ struct Pad {
     }
     void step() {
         ++ms;
-        if (heartbeats && ms % 50 == 0) heartbeat();  // 20 Hz
+        if (heartbeats && (ms - start) % 50 == 0) heartbeat();  // 20 Hz
         plant.read(snap);
         rt.tick(ms, ms * 1000u, snap);
         const float pumps[2] = {seq.pumpCommandKrpm(0), seq.pumpCommandKrpm(1)};
@@ -589,6 +591,83 @@ TEST(heartbeat_loss_in_mainstage_hot_abort_is_logged) {
     CHECK(gaps == 0);
     CHECK(p.log.droppedRecords() == 0);
 }
+
+// ------------------------------------------------- clock wraps (time shift) --
+
+// A whole run as the console drives it: SET STAGE, ARM, PRESSURIZE, FIRE, the
+// burn, safing; optionally the heartbeat stops 500 ms into mainstage. One row
+// per millisecond: everything the stand and the console see, without the clock.
+struct RunTrace {
+    timeshift::Trace rows;
+    size_t fireRow = 0;
+    size_t mainstageRow = 0;
+};
+
+RunTrace wholeRun(uint32_t startMs, bool loseHeartbeat) {
+    Pad p(startMs);
+    RunTrace t;
+    auto record = [&] {
+        t.rows.push_back(timeshift::row(
+            "st %d out %04x pump %.3f %.3f tvc %.3f %.3f abort %d checks %08lx acks %zu tm %lu ev %lu log %zu drop %lu",
+            static_cast<int>(p.seq.state()), static_cast<unsigned>(p.seq.outputs()), p.seq.pumpCommandKrpm(0),
+            p.seq.pumpCommandKrpm(1), p.seq.tvcCommandDeg(0), p.seq.tvcCommandDeg(1),
+            static_cast<int>(p.seq.abortReason()), static_cast<unsigned long>(p.seq.checks()), p.ground.acks.size(),
+            static_cast<unsigned long>(p.ground.telemetry), static_cast<unsigned long>(p.ground.events),
+            p.card.bytes.size(), static_cast<unsigned long>(p.log.droppedRecords())));
+    };
+    auto run = [&](uint32_t n) {
+        for (uint32_t i = 0; i < n; ++i) {
+            p.step();
+            record();
+        }
+    };
+    auto until = [&](State s, uint32_t maxMs) {
+        for (uint32_t i = 0; i < maxMs && p.seq.state() != s; ++i) {
+            p.step();
+            record();
+        }
+    };
+    auto cmd = [&](Cmd c, uint32_t arg = 0) {
+        t.rows.push_back(timeshift::row("cmd %d -> %d", static_cast<int>(c), static_cast<int>(p.cmd(c, arg))));
+    };
+    run(100);
+    cmd(Cmd::SetStage, 10);
+    cmd(Cmd::Arm);
+    run(1000);
+    cmd(Cmd::Pressurize);
+    until(State::Ready, 120000);
+    t.fireRow = t.rows.size();
+    cmd(Cmd::Fire);
+    until(State::Mainstage, 20000);
+    t.mainstageRow = t.rows.size();
+    run(500);
+    if (loseHeartbeat) p.heartbeats = false;
+    until(State::Safing, 40000);
+    run(3000);
+    return t;
+}
+
+void checkSameAcrossWraps(bool loseHeartbeat) {
+    const RunTrace base = wholeRun(0, loseHeartbeat);
+    CHECK(base.mainstageRow > base.fireRow && base.fireRow > 1000);
+    // Wraps in the pre-charge, the countdown, mainstage, and (heartbeat lost) inside the
+    // 250 ms heartbeat time-out; the µs clock (link time stamps) in mainstage.
+    const uint32_t starts[] = {
+        timeshift::msWrapAfter(300),  // ARMED: pre-charge
+        timeshift::msWrapAfter(static_cast<uint32_t>(base.fireRow) + 50),
+        timeshift::msWrapAfter(static_cast<uint32_t>(base.mainstageRow) + 200),
+        timeshift::msWrapAfter(static_cast<uint32_t>(base.mainstageRow) + 600),
+        timeshift::usWrapAfter(static_cast<uint32_t>(base.mainstageRow) + 200),
+    };
+    for (uint32_t s : starts) {
+        const std::string diff = timeshift::firstDifference(base.rows, wholeRun(s, loseHeartbeat).rows, s);
+        if (!diff.empty()) std::printf("    start %lu: %s\n", static_cast<unsigned long>(s), diff.c_str());
+        CHECK(diff.empty());
+    }
+}
+
+TEST(whole_run_is_the_same_across_the_clock_wraps) { checkSameAcrossWraps(false); }
+TEST(heartbeat_loss_is_the_same_across_the_clock_wraps) { checkSameAcrossWraps(true); }
 
 TEST(safe_logging_is_decimated_hot_logging_is_full_rate) {
     Pad p;

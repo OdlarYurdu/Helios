@@ -141,6 +141,7 @@ void LocalInputs::fill(Snapshot& s, uint32_t nowMs, uint16_t inputBits, const ui
                 const uint32_t period = p.medianPeriodUs();
                 // The edge may be newer than nowMs (stamped by the interrupt
                 // after the loop read its clock): a negative age is fresh.
+                // time-ok: signed on purpose, a negative age is a fresh edge
                 const int32_t ageMs = static_cast<int32_t>(nowMs - p.lastEdgeMs);
                 const bool moving = period > 0 && ageMs <= static_cast<int32_t>(pc.timeoutMs);
                 v = moving ? (1.0e6f / static_cast<float>(period)) * pc.perHz : 0.0f;

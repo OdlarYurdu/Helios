@@ -102,7 +102,7 @@ private:
     AsyncSpiBus& bus_;
     uint8_t tx_[Ads131m08::kFrameBytes];
     uint8_t rx_[Ads131m08::kFrameBytes];
-    uint8_t current_ = 0;
+    uint8_t current_ = 0;  // isr-ok: only touched by the side that holds owner_ (kBurst), one burst at a time
 
     std::atomic<uint8_t> owner_{kIdle};
     std::atomic<bool> running_{false};
@@ -111,7 +111,7 @@ private:
     std::atomic<uint32_t> lastEdgeUs_{0};
     std::atomic<uint32_t> lastPollUs_{0};
 
-    Frame ring_[kRingSize];
+    Frame ring_[kRingSize];  // isr-ok: a slot is written before head_ is released, pop() reads only below head_
     std::atomic<uint32_t> head_{0};  // written by the interrupt side
     std::atomic<uint32_t> tail_{0};  // written by loop()
 

@@ -299,6 +299,7 @@ void SensorFrontend::useFrame(int i, const int32_t raw[Ads131m08::kChannels], ui
         refSum_ += adc.volts(raw[cfg_.refInput], cfg_.refInput);
         ++refN_;
         refLastMs_ = nowMs;
+        refSeen_ = true;
     }
     uint32_t window = cfg_.clkinHz / 2 / Ads131m08::osrRatio(cfg_.adc[i].osr) * cfg_.rmsWindowMs / 1000;
     if (window < 2) window = 2;
@@ -592,7 +593,7 @@ void SensorFrontend::fill(Snapshot& snap, uint32_t nowMs) {
     }
     {
         const float v = refAdcV_ / cfg_.refDivider;
-        refValid_ = hw_.adc[cfg_.refChip % kAdcCount] && nowMs - refLastMs_ <= cfg_.adcStaleMs && refLastMs_ != 0 &&
+        refValid_ = hw_.adc[cfg_.refChip % kAdcCount] && refSeen_ && nowMs - refLastMs_ <= cfg_.adcStaleMs &&
                     std::fabs(v - cfg_.refNominalV) <= cfg_.refTolerance * cfg_.refNominalV;
     }
 
