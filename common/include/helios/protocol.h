@@ -39,7 +39,9 @@ namespace helios {
 // 8: watchdog latch Rev B.2: act::WdtLatched (bit 15), input 10 WDT_OK (layout unchanged).
 // 9: SD log rule: abort reason SdLogLost, AckResult::NoLog, check::SdLog (layout unchanged).
 // 10: abort reason VescFault, check::VescOk (layout unchanged).
-constexpr uint8_t kProtocolVersion = 10;
+// 11: console lock: AckResult::NotOwner, from ARMED to PURGE only the console
+//     that ARMED counts (layout unchanged).
+constexpr uint8_t kProtocolVersion = 11;
 constexpr uint16_t kPcuPort = 5005;
 constexpr uint16_t kGroundPort = 5006;
 constexpr size_t kHeaderSize = 14;

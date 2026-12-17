@@ -61,6 +61,9 @@ PROGRAMS = [
      "Teensy pins: DAQ text, pulse speed inputs (spikes, noise, not fitted), pack NTCs, VESC channels."),
     ("fw_test_watchdog", "firmware/test/test_watchdog.cpp",
      "External watchdog kicking: 1 kHz loop, late loop, hung loop trips U3, slow boot, millis() wrap."),
+    ("fw_test_lpi2c", "firmware/test/test_lpi2c.cpp",
+     "I2C transfers with a time budget (A20 / A21 bus): the Wire command sequence, NACK, a held bus, "
+     "a transfer that never ends, a pin held low, bus recovery; a tick on a dead bus far below the watchdog."),
     ("fw_test_bench", "firmware/test/test_bench.cpp",
      "Bench firmware commands: igniter and contactors locked off, valve and pump time limits, wdt trip."),
 ]

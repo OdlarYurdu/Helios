@@ -81,6 +81,8 @@ enum class AckResult : uint8_t {
     Unknown,
     NoLimits,     // ARM: no valid limits file on the SD card
     NoLog,        // protocol v9. ARM: the SD log is not being written
+    NotOwner,     // protocol v11. ARMED .. PURGE: another console ARMED this test
+                  // (only its commands run; ABORT runs from any console)
 };
 
 const char* ackResultText(AckResult r);

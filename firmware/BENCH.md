@@ -72,6 +72,16 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
    Press S2 WDT RESET: `wdt` shows `OK`, and V10 stays off until a new
    `out V10 on`. A `FAIL` line means U3, U9 or the WDT OK wire is wrong: do
    not flash the PCU firmware until it is fixed.
+8. I2C fault (needs the S2 test above to pass first). Valve test load on
+   A20, VALVES switch on, `out V10 on`. Short SDA (Teensy pin 18, or SDA on
+   the A20 connector) to 0 V through a 100 Ω resistor for about 1 s, then
+   remove it. While shorted, `status` shows `Outputs lost` and `Inputs lost`
+   (A20 and A21 share the bus) and V10 goes off (DO_EN low). There must be
+   **no** `WATCHDOG TRIPPED`: after the short `wdt` shows `OK` and `Outputs
+   lost` clears within a second (V10 may come on again until its 5 s limit:
+   the bench still wants it; the PCU firmware has aborted by then and wants
+   all off). A tripped latch here means the I2C transfers still block the
+   loop: do not flash the PCU firmware.
 
 Record each session in a copy of [BENCH_LOG.md](BENCH_LOG.md) (the same
 steps with their expected values, a column for what was measured, the

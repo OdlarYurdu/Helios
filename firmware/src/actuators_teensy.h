@@ -9,6 +9,7 @@
 // it in through this header.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace helios {
@@ -38,6 +39,9 @@ void actuatorsApplyCommand(uint32_t nowMs, const ActuatorCommand& cmd, const Sna
 // the VESC fault codes. act::OutputsLost here makes main.cpp abort.
 // Safe to call from any file.
 void actuatorsHealth(uint16_t& bits, uint8_t vescFault[2]);
+// Every 10 s, only if an A20/A21 I2C transfer failed in that time: one line
+// for the SD log (bus errors and time-outs, NACKs, the longest transfer).
+bool actuatorsI2cReport(uint32_t nowMs, char* out, size_t cap);
 // For telemetry and the SD log: VESC status, servo state, health bits.
 // Include "actuators.h" before <Arduino.h> to use it.
 const Actuators& actuators();

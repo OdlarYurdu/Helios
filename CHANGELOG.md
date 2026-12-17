@@ -4,7 +4,9 @@ What changed, newest first. Dates are 2026. PR = pull request on GitHub.
 
 ## Unreleased
 
-Protocol **v10**, SD log format **4** and the settings keys as in v0.9.24.
+Protocol **v11** (console lock, below), SD log format **4** and the settings
+keys as in v0.9.24. Console, simulator and PCU firmware must all be this
+version: a v10 console and a v11 PCU drop each other's packets.
 From a long run of the simulator (35 scenarios: every fault, the E-stop and
 the switches in every state, packet loss, duplicates, delay, heartbeat gaps,
 wrong commands and garbage during a burn, five tests back to back, a second
@@ -26,6 +28,26 @@ users have reported, checked against this code:
   use the ANSI code page), so a log under `C:\Users\Həsən\` or in a folder
   named in Azerbaijani was "not found". A manifest now gives it UTF-8; the
   Windows CI writes a file into `Həsən ı ş` to check it.
+- **One console per test (protocol v11).** The simulator showed that with a
+  second console open, its heartbeats kept the link alive: the main laptop
+  froze 1.5 s into MAINSTAGE and the PCU burned on. Now the console whose ARM
+  is accepted owns the test until SAFING. Another address's heartbeats are
+  ignored, its commands are answered with the new Ack result 7 *not owner*
+  (shown in that console's event log), and only its ABORT runs. In SAFING the
+  lock is off, so a backup laptop can take over and send SAFE. The SD log
+  names each stranger once per lock. Both tests fail on the old code
+  ([PROTOCOL.md](docs/PROTOCOL.md#security-model), [CONSOLE.md](docs/CONSOLE.md#backup-laptop-windows)).
+- **A dead I2C bus no longer trips the watchdog.** Teensy's Wire waited up to
+  16 ms for a free bus and 50 ms for a transfer; a shorted SDA or a hung
+  expander on A20/A21 could hold the 1 ms loop past the 57 ms watchdog, so
+  U9 cut every output at once instead of the ordered abort (pumps down over
+  CAN, the reason in the log). The A20/A21 transfers are now our own on the
+  LPI2C (`firmware/drivers/lpi2c_master.h`): 0.3 ms for a free bus, 1.5 ms
+  in all, then a bus reset (9 SCL pulses and a STOP). A dead bus costs under
+  4 ms a tick on the PC model; the output stage is reported lost and the
+  sequencer aborts (`OutputStageLost`). The SD log gets an `i2c:` line every
+  10 s with errors. Bench step 8 in [firmware/BENCH.md](firmware/BENCH.md)
+  checks it on the hardware (not tested on a Teensy yet).
 
 ## v0.9.24 — 17 Dec — Board schematics, eight timing fixes, clock-wrap tests
 

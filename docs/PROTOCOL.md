@@ -7,7 +7,8 @@ Both sides compile that file, so they cannot drift apart.
 
 - UDP over fiber Ethernet (100BASE-TX on the Teensy → media converter → multimode fiber → media converter → laptop).
 - The PCU listens on **UDP 5005**. The ground station listens on **UDP 5006**.
-- The PCU sends telemetry to the address its last valid heartbeat or command came from.
+- The PCU sends telemetry to the address its last valid heartbeat or command came from;
+  from ARMED to PURGE only the console that ARMED counts (see *One console* below).
 - There is **no wireless** anywhere in the command or abort path (HEL1-ELEC-002 §6.6).
 - Fixed addresses, no DHCP: PCU **10.10.0.10/24**, laptop **10.10.0.2** (any 10.10.0.x works).
   Start the console with `helios1-ground --pcu 10.10.0.10`.
@@ -23,9 +24,20 @@ authenticate** anyone:
 - **No keys, no signatures, no encryption.** The CRC-32 catches damaged
   packets, not forged ones. Anyone who can put a packet on the fiber can send
   every command.
-- **One console.** The PCU takes commands from any sender and sends its
-  telemetry to whoever sent the last valid heartbeat or command. Two consoles
-  on the network would both be obeyed; the operating procedure allows one.
+- **One console per test** (version 11). In SAFE the PCU takes commands from
+  any sender and sends its telemetry to whoever sent the last valid heartbeat
+  or command. The console whose ARM is accepted then **owns the test** until
+  SAFING: from ARMED to PURGE another address's heartbeats are ignored (they
+  do not keep the link alive, so a frozen owner still makes the PCU abort
+  after 250 ms), its commands are refused with Ack result 7 *not owner*, and
+  only its ABORT runs. Acks go back to the sender; telemetry and events stay
+  with the owner. In SAFING and SAFE the lock is off, so a backup laptop can
+  take over after an abort and send SAFE. The SD log names each stranger once
+  per lock (a Text record) and keeps its refused commands
+  (`second_console_heartbeats_do_not_keep_the_test_alive`,
+  `second_console_is_refused_its_abort_runs_it_takes_over_after_safing`).
+  The owner is told apart by its IP address only: give every laptop a fixed
+  address, and do not change it during a test.
 - **ABORT always runs**, from any sender, in every state, and is never
   dropped as a repeat. A forged packet can stop a test; it cannot get past
   the interlocks (key switch and the other hardware inputs, pre-charge,
@@ -49,7 +61,7 @@ Every packet, in both directions:
 | Offset | Size | Field |
 |---:|---:|---|
 | 0 | 2 | Magic `0x48 0x31` ("H1") |
-| 2 | 1 | Protocol version (now **10**) |
+| 2 | 1 | Protocol version (now **11**) |
 | 3 | 1 | Message type |
 | 4 | 4 | Sequence number, counts up per sender |
 | 8 | 4 | Sender time, ms since boot |
@@ -71,7 +83,7 @@ a new sequence number, so a command typed again always runs.
 |---:|---|---|---|---|
 | 1 | Telemetry | PCU → ground | 50 Hz | see below |
 | 2 | Event | PCU → ground | when something happens | code u8, channel u8, arg u16, value f32 (`EventCode` in `types.h`; 14 = check-out outputs switched off by the PCU, arg = output bits, value = why: 1 ABORT, 2 heartbeat lost, 3 60 s limit. Added in v0.9.16 without a version change: an older console shows it as "Event 14") |
-| 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 (`AckResult`; version 9: 6 = NoLog, ARM without an SD card log) |
+| 3 | Ack | PCU → ground | one per command | command seq u32, command u8, result u8 (`AckResult`; version 9: 6 = NoLog, ARM without an SD card log; version 11: 7 = NotOwner, another console ARMED this test) |
 | 4 | Limits | PCU → ground | one page every 100 ms | the settings in use, see below (version 4; pages with a kind byte and the channel pages since version 5; START hold time and pressure reference since version 6) |
 | 16 | Command | ground → PCU | on operator action | command u8, argument u32 |
 | 17 | Heartbeat | ground → PCU | 20 Hz | empty |
@@ -155,7 +167,9 @@ The SD log stores the same pages (record type 9).
 
 Ack results: 0 accepted, 1 not allowed in this state, 2 blocked by a switch or
 check, 3 bad argument, 4 unknown command, 5 no valid limits file (ARM only,
-version 3; see [LIMITS.md](LIMITS.md)).
+version 3; see [LIMITS.md](LIMITS.md)), 6 no SD card log (ARM only, version 9),
+7 not owner: another console ARMED this test (ARMED to PURGE, every command
+but ABORT, version 11).
 
 The ground station sends **ABORT three times** in a row, so one lost packet cannot
 stop it. A command with no Ack within 1 s is shown as "No answer from the PCU".

@@ -50,7 +50,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.5 + `HELIOS1_wiring_schematic_RevB5.pdf`; CI: `tools/ci/wiring_check.py` |
 | Boards | `hardware/boards/` | Every custom board part by part (KiCad 10, PDF, BOM each), written by `tools/boards/boards.py`; CI: `boards.py --check`. Bench checks before building: `hardware/boards/README.md` |
-| Tests | `tests/`, `firmware/test/` | 297 tests in 11 programs ([TESTS.md](TESTS.md)); whole runs also across the clock wraps (`tests/plant/time_shift.h`); CI: `tools/ci/time_lint.py` (time stamps, interrupt-shared variables; `--selftest` plants known bugs); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
+| Tests | `tests/`, `firmware/test/` | 306 tests in 12 programs ([TESTS.md](TESTS.md)); whole runs also across the clock wraps (`tests/plant/time_shift.h`); CI: `tools/ci/time_lint.py` (time stamps, interrupt-shared variables; `--selftest` plants known bugs); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -61,7 +61,7 @@ PCU on 127.0.0.1 for the unchanged console. It is never built for the Teensy.
 
 Link: UDP over fiber Ethernet (two 100BASE-FX converters). PCU 10.10.0.10:5005,
 laptop 10.10.0.2:5006. Console heartbeat every 50 ms; PCU aborts after 250 ms
-without one. Protocol **v10**, SD log format **4**.
+without one. Protocol **v11**, SD log format **4**.
 
 Safety layers (HEL1-ELEC-001 §9): L1 abort limits at 1 kHz, L2 operator ABORT,
 L3 heartbeat — software. L4 watchdog U3, L5 hard-wired E-stop chain, L6 passive
@@ -334,6 +334,11 @@ that window; the test fails on the old code.
   errors in a row (or a read-back mismatch) → lost → DO_EN low,
   `act::OutputsLost`**; retry every 100 ms. Open load = on ≥ 200 ms and
   < 20 mA; fault = IS ≥ 2.4 V (reports only). A21 lost → all inputs read 0.
+- **`drivers/lpi2c_master.*`**: the A20/A21 I2C transfers on the LPI2C1
+  registers (Wire only sets the bus up): 0.3 ms for a free bus, 1.5 ms per
+  transfer, then a master reset and 9 SCL pulses + STOP. Wire could block
+  66 ms per transfer, past the 57 ms watchdog. `i2c:` line in the SD log
+  every 10 s with errors. Bench step 8 (SDA shorted) not done yet.
 - **`drivers/can_hub.*`**: one CAN1 bus shared by both `VescDriver`s (each
   port has a 64-frame queue; every frame copied to both).
 - **Sequencer:** `setOutputStageOk(false)` aborts with

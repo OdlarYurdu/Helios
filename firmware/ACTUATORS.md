@@ -32,6 +32,18 @@ Code: `drivers/vesc_can.*`, `drivers/can_hub.*`, `drivers/servo.*`,
   `main.cpp` treats it like a lost A20: abort, ARM refused. After S2 the
   outputs come back as the sequencer wants them now (all off after an abort).
 - Every write is verified: the output register is read back every 50 ms.
+- **I2C with a time budget** (`drivers/lpi2c_master.h`, since v0.9.25):
+  a transfer gives up after 0.3 ms waiting for a free bus and 1.5 ms in all
+  (a normal one takes about 0.1 ms), then resets the LPI2C master and clocks
+  a stuck slave free (9 SCL pulses and a STOP, about 0.12 ms). Teensy's Wire
+  waited up to 16 + 50 ms per transfer, so a shorted SDA or a hung expander
+  could hold the 1 ms loop past the 57 ms watchdog: U9 latched every output
+  off and the ordered abort (pumps down over CAN, the reason in the log)
+  never ran. Now a dead bus costs at most a few ms per tick
+  (`lpi2c_dead_bus_tick_stays_far_below_the_watchdog`), the stages count
+  the errors and the rule below aborts. Every 10 s with an I2C error the SD
+  log gets a line: `i2c: N bus errors or time-outs …, M NACKs, longest
+  transfer … us`.
 - **Lost**: 3 I2C errors in a row (or a read-back that does not match) →
   DO_EN low at once, `act::OutputsLost`. `main.cpp` hands it to
   `Sequencer::setOutputStageOk()`: a running test **aborts** with
