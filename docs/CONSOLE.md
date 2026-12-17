@@ -139,11 +139,18 @@ whether it is writing.
 
 **One console at a time.** The second laptop is a cold spare: its console is
 closed, and it is started only when the first laptop has failed and is shut
-down or unplugged. Why: the PCU sends its telemetry to whichever laptop sent
-the last heartbeat or command, and any laptop's heartbeat satisfies the
-250 ms link check. With two consoles open each would see only part of the
-data, and a frozen main laptop would not make the PCU abort while the other
-one keeps sending.
+down or unplugged. Why: in SAFE the PCU sends its telemetry to whichever
+laptop sent the last heartbeat or command, so with two consoles open each
+would see only part of the data.
+
+From ARM to SAFING the PCU itself keeps to one console (protocol v11): the
+laptop whose ARM was accepted owns the test. Another laptop's heartbeats do
+not count (a frozen main laptop still makes the PCU abort after 250 ms, even
+with the backup open), its commands are refused (*"PCU refused FIRE: another
+console ARMED this test"* in its event log), and only its **ABORT** runs. It
+gets no telemetry until SAFING, so its header shows LINK DOWN. In SAFING the
+lock is off and the backup takes over. The PCU tells the laptops apart by
+their addresses, so keep both fixed (below).
 
 **Set up once, before the stand:**
 
@@ -172,7 +179,9 @@ one keeps sending.
    backup. With one media converter port, move the cable.
 3. Start `helios1-ground.exe` (the PCU at 10.10.0.10 is the default). Within
    a second it shows the PCU's state, the abort reason and the PCU's limits.
-   Finish SAFING and press **SAFE** as usual.
+   Finish SAFING and press **SAFE** as usual. (Started while the stand is
+   still between ARMED and PURGE, it shows LINK DOWN and refused commands,
+   but its ABORT works.)
 4. The CSV of each laptop holds its part of the test; the PCU's SD card log
    holds all of it.
 

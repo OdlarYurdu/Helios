@@ -53,13 +53,16 @@ struct Register {
     static void name()
 
 constexpr uint32_t kGroundIp = 10u | (0u << 8) | (0u << 16) | (2u << 24);  // 10.0.0.2
+constexpr uint32_t kSecondIp = 10u | (0u << 8) | (0u << 16) | (3u << 24);  // 10.0.0.3: a second laptop
 
 // Everything the PCU sent, decoded like the ground station would.
 struct GroundSink : PacketSink {
     uint32_t telemetry = 0, events = 0, bad = 0;
     std::vector<Ack> acks;
+    std::vector<uint32_t> ackIps;  // where each ack went
     std::vector<Event> eventList;
     uint32_t lastIp = 0;
+    uint32_t lastTelemetryIp = 0;
     Telemetry lastTelemetry;
     bool fail = false;
     uint32_t limitsPages = 0;
@@ -75,10 +78,10 @@ struct GroundSink : PacketSink {
         size_t n = 0;
         if (decodeFrame(data, len, h, p, n) != DecodeError::None) { ++bad; return true; }
         if (h.type == MsgType::Telemetry) {
-            if (decodeTelemetry(p, n, lastTelemetry)) ++telemetry; else ++bad;
+            if (decodeTelemetry(p, n, lastTelemetry)) { ++telemetry; lastTelemetryIp = ip; } else ++bad;
         } else if (h.type == MsgType::Ack) {
             Ack a;
-            if (decodeAck(p, n, a)) acks.push_back(a); else ++bad;
+            if (decodeAck(p, n, a)) { acks.push_back(a); ackIps.push_back(ip); } else ++bad;
         } else if (h.type == MsgType::Event) {
             Event e;
             if (decodeEvent(p, n, e)) { ++events; eventList.push_back(e); } else ++bad;
@@ -159,33 +162,34 @@ struct Pad {
     uint32_t start = 0;  // clock at power-on (time-shift tests start near a wrap)
     uint32_t groundSeq = 1;
     bool heartbeats = true;
+    uint32_t secondIp = 0;  // non-zero: a second laptop at this address sends heartbeats too
 
     explicit Pad(uint32_t startMs = 0) : ms(startMs), start(startMs) {
         log.begin(makeHeader(0x1234ABCDu), startMs);
         rt.setSdOk(true);  // a card that takes the log, as the firmware reports every tick
     }
 
-    void deliver(const uint8_t* b, size_t n) { rt.onDatagram(b, n, kGroundIp, ms, ms * 1000u); }
+    void deliver(const uint8_t* b, size_t n, uint32_t ip = kGroundIp) { rt.onDatagram(b, n, ip, ms, ms * 1000u); }
 
-    void heartbeat() {
+    void heartbeat(uint32_t ip = kGroundIp) {
         uint8_t b[kMaxPacket];
         Header h;
         h.seq = groundSeq++;
         h.timeMs = ms;
-        deliver(b, encodeHeartbeat(h, b, sizeof b));
+        deliver(b, encodeHeartbeat(h, b, sizeof b), ip);
     }
-    uint32_t command(Cmd c, uint32_t arg = 0) {
+    uint32_t command(Cmd c, uint32_t arg = 0, uint32_t ip = kGroundIp) {
         uint8_t b[kMaxPacket];
         Header h;
         h.seq = groundSeq++;
         h.timeMs = ms;
-        deliver(b, encodeCommand(h, Command{c, arg}, b, sizeof b));
+        deliver(b, encodeCommand(h, Command{c, arg}, b, sizeof b), ip);
         return h.seq;
     }
     // Sends a command and returns the PCU's answer from the Ack.
-    AckResult cmd(Cmd c, uint32_t arg = 0) {
+    AckResult cmd(Cmd c, uint32_t arg = 0, uint32_t ip = kGroundIp) {
         const size_t before = ground.acks.size();
-        const uint32_t sent = command(c, arg);
+        const uint32_t sent = command(c, arg, ip);
         if (ground.acks.size() != before + 1) return AckResult::Unknown;
         const Ack& a = ground.acks.back();
         CHECK(a.commandSeq == sent);
@@ -195,6 +199,7 @@ struct Pad {
     void step() {
         ++ms;
         if (heartbeats && (ms - start) % 50 == 0) heartbeat();  // 20 Hz
+        if (secondIp != 0 && (ms - start) % 50 == 25) heartbeat(secondIp);
         plant.read(snap);
         rt.tick(ms, ms * 1000u, snap);
         const float pumps[2] = {seq.pumpCommandKrpm(0), seq.pumpCommandKrpm(1)};
@@ -542,6 +547,89 @@ TEST(repeated_command_datagram_runs_once) {
     p.deliver(b, nb);
     CHECK(p.rt.duplicateCommands() == 2);
     CHECK(p.seq.state() == State::Safing);
+}
+
+// ------------------------------------------------- second console lock --
+
+// Two laptops on the stand network, both sending heartbeats. The one whose ARM
+// was accepted owns the test until SAFING: the other laptop's heartbeats do
+// not keep the link alive, so a frozen owner still makes the PCU abort.
+// (Up to protocol v10 any heartbeat counted and the PCU burned on.)
+TEST(second_console_heartbeats_do_not_keep_the_test_alive) {
+    Pad p;
+    p.secondIp = kSecondIp;  // the backup laptop sends heartbeats all along
+    CHECK(p.cmd(Cmd::SetStage, 10) == AckResult::Ok);
+    CHECK(p.toReady());
+    CHECK(p.cmd(Cmd::Fire) == AckResult::Ok);
+    CHECK(p.runUntil(State::Mainstage, 20000));
+    p.run(500);
+    const uint32_t lastHb = p.ms - p.ms % 50;
+    p.heartbeats = false;  // the owner freezes
+    CHECK(p.runUntil(State::Shutdown, 400));
+    CHECK(p.seq.abortReason() == AbortReason::HeartbeatLost);
+    CHECK(p.ms - lastHb == p.seq.config().heartbeatTimeoutMs + 1);
+    CHECK(p.rt.foreignPackets() > 0);
+    CHECK(p.rt.groundIp() == kGroundIp);  // telemetry still went to the owner
+}
+
+// While locked a second console's commands are refused with NotOwner (the ack
+// goes back to it, telemetry stays with the owner) and its ABORT runs. In
+// SAFING the lock is off: the backup laptop takes over and sends SAFE, and the
+// next ARM makes it the owner.
+TEST(second_console_is_refused_its_abort_runs_it_takes_over_after_safing) {
+    Pad p;
+    CHECK(p.cmd(Cmd::SetStage, 10, kSecondIp) == AckResult::Ok);  // SAFE: anyone
+    CHECK(p.toReady());                                           // the main laptop ARMs
+    p.heartbeat(kSecondIp);
+    p.run(30);
+    CHECK(p.rt.groundIp() == kGroundIp);
+    CHECK(p.ground.lastTelemetryIp == kGroundIp);
+    CHECK(p.cmd(Cmd::Fire, 0, kSecondIp) == AckResult::NotOwner);
+    CHECK(p.ground.ackIps.back() == kSecondIp);
+    CHECK(p.cmd(Cmd::Safe, 0, kSecondIp) == AckResult::NotOwner);
+    CHECK(p.cmd(Cmd::Fire, 0, kSecondIp) == AckResult::NotOwner);  // not taken as a repeat
+    p.run(100);
+    CHECK(p.seq.state() == State::Ready);
+    CHECK(p.ground.lastTelemetryIp == kGroundIp);
+    CHECK(p.rt.duplicateCommands() == 0);
+
+    // ABORT from any console.
+    CHECK(p.cmd(Cmd::Abort, 0, kSecondIp) == AckResult::Ok);
+    CHECK(p.ground.ackIps.back() == kSecondIp);
+    CHECK(p.seq.state() == State::Safing);
+
+    // SAFING: the main laptop is gone, the backup takes over.
+    p.heartbeats = false;
+    p.secondIp = kSecondIp;
+    p.run(100);
+    CHECK(p.rt.groundIp() == kSecondIp);
+    CHECK(p.ground.lastTelemetryIp == kSecondIp);
+    AckResult safe = AckResult::Unknown;
+    for (int i = 0; i < 100 && safe != AckResult::Ok; ++i) {  // contactors open first
+        safe = p.cmd(Cmd::Safe, 0, kSecondIp);
+        p.run(100);
+    }
+    CHECK(safe == AckResult::Ok);
+    CHECK(p.seq.state() == State::Safe);
+
+    // The next ARM makes the backup laptop the owner; the first one is now the stranger.
+    p.run(100);
+    CHECK(p.cmd(Cmd::Arm, 0, kSecondIp) == AckResult::Ok);
+    CHECK(p.cmd(Cmd::Pressurize) == AckResult::NotOwner);
+    CHECK(p.ground.ackIps.back() == kGroundIp);
+    p.card.close(p.log);
+
+    // The log names the stranger once per lock, and keeps its refused commands.
+    uint32_t notes = 0, refusedFire = 0;
+    for (const auto& r : p.card.records()) {
+        char text[256];
+        LogCommand c;
+        if (logDecodeText(r, text, sizeof text) && std::strstr(text, "is not the console that ARMED") != nullptr) ++notes;
+        if (logDecodeCommand(r, c) && c.cmd.cmd == Cmd::Fire && c.result == AckResult::NotOwner && c.fromIp == kSecondIp)
+            ++refusedFire;
+    }
+    CHECK(notes == 2);  // 10.0.0.3 in the first lock, 10.0.0.2 in the second
+    CHECK(refusedFire == 2);
 }
 
 TEST(heartbeat_gap_under_timeout_does_not_abort) {

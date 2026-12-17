@@ -11,8 +11,13 @@
 //   - a command datagram repeated by the network (same sender, sequence
 //     number, command and argument within 2 s) gets the same ack again and is
 //     not run twice; ABORT always runs
-//   - telemetry, events and acks go to the address of the last valid heartbeat
-//     or command, UDP 5006
+//   - telemetry and events go to the address of the last valid heartbeat or
+//     command, UDP 5006; an ack goes to the sender of its command
+//   - one console owns a test: the one whose ARM was accepted. From ARMED to
+//     PURGE another address's heartbeats are ignored (they do not keep the
+//     link alive), its commands are refused (AckResult::NotOwner) and only its
+//     ABORT runs. In SAFING and SAFE the lock is off: a backup laptop can take
+//     over after an abort and send SAFE. One SD text record per stranger and lock.
 //   - no heartbeat for cfg.heartbeatTimeoutMs (250 ms) -> the Sequencer aborts
 //     (the abort logic itself is the Sequencer's, not changed here)
 //
@@ -105,10 +110,20 @@ public:
     // Command datagrams the network repeated: answered again, not run again.
     uint32_t duplicateCommands() const { return duplicates_; }
     static constexpr uint32_t kDuplicateWindowMs = 2000;
+    // Heartbeats and commands from a console that does not own the test
+    // (see "Link rules" above): heartbeats ignored, commands refused, ABORT run.
+    uint32_t foreignPackets() const { return foreign_; }
+    // ARMED .. PURGE with an owner: only ownerIp() keeps the link alive and commands.
+    bool locked() const;
+    uint32_t ownerIp() const { return ownerIp_; }
 
 private:
     template <typename Encode>
-    void send(uint32_t nowMs, Encode encode);
+    void send(uint32_t nowMs, Encode encode) { sendTo(groundIp_, nowMs, encode); }
+    template <typename Encode>
+    void sendTo(uint32_t ip, uint32_t nowMs, Encode encode);
+    void noteForeign(uint32_t ip, uint32_t nowUs);
+    void logCommand(uint32_t nowUs, uint32_t seq, uint32_t fromIp, const Command& c, AckResult r);
     void fill(Telemetry& t) const;
     void sendTelemetry(uint32_t nowMs);
     void sendLimits(uint32_t nowMs, uint32_t nowUs);
@@ -154,6 +169,15 @@ private:
     AckResult lastCmdResult_ = AckResult::Ok;
     uint32_t lastCmdMs_ = 0;
     uint32_t duplicates_ = 0;
+    uint32_t foreign_ = 0;
+
+    // The console that ARMED (see locked()), and the strangers already named
+    // in the log during this lock.
+    bool haveOwner_ = false;
+    uint32_t ownerIp_ = 0;
+    static constexpr uint8_t kMaxNoted = 4;
+    uint32_t noted_[kMaxNoted] = {};
+    uint8_t notedCount_ = 0;
 
     LogLink stats_;
     uint32_t gapSinceStats_ = 0;

@@ -79,6 +79,7 @@ const char* ackResultText(AckResult r) {
         case AckResult::Unknown: return "unknown command";
         case AckResult::NoLimits: return "blocked: no valid limits file on the SD card";
         case AckResult::NoLog: return "blocked: the SD card log is not being written";
+        case AckResult::NotOwner: return "refused: another console ARMED this test (ABORT works from any console)";
     }
     return "?";
 }

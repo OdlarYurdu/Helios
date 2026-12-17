@@ -1,5 +1,7 @@
 #include "helios/pcu_runtime.h"
 
+#include <cstdio>
+
 namespace helios {
 
 PcuRuntime::PcuRuntime(Sequencer& seq, PacketSink& sink, LogWriter* log, const PcuRuntimeConfig& cfg)
@@ -12,8 +14,13 @@ bool PcuRuntime::heartbeatOk(uint32_t nowMs) const {
     return heardHeartbeat_ && nowMs - lastHeartbeatMs_ <= seq_.config().heartbeatTimeoutMs;
 }
 
+bool PcuRuntime::locked() const {
+    const State s = seq_.state();
+    return haveOwner_ && s != State::Safe && s != State::Safing;
+}
+
 template <typename Encode>
-void PcuRuntime::send(uint32_t nowMs, Encode encode) {
+void PcuRuntime::sendTo(uint32_t ip, uint32_t nowMs, Encode encode) {
     if (!hasGround_) return;  // nobody has talked to us yet
     uint8_t buf[kMaxPacket];
     Header h;
@@ -21,7 +28,7 @@ void PcuRuntime::send(uint32_t nowMs, Encode encode) {
     h.timeMs = nowMs;
     const size_t n = encode(h, buf, sizeof buf);
     if (n == 0) return;
-    if (sink_.send(buf, n, groundIp_)) ++stats_.txPackets;
+    if (sink_.send(buf, n, ip)) ++stats_.txPackets;
     else ++stats_.txFailed;
 }
 
@@ -34,9 +41,17 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
         return;
     }
 
+    // Another console while the test is locked to the one that ARMED.
+    const bool foreign = locked() && fromIp != ownerIp_;
+
     if (h.type == MsgType::Heartbeat) {
         if (n != 0) { ++stats_.rxBad; return; }
         ++stats_.rxGood;
+        if (foreign) {  // does not keep the owner's link alive
+            ++foreign_;
+            noteForeign(fromIp, nowUs);
+            return;
+        }
         ++stats_.heartbeats;
         if (heardHeartbeat_) {
             const uint32_t gap = nowMs - lastHeartbeatMs_;
@@ -59,15 +74,27 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
         return;
     }
     ++stats_.rxGood;
+
+    Ack a;
+    a.commandSeq = h.seq;
+    a.cmd = c.cmd;
+    if (foreign) {
+        // Only ABORT runs. The answer goes back to the stranger, telemetry
+        // stays with the owner; no repeat bookkeeping (ABORT always runs).
+        ++foreign_;
+        noteForeign(fromIp, nowUs);
+        a.result = c.cmd == Cmd::Abort ? seq_.command(c, nowMs, snap_) : AckResult::NotOwner;
+        if (observer_ != nullptr) observer_->onCommand(c, a.result, nowMs);
+        sendTo(fromIp, nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
+        logCommand(nowUs, h.seq, fromIp, c, a.result);
+        return;
+    }
     hasGround_ = true;
     groundIp_ = fromIp;
 
     // The same datagram twice (same sender, sequence number, command and
     // argument, within kDuplicateWindowMs): the network repeated it. Answer
     // with the first answer, do not run it again. ABORT always runs.
-    Ack a;
-    a.commandSeq = h.seq;
-    a.cmd = c.cmd;
     const bool duplicate = c.cmd != Cmd::Abort && haveLastCmd_ && fromIp == lastCmdIp_ && h.seq == lastCmdSeq_ &&
                            c.cmd == lastCmd_.cmd && c.arg == lastCmd_.arg && nowMs - lastCmdMs_ <= kDuplicateWindowMs;
     if (duplicate) {
@@ -80,6 +107,11 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
     // A command before the first sample (boot) sees an empty snapshot: all
     // inputs off, so anything but ABORT is refused by the interlocks.
     a.result = seq_.command(c, nowMs, snap_);
+    if (c.cmd == Cmd::Arm && a.result == AckResult::Ok) {  // this console owns the test now
+        haveOwner_ = true;
+        ownerIp_ = fromIp;
+        notedCount_ = 0;
+    }
     haveLastCmd_ = true;
     lastCmdIp_ = fromIp;
     lastCmdSeq_ = h.seq;
@@ -89,14 +121,35 @@ void PcuRuntime::onDatagram(const uint8_t* data, size_t len, uint32_t fromIp, ui
     if (observer_ != nullptr) observer_->onCommand(c, a.result, nowMs);
     send(nowMs, [&](const Header& hh, uint8_t* b, size_t cap) { return encodeAck(hh, a, b, cap); });
 
-    if (log_ != nullptr) {
-        LogCommand lc;
-        lc.seq = h.seq;
-        lc.fromIp = fromIp;
-        lc.cmd = c;
-        lc.result = a.result;
-        log_->command(nowUs, lc);
-    }
+    logCommand(nowUs, h.seq, fromIp, c, a.result);
+}
+
+void PcuRuntime::logCommand(uint32_t nowUs, uint32_t seq, uint32_t fromIp, const Command& c, AckResult r) {
+    if (log_ == nullptr) return;
+    LogCommand lc;
+    lc.seq = seq;
+    lc.fromIp = fromIp;
+    lc.cmd = c;
+    lc.result = r;
+    log_->command(nowUs, lc);
+}
+
+// Names a stranger in the SD log once per lock (up to kMaxNoted of them).
+void PcuRuntime::noteForeign(uint32_t ip, uint32_t nowUs) {
+    for (uint8_t i = 0; i < notedCount_; ++i)
+        if (noted_[i] == ip) return;
+    if (notedCount_ >= kMaxNoted) return;
+    noted_[notedCount_++] = ip;
+    if (log_ == nullptr) return;
+    char msg[200];
+    std::snprintf(msg, sizeof msg,
+                  "link: %u.%u.%u.%u is not the console that ARMED (%u.%u.%u.%u): its heartbeats are ignored "
+                  "and its commands refused; only its ABORT runs",
+                  static_cast<unsigned>(ip & 0xFFu), static_cast<unsigned>((ip >> 8) & 0xFFu),
+                  static_cast<unsigned>((ip >> 16) & 0xFFu), static_cast<unsigned>(ip >> 24),
+                  static_cast<unsigned>(ownerIp_ & 0xFFu), static_cast<unsigned>((ownerIp_ >> 8) & 0xFFu),
+                  static_cast<unsigned>((ownerIp_ >> 16) & 0xFFu), static_cast<unsigned>(ownerIp_ >> 24));
+    log_->text(nowUs, msg);
 }
 
 bool PcuRuntime::logThisTick(uint32_t nowMs) const {

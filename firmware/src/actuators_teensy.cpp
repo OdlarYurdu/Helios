@@ -4,8 +4,11 @@
 #include "can_hub.h"
 #include "io_stage.h"
 #include "local_io.h"
+#include "lpi2c_master.h"
 
 #include <Arduino.h>
+
+#include <cstdio>
 #include <FlexCAN_T4.h>
 #include <Servo.h>
 #include <Wire.h>
@@ -66,26 +69,59 @@ private:
     Servo servo_[pins::kServoCount];
 };
 
-// Wire on pins 18/19 at 400 kHz. A transfer that is not acknowledged returns
-// false (counted by the stages).
-class TeensyI2c : public I2cBus {
+// LPI2C1 on pins 18/19 at 400 kHz. Wire sets up the clock, the pins and the
+// timing; the transfers are Lpi2cMaster's (drivers/lpi2c_master.h), which
+// give up after 1.5 ms where Wire waited up to 66 ms (past the watchdog).
+static_assert(lpi2c::kMsrBbf == LPI2C_MSR_BBF && lpi2c::kMsrMbf == LPI2C_MSR_MBF &&
+                  lpi2c::kMsrPltf == LPI2C_MSR_PLTF && lpi2c::kMsrFef == LPI2C_MSR_FEF &&
+                  lpi2c::kMsrAlf == LPI2C_MSR_ALF && lpi2c::kMsrNdf == LPI2C_MSR_NDF &&
+                  lpi2c::kMsrSdf == LPI2C_MSR_SDF,
+              "LPI2C status bits as in imxrt.h");
+static_assert(lpi2c::kCmdTransmit == LPI2C_MTDR_CMD_TRANSMIT && lpi2c::kCmdReceive == LPI2C_MTDR_CMD_RECEIVE &&
+                  lpi2c::kCmdStop == LPI2C_MTDR_CMD_STOP && lpi2c::kCmdStart == LPI2C_MTDR_CMD_START,
+              "LPI2C commands as in imxrt.h");
+
+class TeensyLpi2c1 final : public Lpi2cPort {
 public:
     void begin() {
-        Wire.begin();
+        Wire.begin();  // LPI2C clock, pins 18/19 to the LPI2C1, master reset
         Wire.setClock(400000);
     }
-    bool write(uint8_t addr, const uint8_t* d, size_t n) override {
-        Wire.beginTransmission(addr);
-        Wire.write(d, n);
-        return Wire.endTransmission() == 0;
-    }
-    bool writeRead(uint8_t addr, const uint8_t* tx, size_t ntx, uint8_t* rx, size_t n) override {
-        Wire.beginTransmission(addr);
-        Wire.write(tx, ntx);
-        if (Wire.endTransmission(false) != 0) return false;
-        if (Wire.requestFrom(addr, static_cast<uint8_t>(n)) != n) return false;
-        for (size_t i = 0; i < n; ++i) rx[i] = static_cast<uint8_t>(Wire.read());
-        return true;
+    uint32_t status() override { return LPI2C1_MSR; }
+    void clearStatus(uint32_t bits) override { LPI2C1_MSR = bits; }
+    uint32_t txCount() override { return LPI2C1_MFSR & 0x7u; }
+    uint32_t rxCount() override { return (LPI2C1_MFSR >> 16) & 0x7u; }
+    void push(uint32_t command) override { LPI2C1_MTDR = command; }
+    uint8_t pop() override { return static_cast<uint8_t>(LPI2C1_MRDR & 0xFFu); }
+    void flushFifos() override { LPI2C1_MCR |= LPI2C_MCR_RTF | LPI2C_MCR_RRF; }
+    uint32_t micros() override { return ::micros(); }
+    // A slave that lost a clock in the middle of a byte holds SDA low until
+    // it gets the rest: up to 9 SCL pulses on GPIO (2k2 pull-ups on the
+    // board), then a STOP, then the pins back to the LPI2C. About 120 µs.
+    void recover() override {
+        LPI2C1_MCR = LPI2C_MCR_RST;  // master logic and registers reset
+        LPI2C1_MCR = 0;
+        constexpr uint8_t sda = pins::kI2cSda, scl = pins::kI2cScl;
+        pinMode(sda, INPUT);
+        pinMode(scl, OUTPUT_OPENDRAIN);
+        digitalWriteFast(scl, HIGH);
+        delayMicroseconds(5);
+        for (int i = 0; i < 9 && !digitalReadFast(sda); ++i) {
+            digitalWriteFast(scl, LOW);
+            delayMicroseconds(5);
+            digitalWriteFast(scl, HIGH);
+            delayMicroseconds(5);
+        }
+        digitalWriteFast(scl, LOW);  // STOP: SDA low, SCL high, SDA high
+        delayMicroseconds(5);
+        pinMode(sda, OUTPUT_OPENDRAIN);
+        digitalWriteFast(sda, LOW);
+        delayMicroseconds(5);
+        digitalWriteFast(scl, HIGH);
+        delayMicroseconds(5);
+        digitalWriteFast(sda, HIGH);
+        delayMicroseconds(5);
+        begin();
     }
 };
 
@@ -119,7 +155,8 @@ void onPulse() {
 TeensyCan<CAN1> g_can1;
 CanHub g_hub(g_can1);
 TeensyServos g_servos;
-TeensyI2c g_i2c;
+TeensyLpi2c1 g_lpi2c1;
+Lpi2cMaster g_i2c(g_lpi2c1);
 PinOut g_doEn(pins::kDoEn);
 PinIn g_dioInt(pins::kDioInt);
 OutputStage* g_out = nullptr;
@@ -141,7 +178,7 @@ void actuatorsBegin() {
         digitalWriteFast(p, LOW);
     }
     pinMode(pins::kDioInt, INPUT_PULLUP);
-    g_i2c.begin();
+    g_lpi2c1.begin();
     g_in.begin(millis());
     g_can1.begin();
 
@@ -215,5 +252,24 @@ void actuatorsHealth(uint16_t& bits, uint8_t vescFault[2]) {
 }
 
 const Actuators& actuators() { return *g_act; }
+
+bool actuatorsI2cReport(uint32_t nowMs, char* out, size_t cap) {
+    static uint32_t lastMs = 0, lastFailures = 0, lastNacks = 0;
+    static bool started = false;
+    if (!started) {
+        started = true;
+        lastMs = nowMs;
+    }
+    if (nowMs - lastMs < 10000) return false;
+    lastMs = nowMs;
+    const uint32_t worst = g_i2c.takeWorstUs();
+    const uint32_t f = g_i2c.failures() - lastFailures, n = g_i2c.nacks() - lastNacks;
+    lastFailures = g_i2c.failures();
+    lastNacks = g_i2c.nacks();
+    if (f == 0 && n == 0) return false;
+    std::snprintf(out, cap, "i2c: %lu bus errors or time-outs (bus reset each), %lu NACKs, longest transfer %lu us in 10 s",
+                  static_cast<unsigned long>(f), static_cast<unsigned long>(n), static_cast<unsigned long>(worst));
+    return true;
+}
 
 }  // namespace helios::fw

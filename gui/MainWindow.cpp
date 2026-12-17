@@ -950,6 +950,13 @@ void MainWindow::onEvent(const Event& e, quint32 pcuMs) {
 void MainWindow::onAck(const Ack& a) {
     if (a.result == AckResult::Ok) {
         log(QStringLiteral("%1 accepted").arg(cmdName(a.cmd)), QStringLiteral("#8a949e"), Command);
+    } else if (a.result == AckResult::NotOwner) {
+        // Other refusals arrive as a CommandRejected event, but events go to
+        // the console that ARMED: on a second laptop this ack is all there is.
+        log(QStringLiteral("PCU refused %1: another console ARMED this test. Only its commands run until SAFING; "
+                           "ABORT works from here. After the abort (SAFING) this console can take over and send SAFE.")
+                .arg(cmdName(a.cmd)),
+            QStringLiteral("#ff8a80"), Error);
     }
 }
 

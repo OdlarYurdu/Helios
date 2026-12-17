@@ -116,5 +116,8 @@ void loop() {
         if (g_timing.report(now, helios::fw::watchdogLateTicks(), helios::fw::watchdogWorstGapMs(), msg, sizeof msg)) {
             if (helios::LogWriter* log = helios::fw::sdLogWriter()) log->text(micros(), msg);  // [wdt] [sd]
         }
+        if (helios::fw::actuatorsI2cReport(now, msg, sizeof msg)) {
+            if (helios::LogWriter* log = helios::fw::sdLogWriter()) log->text(micros(), msg);  // [io] [sd]
+        }
     }
 }
