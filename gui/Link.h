@@ -32,6 +32,9 @@ signals:
     void limitsReceived(const helios::Limits& l);
     // A packet with another protocol version: PCU and console do not match.
     void versionMismatch(int pcuVersion);
+    // The PCU's time since boot went back (helios::senderRestarted): it
+    // restarted. A restart drops every output in hardware.
+    void pcuRestarted(quint32 beforeMs, quint32 nowMs);
 
 private:
     void receive();
@@ -56,4 +59,6 @@ private:
     QHash<quint32, Pending> pending_;
     helios::LimitsAssembler limitsPages_;
     bool mismatchReported_ = false;
+    bool havePcuMs_ = false;
+    quint32 lastPcuMs_ = 0;
 };

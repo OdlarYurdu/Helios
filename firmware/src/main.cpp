@@ -13,6 +13,7 @@
 #include "helios/sequencer.h"
 #include "loop_timing.h"
 #include "actuators_teensy.h"
+#include "boot_report.h"
 #include "sensors_teensy.h"
 #include "eth_link.h"
 #include "sd_logger.h"
@@ -67,10 +68,12 @@ void loadLimits() {
 }  // namespace
 
 void setup() {
+    helios::fw::bootCaptureResetCause();  // [boot] first: why the chip restarted
     Serial.begin(115200);
     helios::fw::sensorsBegin();  // [sensors]
     helios::fw::actuatorsBegin();  // [can] [servo] [io] all outputs off
     helios::fw::sdLogBegin();                                  // [sd]
+    helios::fw::bootReport(helios::fw::sdLogWriter());         // [boot] reset cause, CrashReport, chip temp
     loadLimits();                                              // [limits] needs the card, before the link
     helios::fw::sensorsConfigure(g_limits);    // [sensors] ranges = 4-20 mA scaling
     helios::fw::actuatorsConfigure(g_limits);  // [can] [servo] [io] VESC ids, pole pairs, servo cal

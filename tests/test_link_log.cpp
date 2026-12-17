@@ -429,6 +429,21 @@ TEST(no_telemetry_before_the_ground_station_is_heard) {
     CHECK(!(p.ground.lastTelemetry.flags & 1u));  // bit 0 (old SIM) stays 0
 }
 
+// The console tells a PCU restart from a link drop by the PCU's time since
+// boot in the packet header going back. The 2^32 ms wrap and a packet the
+// network delayed a little must not look like a restart.
+TEST(sender_restart_is_told_from_the_wrap_and_reordering) {
+    CHECK(senderRestarted(300000, 1500));          // 5 min up, then a restart: 1.5 s since boot
+    CHECK(senderRestarted(4000, 900));             // up 4 s, restarted, back after 0.9 s
+    CHECK(!senderRestarted(1500, 1520));           // time goes on
+    CHECK(!senderRestarted(1520, 1500));           // 20 ms reordered packet
+    CHECK(!senderRestarted(5000, 5000 - kRestartBackMs));  // exactly the tolerance
+    CHECK(!senderRestarted(0xFFFFFF00u, 0x100u));  // the 49.7-day wrap of millis()
+    CHECK(!senderRestarted(0u - 10u, 30u));        // wrap with a reordered packet
+    CHECK(!senderRestarted(0x100u, 0xFFFFFF00u));  // a packet 0.5 s late, from before the wrap
+    CHECK(senderRestarted(0x800u, 0xFFFFF000u));   // 6 s back across the wrap: a restart
+}
+
 TEST(bad_packets_are_dropped_without_answer) {
     Pad p;
     p.run(100);

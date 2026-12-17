@@ -48,6 +48,15 @@ changed, so the decoder reads **only format 4**: decode older logs with the
   and from the watchdog kick the ticks more than 3 ms apart and the longest
   gap since boot. An *sd max* near 50 000 us is close to the watchdog
   (57 ms): try another card. Bench check (OPEN_ITEMS 5).
+- At boot the first text records say why the Teensy restarted (since
+  v0.9.25), from the chip's reset status register: `boot: SRSR 001`,
+  `reset: power-on` (normal), or `reset: crash (fault, auto reboot)`,
+  `internal watchdog`, `CHIP OVERHEATED (temperature panic)` with
+  `boot: WARNING: the last restart was not a plain power-on`. After a crash
+  the Teensy's CrashReport follows, one record per line (the code address
+  of the fault), then `boot: chip temperature 41.5 C`. A power dip shows as
+  a power-on. The console says when the PCU restarted
+  ([CONSOLE.md](CONSOLE.md#a-full-test-step-by-step)); this file says why.
 
 ## When the card fails (protocol v9)
 

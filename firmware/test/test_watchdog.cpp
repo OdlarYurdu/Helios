@@ -5,6 +5,7 @@
 
 #include "fw_test.h"
 #include "loop_timing.h"
+#include "reset_cause.h"
 #include "time_shift.h"
 #include "watchdog.h"
 
@@ -243,6 +244,28 @@ TEST(watchdog_kick_is_the_same_across_the_ms_wrap) {
         if (!diff.empty()) std::printf("    start %lu: %s\n", static_cast<unsigned long>(s), diff.c_str());
         CHECK(diff.empty());
     }
+}
+
+// The PCU writes why it restarted to the SD log at boot (firmware/src/boot_report.cpp).
+TEST(reset_cause_names_power_on_crash_watchdog_and_overheating) {
+    char b[128];
+    CHECK(std::strcmp(resetCauseText(srsr::PowerOn, 0, b, sizeof b), "reset: power-on") == 0);
+    CHECK(std::strcmp(resetCauseText(srsr::Lockup, kTeensyFaultRebootMark, b, sizeof b),
+                      "reset: crash (fault, auto reboot)") == 0);
+    CHECK(std::strcmp(resetCauseText(srsr::Lockup, 0, b, sizeof b), "reset: CPU lockup or software reset") == 0);
+    CHECK(std::strcmp(resetCauseText(srsr::Wdog | srsr::PowerOn, 0, b, sizeof b),
+                      "reset: power-on, internal watchdog") == 0);
+    CHECK(std::strcmp(resetCauseText(srsr::TempPanic, 0, b, sizeof b),
+                      "reset: CHIP OVERHEATED (temperature panic)") == 0);
+    CHECK(std::strcmp(resetCauseText(0, 0, b, sizeof b), "reset: unknown (no cause bit)") == 0);
+    char small[12];
+    resetCauseText(srsr::PowerOn | srsr::Wdog, 0, small, sizeof small);
+    CHECK(std::strlen(small) == sizeof small - 1);  // cut, still ends with '\0'
+    CHECK(!resetWasAbnormal(srsr::PowerOn));
+    CHECK(!resetWasAbnormal(srsr::User));
+    CHECK(resetWasAbnormal(srsr::Lockup));
+    CHECK(resetWasAbnormal(srsr::Wdog3));
+    CHECK(resetWasAbnormal(srsr::TempPanic | srsr::PowerOn));
 }
 
 TEST_MAIN()

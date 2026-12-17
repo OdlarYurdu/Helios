@@ -145,6 +145,15 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
         });
         connect(panel_, &CommandPanel::command, this, &MainWindow::sendCommand);
         connect(link_, &Link::limitsReceived, this, onLimits);
+        connect(link_, &Link::pcuRestarted, this, [this](quint32 before, quint32 now) {
+            log(QStringLiteral("The PCU RESTARTED: its time since boot went back from %1 s to %2 s (power dip, "
+                               "crash or reset). A restart switches every output off in hardware: a running test "
+                               "stopped without the controlled shutdown, and the state shown now is the new boot's. "
+                               "Check the PCU's power and its SD log (a new file) before going on.")
+                    .arg(before / 1000.0, 0, 'f', 1)
+                    .arg(now / 1000.0, 0, 'f', 1),
+                QStringLiteral("#ff8a80"), Error);
+        });
         connect(link_, &Link::versionMismatch, this, [this](int v) {
             log(QStringLiteral("The PCU speaks protocol v%1, this ground station v%2: its packets are ignored. "
                                "Flash the PCU and install the ground station from the same release.")

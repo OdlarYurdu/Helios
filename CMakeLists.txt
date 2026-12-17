@@ -72,6 +72,10 @@ add_test(NAME helios_limits_tests COMMAND helios_limits_tests)
 
 # --- SD log decoder (host tool, no Qt) ---------------------------------------
 add_executable(helios1-logdecode tools/helios1-logdecode.cpp)
+if(WIN32)
+  # UTF-8 code page: paths with ə / ş / ı reach argv and fopen (see the file).
+  target_sources(helios1-logdecode PRIVATE tools/helios1-logdecode.manifest)
+endif()
 target_link_libraries(helios1-logdecode PRIVATE helios_core)
 target_compile_options(helios1-logdecode PRIVATE ${HELIOS_WARNINGS})
 
