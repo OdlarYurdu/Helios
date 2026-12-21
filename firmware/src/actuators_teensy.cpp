@@ -256,9 +256,17 @@ const Actuators& actuators() { return *g_act; }
 bool actuatorsI2cReport(uint32_t nowMs, char* out, size_t cap) {
     static uint32_t lastMs = 0, lastFailures = 0, lastNacks = 0;
     static bool started = false;
+    static bool senseLost[2] = {false, false};
     if (!started) {
         started = true;
         lastMs = nowMs;
+    }
+    for (int i = 0; g_out && i < 2; ++i) {
+        if (g_out->senseLost(i) == senseLost[i]) continue;
+        senseLost[i] = !senseLost[i];
+        std::snprintf(out, cap, "A20: current read-back of OUT%d-%d %s", 8 * i, 8 * i + 7,
+                      senseLost[i] ? "lost (ADS7828): no open-load or fault report" : "back");
+        return true;
     }
     if (nowMs - lastMs < 10000) return false;
     lastMs = nowMs;

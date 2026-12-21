@@ -93,12 +93,18 @@ void PlotWidget::paintEvent(QPaintEvent*) {
     for (const Series& s : series_) {
         QPolygonF line;
         line.reserve(n);
+        p.setPen(QPen(s.color, 1.6));
         for (int i = 0; i < n; ++i) {
             const double t = history_->time(i);
             if (tNow - t > window_) continue;
-            line << QPointF(xOf(t), yOf(history_->value(s.channel, i)));
+            const float v = history_->value(s.channel, i);
+            if (!std::isfinite(v)) {  // a gap: one NaN point makes Qt fill the whole plot
+                p.drawPolyline(line);
+                line.clear();
+                continue;
+            }
+            line << QPointF(xOf(t), yOf(v));
         }
-        p.setPen(QPen(s.color, 1.6));
         p.drawPolyline(line);
     }
     p.restore();

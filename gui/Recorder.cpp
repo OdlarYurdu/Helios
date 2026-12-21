@@ -31,12 +31,13 @@ bool openNew(QFile& f, const QString& dir, const QString& base, const QString& e
 }
 
 // The file's bytes to the disk itself, past the operating system's cache.
-void toDisk(QFile& f) {
-    if (!f.isOpen() || f.handle() < 0) return;
+// False: the disk did not take them (fsync also reports an earlier failed write).
+bool toDisk(QFile& f) {
+    if (!f.isOpen() || f.handle() < 0) return true;
 #ifdef Q_OS_WIN
-    _commit(f.handle());
+    return _commit(f.handle()) == 0;
 #else
-    ::fsync(f.handle());
+    return ::fsync(f.handle()) == 0;
 #endif
 }
 }  // namespace
@@ -67,7 +68,7 @@ bool Recorder::open(Kind k, qint64 nowMs, qint64 wallMs, Change& c) {
     out_.setDevice(&file_);
     QString head = QStringLiteral(
         "ground_s,pcu_ms,state,t_ms,outputs,inputs,flags,checks,pump1_cmd_krpm,pump2_cmd_krpm,tvc1_cmd_deg,"
-        "tvc2_cmd_deg,stage_s,abort_reason,abort_channel");
+        "tvc2_cmd_deg,stage_s,abort_reason,abort_channel,act_health,vesc1_fault,vesc2_fault,group_warn,ft14_level_lps");
     for (int ch = 0; ch < kChannelCount; ++ch) head += QLatin1Char(',') + QString::fromUtf8(kChannels[ch].tag);
     for (int ch = 0; ch < kChannelCount; ++ch) head += QStringLiteral(",status_") + QString::fromUtf8(kChannels[ch].tag);
     head += QLatin1Char('\n');
@@ -108,7 +109,10 @@ void Recorder::closeData(Change& c) {
         failed(QStringLiteral("cannot write in %1 (disk full?): %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
         return;
     }
-    toDisk(file_);
+    if (!toDisk(file_)) {
+        failed(QStringLiteral("the disk refused the data of %1").arg(QDir::toNativeSeparators(file_.fileName())), c);
+        return;
+    }
     file_.close();
     c.saved = file_.fileName();
 }
@@ -116,8 +120,10 @@ void Recorder::closeData(Change& c) {
 Recorder::Change Recorder::sync() {
     Change c;
     if (file_.isOpen()) {
-        if (pushToOs()) toDisk(file_);
-        else failed(QStringLiteral("cannot write in %1 (disk full?): %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
+        if (!pushToOs())
+            failed(QStringLiteral("cannot write in %1 (disk full?): %2").arg(QDir::toNativeSeparators(dir_), file_.errorString()), c);
+        else if (!toDisk(file_))
+            failed(QStringLiteral("the disk refused the data of %1").arg(QDir::toNativeSeparators(file_.fileName())), c);
     }
     if (events_.isOpen()) {
         eventsOut_.flush();
@@ -172,6 +178,9 @@ Recorder::Change Recorder::write(qint64 wallMs, double groundSec, quint32 pcuMs,
            QString::number(t.stageSeconds) + QLatin1Char(',') +
            QString::fromUtf8(abortReasonText(t.abortReason)) + QLatin1Char(',');  // the texts have no commas
     if (t.abortChannel < kChannelCount) row += QString::fromUtf8(kChannels[t.abortChannel].tag);
+    row += QLatin1Char(',') + QString::number(t.actHealth) + QLatin1Char(',') + QString::number(t.vescFault[0]) +
+           QLatin1Char(',') + QString::number(t.vescFault[1]) + QLatin1Char(',') + QString::number(t.groupWarn) +
+           QLatin1Char(',') + QString::number(t.ft14LevelLps);
     for (int ch = 0; ch < kChannelCount; ++ch) row += QLatin1Char(',') + QString::number(t.value[ch]);
     for (int ch = 0; ch < kChannelCount; ++ch) row += QLatin1Char(',') + QString::number(t.status[ch]);
     row += QLatin1Char('\n');

@@ -57,6 +57,72 @@ too.
   is refused and the next goes through (it waited for the new count to pass
   the old one). The test fails on the old rule (`CommandTokenTracker::takeAck`).
 
+**Full check of the whole code, 21 Dec** (Claude, 12 review agents and Gemini
+4 Helium; every finding checked against the code first). 42 new tests.
+
+*Serious:*
+
+- **Fuse F6 blown in a burn: the pumps ramp down first.** F6 (24V_AUX) feeds
+  the aux contacts of both contactors but not their coils. A blown F6 read as
+  both contactors dropping out, and after 200 ms the PCU opened them under up
+  to 300 A. Now, while IT-36 still shows 20 A or more, the contactor counts as
+  closed: abort, normal pump ramp-down, contactors open in SAFING (team
+  decision, 21 Dec).
+- **AFE boards (A11, A12, A13, A16, A17) Rev A.2.** The BAV99 input clamps sat
+  in front of the 1 kΩ filter resistor. A shorted 4-20 mA transmitter could
+  push tens of mA into AVDD and lift it over the ADC's 3.9 V maximum. They now
+  sit behind the 1 kΩ (4.3 mA). **Do not build Rev A.1.**
+- **ADC clock Y1 stopped: the sensors no longer freeze as healthy.** The five
+  ADS131M08 answer on SPI with a good CRC without their clock and repeat the
+  last reading. A frame with the same eight codes as the last is no longer a
+  new sample, so the channels go *No data* after 20 ms.
+- **A welded contactor is seen.** K1 or K2 reading closed while the PCU holds
+  it open is shown in red (telemetry flag bit 8), refuses ARM, and aborts a
+  pre-charge.
+- **A slow SD card cannot drop the outputs in ARMED or READY.** The log was
+  synced there once a second; a sync may wait up to 1 s and the watchdog trips
+  after 57 ms. The logger now waits only in SAFE / SAFING with every output
+  off. A card that is busy for 1 s counts as failed, and a failed log is
+  closed once so that what it holds can be read.
+- **A busy console window does not end a burn.** The link and the heartbeat
+  run in their own thread: a slow disk or a heavy redraw stopped the heartbeat
+  and the PCU aborted after 250 ms. A window that hangs for 1 s still ends the
+  test, because nobody could press ABORT.
+- **One dead current read-back chip no longer drops all 16 outputs.** Only the
+  output chip decides whether A20 is lost.
+
+*Medium and small:*
+
+- PT-04 or both PT-07 lost in a burn, SHUTDOWN or PURGE: He valve V1 closes at
+  once and the vents open once the mains are closed, as for a tank over its
+  limit.
+- +5V_REF read back off by more than 5 %: the channels on it are *No data*, as
+  SENSORS.md said. Until now the nominal 5.000 V was used and they read healthy.
+- A VESC that does not answer the fault poll for 1 s has an unknown fault code
+  (255): FIRE is blocked, a running burn goes on. Until now it read "no fault".
+- FIRE: both PT-07 must be in the band when they disagree (the higher one
+  counted); a reading that is not a number is not healthy; a speed sensor
+  dropped in SAFE gets a new chance at ARM.
+- A20 not answering keeps DO_EN low for the whole 100 ms retry time.
+- Console: takes packets only from its own PCU (a simulator left running mixed
+  into the display and the recording); a dead level sensor shows `level ?`, not
+  an empty tank; the abort panel names the limit the PCU's vote broke; a
+  replayed SD log shows the limits it was made with; the recording has five
+  more columns (`act_health`, `vesc1_fault`, `vesc2_fault`, `group_warn`,
+  `ft14_level_lps`); a disk that refuses data is reported.
+- Log viewer and analysis script: a file that stops in the middle of a test
+  says so (it read as a finished burn); a SAFE recording made after an abort is
+  not "ABORTED in SAFE"; a CSV without status columns is not "every channel
+  healthy"; a half-written last row is skipped; a welded contactor is a
+  critical problem.
+- `helios1-logdecode` ends with an error when the disk is full or the card
+  cannot be read to its end.
+- CI: `time_lint.py` and `wiring_check.py` fail when they find nothing to
+  check (they passed).
+- Documents corrected: CS_A0 is pin 30, the spare OUT15 is no place for a purge
+  valve (the E-stop does not cut it), VESC faults do abort, the SD card times
+  (1 GiB = 39 min, ring 0.29 s).
+
 ## v0.10.0 — 17 Dec — Protocol v12: one console per test, replay guard, E-stop pump release, I2C budget
 
 Protocol **v12** (console lock and replay guard, below), SD log format **4**

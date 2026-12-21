@@ -41,10 +41,12 @@ public:
     // the channel's nominal band (helios::limitLevel).
     static Level level(const helios::Limits& l, const helios::Telemetry& t, int channel);
 
-    // The limit a channel crossed (for the abort panel): the redline on
-    // this channel, active in `state`, that `value` is outside of, or the
-    // first one active in `state` if none. nullptr if the channel has none.
-    static const helios::Redline* redlineFor(const helios::Limits& l, int channel, helios::State state, float value);
+    // The limit a channel crossed (for the abort panel): the redline on this
+    // channel, active in `state`, that the values in t break, read as the PCU
+    // votes (a pair: the lower one for a low limit); the first one active in
+    // `state` if none. nullptr if the channel has none.
+    static const helios::Redline* redlineFor(const helios::Limits& l, int channel, helios::State state,
+                                             const helios::Telemetry& t);
     // "below 18.2 bar(a)", "above 26 bar(a)", "below 22 or above 30 krpm".
     static QString limitText(const helios::Redline& r);
     // Tags of the sensors whose limit is switched off, e.g. "TT-37-1, TT-37-2".

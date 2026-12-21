@@ -29,12 +29,14 @@ bool sdMounted();
 // nullptr if there is no card. Give this to PcuRuntime and the drivers.
 LogWriter* sdLogWriter();
 
-// Call from every loop() pass. state: the sequencer state. The file is only
-// synced (directory entry and size written) in quiet states, never during
-// the count, the burn or the shutdown, because a sync can block for ms. A
-// new file is started only in SAFE, once the file is half full (it can
-// block for longer than the watchdog allows).
-void sdLogService(State state);
+// Call from every loop() pass with the sequencer's state and outputs. The
+// file is synced (directory entry and size written) once a second, but only
+// in SAFE or SAFING with every output off (sd_policy.h): a sync waits for the
+// card, maybe longer than the watchdog allows. A new file is started only in
+// SAFE, once the file is half full, for the same reason. A write or sync
+// error, or a card busy for 1 s, ends the log: sdLogOk() is false until the
+// next boot (no ARM, cold abort before ignition).
+void sdLogService(State state, uint16_t outputs);
 
 // Pads, writes and truncates the file. For a clean stop (not needed for a
 // power cut: everything up to the last sync is readable, and the rest is on

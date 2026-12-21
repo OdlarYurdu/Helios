@@ -55,7 +55,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.5 + `HELIOS1_wiring_schematic_RevB5.pdf`; CI: `tools/ci/wiring_check.py` |
 | Boards | `hardware/boards/` | Every custom board part by part (KiCad 10, PDF, BOM each), written by `tools/boards/boards.py`; CI: `boards.py --check`. Bench checks before building: `hardware/boards/README.md` |
-| Tests | `tests/`, `firmware/test/` | 316 tests in 12 programs ([TESTS.md](TESTS.md)); whole runs also across the clock wraps (`tests/plant/time_shift.h`); CI: `tools/ci/time_lint.py` (time stamps, interrupt-shared variables; `--selftest` plants known bugs); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
+| Tests | `tests/`, `firmware/test/` | 358 tests in 13 programs ([TESTS.md](TESTS.md)); whole runs also across the clock wraps (`tests/plant/time_shift.h`); CI: `tools/ci/time_lint.py` (time stamps, interrupt-shared variables; `--selftest` plants known bugs); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -365,20 +365,29 @@ that window; the test fails on the old code.
 - Abort limits checked at 1 kHz with time filters (hold times in ms of PCU
   time, not loop passes); most numbers are
   **PLACEHOLDER** (see the Abort limits tab, `common/src/redlines.cpp`).
-- Actuator health bits are **reports**, except `OutputsLost` which aborts.
+- Actuator health bits are **reports**, except `OutputsLost` / `WdtLatched`
+  (abort) and the four VESC bits:
   A VESC fault code, or a VESC offline on CAN, blocks FIRE and aborts from
-  TERMINAL on (protocol v10).
+  TERMINAL on (protocol v10). A fault code that is not known (255: no answer
+  to the poll) blocks FIRE but does not stop a burn.
   A new abort limit needs team sign-off.
 - A tank above its high limit in a burn or in SHUTDOWN: He V1 closes at once,
-  the vents open once the mains are closed (also through PURGE).
-- Nothing that waits for the SD card outside SAFE but the 1 s sync in ARMED /
-  READY / SAFING: a new log file only in SAFE (the watchdog is 57 ms). The
+  the vents open once the mains are closed (also through PURGE). The same when
+  PT-04 or both PT-07 are lost there (21 Dec).
+- Nothing may wait for the SD card (sync, close, new file) unless the state is
+  SAFE or SAFING **and** every output but the beacon is off (`sdMayWait()`,
+  `sd_policy.h`; the watchdog is 57 ms). A new log file only in SAFE. The
   `timing:` line in the log every 10 s shows how close the loop comes.
 - Pressure reference per transmitter (`range.TAG.reference`): **PT-28
   absolute** by default, others gauge; the PCU converts with `ambient.bar_a`.
 - Only TT-37-1..4 limits can be bypassed (`redline.TT-37-N.bypass = 1`).
 - A contactor's aux contact is watched from the pre-charge until SAFING:
-  open for `precharge.contactor_confirm_ms` → abort, contactor no longer driven.
+  open for `precharge.contactor_confirm_ms` → abort, contactor no longer driven,
+  unless IT-36 shows ≥ 20 A (then only the aux circuit failed, e.g. fuse F6:
+  pumps ramp down first, contactors open in SAFING). An aux contact closed
+  without a command → `flag::ContactorStuck`, ARM refused.
+- The console's link (socket, heartbeat) has its own thread (`gui/Link`): a slow
+  disk or repaint does not stop the heartbeat; a window that hangs for 1 s does.
 - Pulse speeds: edges < 200 µs apart dropped, median of the last 5 periods of
   the current run, no speed before 4 edges, a new run after 200 ms without an
   edge (noise on a stopped pump cannot trip the overspeed limit); dynamic RMS

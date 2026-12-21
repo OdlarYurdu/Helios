@@ -200,12 +200,15 @@ void Sequencer::step(uint32_t nowMs, const Snapshot& s, bool heartbeatOk) {
 
     // A pump controller reports a fault or is offline (see setVescFault,
     // setVescOffline). The channel names the pump: ST-12-1 LOX, ST-19-1 fuel.
-    if (!vescOk() && inRange(state_, State::Terminal, State::Mainstage)) {
-        abort(AbortReason::VescFault, vescBad(0) ? ch::ST12_1 : ch::ST19_1, nowMs);
+    for (int i = 0; i < 2; ++i) {
+        const bool bad = isHot(state_) ? vescStopsBurn(i) : vescBad(i);
+        if (bad && inRange(state_, State::Terminal, State::Mainstage))
+            abort(AbortReason::VescFault, i ? ch::ST19_1 : ch::ST12_1, nowMs);
     }
 
     watchSwitches(s, nowMs);
     watchRedlines(s, nowMs);  // safety layer L1
+    watchStuckContactors(s);
     runPrecharge(s, nowMs);
     // A transition inside runState: compute the new state's outputs now,
     // so no output of the old state is held for an extra millisecond. Two
@@ -234,7 +237,10 @@ AckResult Sequencer::command(const Command& c, uint32_t nowMs, const Snapshot& s
             if (state_ != State::Safe) { r = AckResult::WrongState; break; }
             if (!limitsInfo_.ok()) { r = AckResult::NoLimits; break; }
             if (!sdLogOk_) { r = AckResult::NoLog; break; }
-            if (!has(in, in::SAFE_CHAIN) || !has(in, in::ARM_KEY) || !heartbeatOk_ || !outputStageOk_) {
+            // A contactor that reads closed before it is commanded is welded
+            // (or its aux contact is): the pre-charge would do nothing.
+            if (!has(in, in::SAFE_CHAIN) || !has(in, in::ARM_KEY) || !heartbeatOk_ || !outputStageOk_ ||
+                has(in, in::K1_AUX) || has(in, in::K2_AUX)) {
                 r = AckResult::Interlock;
                 break;
             }
@@ -352,6 +358,10 @@ void Sequencer::enter(State s, uint32_t now) {
             manual_ = 0;
             tankVent_ = false;
             pumpReleased_[0] = pumpReleased_[1] = false;
+            for (int i = 0; i < 4; ++i) {  // a tach dropped in SAFE gets a new chance with this test
+                tachDead_[i] = false;
+                tachZeroMs_[i] = 0;
+            }
             for (auto& p : precharge_) {
                 p = Precharge{};
                 p.phase = 1;
@@ -508,11 +518,11 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
         const uint16_t need = state_ == State::Start && r.persistStartMs ? r.persistStartMs : r.persistMs;
         if (persist_[i] >= need) {
             persist_[i] = 0;
-            // A tank above its high limit: stop the gas and vent (see
-            // tankVent()), also in SHUTDOWN, where abort() changes nothing.
-            if (high && why == AbortReason::Redline && (r.channel == ch::PT04 || groupOf(r.channel) == grp::PT07)) {
-                tankVent_ = true;
-            }
+            // A tank above its high limit, or nobody can tell: stop the gas
+            // and vent (see tankVent()), also in SHUTDOWN, where abort()
+            // changes nothing.
+            const bool tank = r.channel == ch::PT04 || groupOf(r.channel) == grp::PT07;
+            if (tank && (high || why == AbortReason::NoHealthySensor)) tankVent_ = true;
             abort(why, r.channel, now);
             return;
         }
@@ -520,6 +530,15 @@ void Sequencer::watchRedlines(const Snapshot& s, uint32_t now) {
 }
 
 // ---------------------------------------------------------- pre-charge ----
+
+void Sequencer::watchStuckContactors(const Snapshot& s) {
+    for (uint8_t i = 0; i < 2; ++i) {
+        const uint8_t ph = precharge_[i].phase;
+        const bool driven = ph == 2 || ph == 3;
+        const bool aux = inputStageOk_ && has(s.inputs, static_cast<uint8_t>(in::K1_AUX + i));
+        stuckMs_[i] = aux && !driven ? addMs(stuckMs_[i], stepMs_) : 0;
+    }
+}
 
 void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
     for (uint8_t i = 0; i < 2; ++i) {
@@ -538,6 +557,11 @@ void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
 
         switch (p.phase) {
             case 1: {  // KP on, wait for the bus to charge
+                if (contactorStuck(i)) {  // closed without a command
+                    p.phase = 4;
+                    abort(AbortReason::ContactorFailed, kNoChannel, now);
+                    break;
+                }
                 const bool good = packOk && bus.valid && bus.value >= cfg_.prechargeGoodFraction * pack.value;
                 const bool timedOut = now - p.since >= cfg_.prechargeMaxMs;
                 const bool acceptable = packOk && bus.valid && bus.value >= cfg_.prechargeFailFraction * pack.value;
@@ -576,15 +600,26 @@ void Sequencer::runPrecharge(const Snapshot& s, uint32_t now) {
                 // (it must never close again onto an empty ESC bank without
                 // the pre-charge) and abort. With A21 lost the aux contact is
                 // unknown, not open: keep driving it (opening it would break
-                // the pump current under load).
-                if (aux || !inputStageOk_) {
+                // the pump current under load). The same while the battery
+                // current still flows (IT-36, both sensors): the contactor is
+                // closed and its aux circuit has failed, e.g. fuse F6
+                // (24V_AUX feeds both aux contacts, not the coils). That
+                // aborts too, but the pumps ramp down into their battery first
+                // and K opens in SAFING, once they have stopped.
+                if (aux || !inputStageOk_ || p.auxDead) {
                     p.auxLost = false;
                 } else if (!p.auxLost) {
                     p.auxLost = true;
                     p.auxLostAt = now;
                 } else if (now - p.auxLostAt >= cfg_.contactorConfirmMs) {
-                    p.phase = 4;
-                    p.done = false;
+                    const Reading amps = readGroup(s.value, s.status, static_cast<uint8_t>(grp::IT36_1 + i), false,
+                                                   voteTolerance());
+                    if (amps.valid && amps.value >= kContactorCarriesA) {
+                        p.auxDead = true;
+                    } else {
+                        p.phase = 4;
+                        p.done = false;
+                    }
                     abort(AbortReason::ContactorFailed, kNoChannel, now);
                 }
                 break;
@@ -836,7 +871,7 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
         const Role r = kChannels[i].role;
         if (bypassed_[i]) continue;  // its limit is off: not needed for FIRE
         if ((r == Role::Abort || r == Role::ControlAbort) &&
-            s.status[i] != static_cast<uint8_t>(ChannelStatus::Ok)) {
+            (s.status[i] != static_cast<uint8_t>(ChannelStatus::Ok) || !std::isfinite(s.value[i]))) {
             sensorsOk = false;
             break;
         }
@@ -847,11 +882,13 @@ uint16_t Sequencer::computeChecks(const Snapshot& s, bool heartbeatOk) const {
 
 bool Sequencer::tanksInBand(const Snapshot& s) const {
     const Reading lox = readChannel(s.value, s.status, ch::PT04);  // one sensor (sensor list Rev A)
-    const Reading fuel = readGroup(s.value, s.status, grp::PT07, true, voteTolerance());
-    auto ok = [&](const Reading& r) {
-        return r.valid && r.value >= cfg_.tankBandLowBar && r.value <= cfg_.tankBandHighBar;
+    // Two sensors that disagree: both must be in the band.
+    const Reading fuelHigh = readGroup(s.value, s.status, grp::PT07, true, voteTolerance());
+    const Reading fuelLow = readGroup(s.value, s.status, grp::PT07, false, voteTolerance());
+    auto ok = [&](const Reading& low, const Reading& high) {
+        return low.valid && high.valid && low.value >= cfg_.tankBandLowBar && high.value <= cfg_.tankBandHighBar;
     };
-    return ok(lox) && ok(fuel);
+    return ok(lox, lox) && ok(fuelLow, fuelHigh);
 }
 
 bool Sequencer::loxChilled(const Snapshot& s) const {
@@ -887,6 +924,7 @@ void Sequencer::fillTelemetry(Telemetry& t) const {
     if (countdown_) f |= flag::CountdownActive;
     if (limitsInfo_.ok()) f |= flag::LimitsOk;
     if (anyBypassed_) f |= flag::LimitBypass;
+    if (contactorStuck(0) || contactorStuck(1)) f |= flag::ContactorStuck;
     t.flags = static_cast<uint16_t>((t.flags & flag::SdOk) | f);
     t.limitsSource = static_cast<uint8_t>(limitsInfo_.source);
     t.limitsError = static_cast<uint8_t>(limitsInfo_.error);

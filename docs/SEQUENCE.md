@@ -14,8 +14,8 @@ check abort limits → step the state machine → write outputs.
 
 | # | State | Outputs on | Leaves when | Fails when |
 |---|---|---|---|---|
-| S0 | SAFE | none (manual check-out only) | operator **ARM** (needs a good limits file on the SD card) | — |
-| S1 | ARMED | beacon; KP → K, per motor channel | operator **PRESSURIZE** | bus < 90 % after 2 s, or K aux not closed after 200 ms → SAFING. From then until SAFING: K aux open for 200 ms (`precharge.contactor_confirm_ms`) → abort *contactor failed* (hot abort in START / MAINSTAGE), and that contactor is no longer driven |
+| S0 | SAFE | none (manual check-out only) | operator **ARM** (needs a good limits file on the SD card, and both contactors reading open) | — |
+| S1 | ARMED | beacon; KP → K, per motor channel | operator **PRESSURIZE** | bus < 90 % after 2 s, or K aux not closed after 200 ms → SAFING. From then until SAFING: K aux open for 200 ms (`precharge.contactor_confirm_ms`) → abort *contactor failed* (hot abort in START / MAINSTAGE), and that contactor is no longer driven, unless its battery current still flows ([below](#contactor-problems)) |
 | S2 | PRESSURIZE | + V1 He, V4/V6 vents closed | both tanks 3.5–4.0 bar for 5 s → S3 | 60 s → SAFING |
 | S3 | LOX CHILL-DOWN | + V8 LOX tank outlet, V11 chill-down | TT-10 ≤ −170 °C and PT-11 ≥ 3.0 bar(a) for 3 s → S4 | 300 s → SAFING |
 | S4 | READY / HOLD | same as S3 | operator **FIRE** (all checks green) | operator ABORT |
@@ -78,6 +78,10 @@ hardware**, whatever the expander holds. The PCU then:
 | ARMED … MAINSTAGE | abort, reason **Output stage lost** (a hot abort in START / MAINSTAGE: the shutdown runs, but its valves cannot move — everything is already de-energised, vents open, mains closed) |
 | SAFE | ARM is refused (*blocked by a switch or check*) until A20 answers again |
 
+Only the output chip itself counts for this. A current read-back chip
+(ADS7828) that stops answering loses the open-load and switch-fault reports
+of its eight outputs and nothing else; the SD log says which outputs.
+
 A closed contactor counts as dropped out: its pump is released at once and
 K1/K2 are not asked for again before SAFE, so A20 coming back cannot close
 them without the pre-charge. A retry every 100 ms brings A20 back (all off,
@@ -85,6 +89,18 @@ then DO_EN high). A lost A21 (inputs) reads every switch as off, so the switch
 table above applies; the contactors stay driven and the pumps ramp down
 (S9). Open
 coils and switch faults on single outputs are reports only.
+
+### Contactor problems
+
+The aux contact of K1 / K2 tells the PCU whether the contactor is closed.
+
+| What the PCU reads | Result |
+|---|---|
+| aux open for 200 ms (`precharge.contactor_confirm_ms`) after the contactor closed, battery current (IT-36) below 20 A | abort *contactor failed*; the contactor has dropped out: it is no longer driven and its pump is released |
+| aux open for 200 ms, but IT-36 of that pack reads 20 A or more | abort *contactor failed*, but the contactor is **closed** and only its aux circuit has failed. Fuse F6 (24V_AUX) feeds both aux contacts and not the coils, so a blown F6 looks like both contactors dropping out. The PCU keeps the contactors driven, ramps the pumps down first, and opens the contactors in SAFING once the pumps have stopped (team decision, 21 Dec) |
+| aux **closed** for 200 ms while the PCU holds the contactor open | welded, or the aux contact is stuck. The console shows `K1/K2 CLOSED WITHOUT A COMMAND` in red. The pump controller may have battery voltage in SAFE: disconnect the battery before anyone goes near the pumps |
+| aux closed in SAFE | ARM is refused (*blocked by a switch or check*) |
+| aux closed during the pre-charge, before the contactor is driven | abort *contactor failed* |
 
 ### Pump controller fault (protocol v10)
 
@@ -98,6 +114,11 @@ would open the mains onto a pump that never turns):
 | SAFE … READY | shown; the go/no-go check *Pump controllers OK* is red, so FIRE is refused (before the pre-charge the VESCs are unpowered and read offline) |
 | TERMINAL, IGNITION | cold abort **pump controller (VESC) fault or offline**: the mains never open |
 | START, MAINSTAGE | hot abort, the same reason: the controlled shutdown |
+
+A VESC that sends its STATUS frames but does not answer the fault poll for
+1 s has an *unknown* fault code (255; an old VESC firmware or a wrong reply
+id). It could be hiding a real fault, so it blocks FIRE and aborts the count
+like a fault, but it does not stop a burn that already runs.
 
 The abort channel names the pump: ST-12-1 = LOX pump (VESC 1), ST-19-1 =
 fuel pump (VESC 2). HEL1-ELEC-001 Rev A §9 row 13; electronics decision of
@@ -118,6 +139,14 @@ PT-07 in the log show it. The same in PURGE (the tanks still hold pressure
 there; until v0.9.13 the limit was not active in PURGE and the vents stayed
 shut until SAFING). HEL1-ELEC-001 Rev A §9 row 16 ("vent + abort");
 electronics decision of 11 Dec (D6).
+
+**The same when nobody can see the tank pressure**: PT-04 (the LOX tank has
+one sensor) or both PT-07 failed in one of these states. The PCU aborts with
+*no healthy sensor*, closes V1 at once and vents as above. Before, V1 stayed
+open and the vents closed through SHUTDOWN and PURGE, with helium going into a
+tank whose pressure nobody knew. Venting costs only gas, and SAFING vents a
+few seconds later anyway (decision of 21 Dec on the electronics side; S3 may
+still change it).
 
 ## Abort limits
 
@@ -222,7 +251,7 @@ These are choices made in the code where the documents do not say:
 
 1. **V13 (fuel tank outlet) opens at TERMINAL** to fill the fuel pump inlet; V8 opens at chill-down.
 2. **Igniter confirmation** = spark-unit current IT-35 ≥ 1 A. The Deputy CE owes the real method (current or ion probe).
-3. **PURGE** has no valve: the ELEC-002 output list has no purge valve. The 5 s state is kept so the sequence is complete; OUT15 is the spare for it.
+3. **PURGE** has no valve: the ELEC-002 output list has no purge valve. The 5 s state is kept so the sequence is complete. A purge valve added later needs an output on 24V_VALVE: the spare OUT15 is on 24V_AUX, which the E-stop does **not** cut, so no valve may go on it.
 4. **Chill-down** must hold for 3 s (like the 5 s tank-pressure hold) so the state does not chatter at the limit.
 5. **Pump set point** 26 krpm for both pumps (pump team, Dec 2026; was 46 krpm, and ELEC-002 §2.2 said ≤ 55 krpm). The impellers are redesigned for 26 krpm so the pressure targets stay (LOX out ~27 bar, fuel out ~32 bar, Pc 20 bar). The over- and underspeed limits (30 / 22 krpm) are placeholders until the pump team confirms them. The pump ramp (T+0.1 s to T+0.8 s) and the Pc checks (T+0.3 s, T+1.0 s) are unchanged: the ramp reaches 26 krpm in the same 0.7 s and the stand model in the tests passes both checks.
 6. **Start checks** (Pc > 2 bar at T+0.3 s, ≥ 16 bar at T+1.0 s) are from ELEC-001 and are compared with the chamber pressure channels as read (bar(a)).

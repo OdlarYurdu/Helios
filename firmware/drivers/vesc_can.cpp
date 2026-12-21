@@ -87,6 +87,10 @@ bool VescDriver::handle(const CanFrame& f, uint32_t nowMs) {
             st_.motorCurrentA = getI16(f.data + 4) / 10.0f;
             st_.duty = getI16(f.data + 6) / 1000.0f;
             st_.lastStatusMs = nowMs;
+            if (!st_.online) {  // just came online: give it faultReplyMs to answer
+                lastReplyMs_ = nowMs;
+                if (st_.fault == kVescFaultUnknown) st_.fault = 0;
+            }
             st_.everHeard = true;
             st_.online = true;
             break;
@@ -110,6 +114,7 @@ bool VescDriver::handle(const CanFrame& f, uint32_t nowMs) {
             if (f.data[0] != cfg_.controllerId || f.data[2] != vesc::kCommGetValuesSelective) return false;
             if (getU32(f.data + 3) != vesc::kMaskFault) return false;
             st_.fault = f.data[7];
+            lastReplyMs_ = nowMs;
             break;
         default:
             return false;
@@ -127,6 +132,9 @@ void VescDriver::update(uint32_t nowMs) {
     for (int i = 0; i < 32 && bus_.read(f); ++i) handle(f, nowMs);
 
     if (st_.online && nowMs - st_.lastStatusMs > cfg_.statusTimeoutMs) st_.online = false;
+    // STATUS frames but no answer to the fault poll (an old VESC firmware, a
+    // wrong reply id): a fault would never be seen, so say it is not known.
+    if (st_.online && nowMs - lastReplyMs_ > cfg_.faultReplyMs) st_.fault = kVescFaultUnknown;
     if (st_.tempOk && nowMs - st_.lastStatus4Ms > cfg_.statusTimeoutMs) st_.tempOk = false;
     if (st_.voltageOk && nowMs - st_.lastStatus5Ms > cfg_.statusTimeoutMs) st_.voltageOk = false;
 

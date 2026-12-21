@@ -308,10 +308,13 @@ def check_io(nl: Netlist, rep: Report, out_enum, outputs, in_enum, supply):
         ok = (kind == "ref" and what in nl.refs(net)) or (kind == "node" and what in nl.nodes(net)) or (kind == "net" and net == what)
         rep.check(ok, f"A21 IN{n} must read {name} ({what}), net {net}")
     group_pin = {"Valve": "V_VALVE", "Igniter": "V_IGN", "Arm": "V_ARM"}
-    for group, inp in supply.items():
-        if inp in in_enum and group in group_pin:
-            rep.check(nl.net("A20", group_pin[group]) == a21.get(in_enum.index(inp)),
-                      f"supply group {group}: A20 {group_pin[group]} is not the net read on in::{inp}")
+    for group, pin in group_pin.items():
+        inp = supply.get(group)
+        if inp not in in_enum:  # also when io.cpp was rewritten and nothing was read from it
+            rep.check(False, f"supply group {group}: no read-back input found in io.cpp (got {inp})")
+            continue
+        rep.check(nl.net("A20", pin) == a21.get(in_enum.index(inp)),
+                  f"supply group {group}: A20 {pin} is not the net read on in::{inp}")
 
 
 # Pins that put a voltage on a net: converter outputs, the reference, the

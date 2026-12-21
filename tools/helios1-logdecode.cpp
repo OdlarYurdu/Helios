@@ -420,12 +420,15 @@ int main(int argc, char** argv) {
         if (!scanAll && session != 0 && consumed + pos - lastGood > kGiveUpBytes) break;  // pre-allocated tail
     }
 
+    // A read error or a full disk must not pass as a short but whole log.
+    const bool readOk = std::ferror(in) == 0;
     std::fclose(in);
-    std::fclose(samples);
-    std::fclose(events);
-    if (raw) std::fclose(raw);
-    if (limitsCsv) std::fclose(limitsCsv);
-    if (rangesCsv) std::fclose(rangesCsv);
+    bool writeOk = true;
+    for (FILE* f : {samples, events, raw, limitsCsv, rangesCsv}) {
+        if (!f) continue;
+        if (std::ferror(f) != 0) writeOk = false;
+        if (std::fclose(f) != 0) writeOk = false;
+    }
     if (session == 0) {
         std::fprintf(stderr, "no HELIOS log header found in %s\n", inPath.c_str());
         return 1;
@@ -447,6 +450,9 @@ int main(int argc, char** argv) {
     if (limitsCsv) written += ", " + prefix + "_limits.csv";
     if (rangesCsv) written += ", " + prefix + "_ranges.csv";
     if (raw) written += ", " + prefix + "_raw.csv";
+    if (!readOk) std::fprintf(stderr, "ERROR: reading %s failed: the rest of the log is missing\n", inPath.c_str());
+    if (!writeOk) std::fprintf(stderr, "ERROR: writing failed (disk full?): the CSV files are not complete\n");
+    if (!readOk || !writeOk) return 1;
     std::printf("wrote %s\n", written.c_str());
     return 0;
 }

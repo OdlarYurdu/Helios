@@ -318,9 +318,15 @@ void coverPage(Doc& doc, const LogData& d) {
                          QStringLiteral("%1 in %2 at %3").arg(QString::fromUtf8(abortReasonText(a.reason)), QString::fromUtf8(stateName(a.inState)), d.timeText(a.t)),
                          kRed});
     } else if (d.t0 >= 0 && d.burnEnd >= 0) {
-        tiles.push_back({QStringLiteral("RESULT"), QStringLiteral("BURN OK"), QStringLiteral("T0 to SHUTDOWN without an abort"), kGreen});
+        tiles.push_back({QStringLiteral("RESULT"), QStringLiteral("BURN OK"),
+                         d.cutShort() ? QStringLiteral("no abort, but the file ends in %1").arg(QString::fromUtf8(stateName(d.endState())))
+                                      : QStringLiteral("T0 to SHUTDOWN without an abort"),
+                         d.cutShort() ? kAmber : kGreen});
     } else if (d.t0 >= 0) {
         tiles.push_back({QStringLiteral("RESULT"), QStringLiteral("CUT SHORT"), QStringLiteral("the log ends during the burn"), kAmber});
+    } else if (d.cutShort()) {
+        tiles.push_back({QStringLiteral("RESULT"), QStringLiteral("CUT SHORT"),
+                         QStringLiteral("the file ends in %1").arg(QString::fromUtf8(stateName(d.endState()))), kAmber});
     } else if (d.highestState != State::Safe) {
         tiles.push_back({QStringLiteral("RESULT"), QStringLiteral("NO IGNITION"),
                          QStringLiteral("stopped in %1 without an abort").arg(QString::fromUtf8(stateName(d.highestState))), kAmber});

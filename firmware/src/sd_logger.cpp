@@ -1,21 +1,23 @@
 #include "sd_logger.h"
 
+#include "helios/crc32.h"
+#include "sd_policy.h"  // before Arduino.h: that defines a macro bit()
+
 #include <Arduino.h>
 #include <SdFat.h>
 
 #include <cstdio>
 #include <cstring>
 
-#include "helios/crc32.h"
-
 namespace helios::fw {
 namespace {
 
-// 1 GiB per file: about 55 min at 1 kHz, ~15 h at the 50 Hz SAFE rate.
+// 1 GiB per file: about 39 min at 1 kHz (453 bytes a sample), ~13 h at the
+// 50 Hz SAFE rate.
 // A new file is opened in SAFE once this one is half full (kRolloverBytes).
 constexpr uint64_t kPreallocateBytes = 1ull << 30;
 constexpr uint64_t kRolloverBytes = kPreallocateBytes / 2;  // in SAFE: start the next file
-// Ring in RAM2 (DMAMEM): 128 kB = ~0.4 s of 1 kHz samples. Covers the usual
+// Ring in RAM2 (DMAMEM): 128 kB = ~0.29 s of 1 kHz samples. Covers the usual
 // SD write pauses (tens to a few hundred ms on a good card).
 constexpr size_t kRingBytes = 256 * kLogSector;
 constexpr uint32_t kSyncPeriodMs = 1000;
@@ -32,9 +34,15 @@ uint32_t g_fileNo = 0;
 uint64_t g_written = 0;
 uint32_t g_lastSyncMs = 0;
 bool g_dirty = false;
+SdBusyWatch g_busy;
+// The log failed with the file open: its size in the directory is still that
+// of the last sync. One try to put that right, when the logger may wait.
+bool g_closePending = false;
 
-bool quiet(State s) {
-    return s == State::Safe || s == State::Armed || s == State::Ready || s == State::Safing;
+void fail(const char* why) {
+    Serial.printf("SD: %s, logging stopped\n", why);
+    g_ok = false;
+    g_closePending = true;
 }
 
 uint32_t makeSessionId(uint32_t fileNo) {
@@ -103,14 +111,28 @@ bool sdLogBegin() {
 
 LogWriter* sdLogWriter() { return g_ok ? &g_writer : nullptr; }
 
-void sdLogService(State state) {
-    if (!g_ok) return;
+void sdLogService(State state, uint16_t outputs) {
+    const bool mayWait = sdMayWait(state, outputs);
+    if (!g_ok) {
+        if (g_closePending && mayWait && !g_sd.card()->isBusy()) {
+            g_closePending = false;
+            const bool saved = g_file.sync();  // no truncate: the sectors past the end may hold data
+            g_file.close();
+            Serial.println(saved ? "SD: failed log file closed, readable up to the failure"
+                                 : "SD: failed log file could not be closed");
+        }
+        return;
+    }
+    const uint32_t now = millis();
+    if (g_busy.update(g_writer.frontSector() != nullptr, g_sd.card()->isBusy(), now)) {
+        fail("card busy for too long");
+        return;
+    }
     for (int i = 0; i < kMaxSectorsPerPass; ++i) {
         const uint8_t* s = g_writer.frontSector();
         if (s == nullptr || g_sd.card()->isBusy()) break;
         if (g_file.write(s, kLogSector) != kLogSector) {
-            Serial.println("SD: write failed, logging stopped");
-            g_ok = false;
+            fail("write failed");
             return;
         }
         g_writer.popSector();
@@ -118,13 +140,13 @@ void sdLogService(State state) {
         g_dirty = true;
     }
 
-    // The next file only in SAFE, and already once this one is half full.
-    // Closing a file and pre-allocating the next waits for the card, maybe
-    // longer than the 57 ms watchdog (main.cpp logs the worst time): in ARMED
-    // or READY that would drop the outputs and end the test. Half a file is
-    // ~27 min at 1 kHz, more than one test from ARM to SAFE; a longer one
-    // writes on past the 1 GiB (the file grows a cluster at a time).
-    if (g_written >= kRolloverBytes && state == State::Safe) {
+    // Closing a file, pre-allocating the next and a sync all wait for the
+    // card, maybe longer than the 57 ms watchdog (main.cpp logs the worst
+    // time): only where a trip changes nothing (sd_policy.h).
+    // The next file in SAFE only, already once this one is half full: half a
+    // file is ~19 min at 1 kHz, more than one test from ARM to SAFE; a longer
+    // one writes on past the 1 GiB (the file grows a cluster at a time).
+    if (g_written >= kRolloverBytes && state == State::Safe && mayWait) {
         finishFile();
         if (!openNext()) {
             Serial.println("SD: cannot open the next file, logging stopped");
@@ -133,9 +155,11 @@ void sdLogService(State state) {
         return;
     }
 
-    const uint32_t now = millis();
-    if (g_dirty && quiet(state) && now - g_lastSyncMs >= kSyncPeriodMs && !g_sd.card()->isBusy()) {
-        g_file.sync();  // makes the data readable after a power cut
+    if (g_dirty && mayWait && now - g_lastSyncMs >= kSyncPeriodMs && !g_sd.card()->isBusy()) {
+        if (!g_file.sync()) {  // makes the data readable after a power cut
+            fail("sync failed");
+            return;
+        }
         g_dirty = false;
         g_lastSyncMs = now;
     }

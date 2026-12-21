@@ -29,7 +29,7 @@ VT-33 is an abort channel: a bias fault blocks FIRE and, in a state where
 its redline is active, aborts (no healthy sensor). PT-28D is display only.
 The bench `status` command prints both bias voltages.
 
-Selecting a SPI1 device: write its 4-bit address on CS_A0..A3 (pins 28, 29,
+Selecting a SPI1 device: write its 4-bit address on CS_A0..A3 (pins 30, 29,
 32, 40), then pull CS_EN_S (pin 41, U6) or CS_EN_T (pin 35, U5) low. Both
 enables have pull-ups: nothing is selected at reset.
 
@@ -58,8 +58,11 @@ Every AFE input has a divider in front of the ±1.2 V ADC input (4:1 for
 
 **Ratiometric:** ratiometric transmitters, pots and NTCs are divided by the
 measured +5V_REF (AFE-S3 CH6 through 5:1, `refDivider` 0.2), not by 5.000 V.
-The read-back is valid within ±5 % of 5 V and fresh; when it is not, those
-channels are not healthy.
+The read-back is valid within ±5 % of 5 V and fresh. When it is off by more
+than that, either the supply or the read-back is wrong and nobody can say
+which: those channels are *Stale* (not healthy). When there is no read-back
+(AFE-S3 not answering, or below 1 V: its wire broken), the nominal 5.000 V is
+used, so one dead board does not take the sensors of the other four with it.
 
 All coefficients come from the settings file (`adc.*`, `hall.*`, `batt.*`,
 `ntc.*`, `lp06.*`, `dyn.*`, `loadcell.*`, `tvc.*`, see
@@ -106,9 +109,16 @@ cache maintenance is needed. Keep them out of `DMAMEM`.
 | RTD open (REFIN/RTDIN fault or top of range) / < 0.1 R0 | WireBroken / Short |
 | TC open / over-under voltage / out of table | WireBroken / Short / Stale |
 | ADS1220 does not read back its configuration | Stale (re-configured every 1 s) |
-| +5V_REF read-back missing or off by > 5 % | ratiometric, pot and NTC channels not healthy |
+| +5V_REF read-back off by > 5 % | ratiometric, pot and NTC channels Stale |
+| +5V_REF read-back missing (AFE-S3 dead, or < 1 V) | nominal 5.000 V used, status unchanged |
+| an ADS131M08 repeats all eight codes of its last frame (its clock Y1 stopped) | no new conversion: Stale after 20 ms |
 | no good sample for 20 ms (ADC, AD7606) or 500 ms (RTD, TC, load cell) | Stale |
 | scaling set to NotFitted | NotFitted |
+
+An ADS131M08 answers on SPI with a good CRC even when its 8.192 MHz clock
+(Y1, common to all five boards) has stopped: the last reading comes back for
+ever and looks healthy. A running 24-bit ADC never gives the same eight codes
+twice, so such a frame counts as no new sample (`staleFrames()`).
 
 ADC frames with a bad CRC are dropped and counted. If an ADS131M08 reports
 an unexpected reset (brown-out), the frontend reconfigures it and re-syncs all

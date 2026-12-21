@@ -597,7 +597,9 @@ TEST(frontend_ratiometric) {
 }
 
 // +5V_REF 2 % low: a ratiometric sensor's output drops with it, the reading
-// does not. A read-back outside +-5 % is not used.
+// does not. A read-back that answers but is outside +-5 %: the supply itself
+// is wrong, so what hangs on it is not healthy (it used to read "Ok" with a
+// wrong value). No read-back at all: the nominal 5 V.
 TEST(frontend_ratiometric_follows_the_reference) {
     Rig r;
     r.adcChip[2].volts = midscale(2, 6, 4.9 * 0.2);
@@ -605,13 +607,52 @@ TEST(frontend_ratiometric_follows_the_reference) {
     r.run(5);
     CHECK(r.fe.refValid());
     CHECK_NEAR(r.snap.value[ch::PT03_1], 5.0f, 0.005f);
-    r.adcChip[2].volts = midscale(2, 6, 4.0 * 0.2);  // read-back implausible
+    for (double ref : {4.0, 4.7, 5.3}) {
+        r.adcChip[2].volts = midscale(2, 6, ref * 0.2);
+        r.adcChip[0].volts = midscale(0, 6, 2.5 * 0.25);
+        r.run(5);
+        CHECK(!r.fe.refValid());
+        CHECK(r.fe.refBad());
+        CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Stale));
+        CHECK(r.status(ch::PT15) == st(ChannelStatus::Ok));    // 4-20 mA: does not use +5V_REF
+        CHECK(r.status(ch::IT36_1A) == st(ChannelStatus::Ok));  // Hall: its own zero
+        r.adcChip[0].volts = midscale(0, 6, 0.1 * 0.25);
+        r.run(5);
+        CHECK(r.status(ch::PT03_1) == st(ChannelStatus::WireBroken));  // the more exact report stays
+    }
+    r.adcChip[0].volts = midscale(0, 6, 2.5 * 0.25);
+    r.adcChip[2].volts = midscale(2, 6, 0.0);  // read-back wire open: nominal 5 V used
     r.run(5);
-    CHECK(!r.fe.refValid());
-    CHECK_NEAR(r.snap.value[ch::PT03_1], 4.875f, 0.005f);  // nominal 5 V used
+    CHECK(!r.fe.refValid() && !r.fe.refBad());
+    CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::PT03_1], 5.0f, 0.005f);
+    r.adcChip[2].volts = midscale(2);  // good again
+    r.run(5);
+    CHECK(r.fe.refValid());
     r.adcChip[2].present = false;  // S3 gone: nominal too
     r.run(30);
-    CHECK(!r.fe.refValid());
+    CHECK(!r.fe.refValid() && !r.fe.refBad());
+    CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Ok));
+}
+
+// The ADC master clock stops (one oscillator, Y1, feeds all five chips): they
+// still answer on SPI, CRC good, with the last samples. Every channel must go
+// stale within adcStaleMs and come back with the clock.
+TEST(frontend_adc_clock_lost_goes_stale) {
+    Rig r;
+    r.run(20);
+    CHECK(r.status(ch::PT15) == st(ChannelStatus::Ok));
+    for (auto& c : r.adcChip) c.clockStopped = true;
+    r.run(30);
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        if (SensorFrontend::parseDaq(kChannels[c].daq).source != SensorFrontend::Source::Adc) continue;
+        CHECK(r.status(c) == st(ChannelStatus::Stale) || r.status(c) == st(ChannelStatus::NotFitted));
+    }
+    CHECK(r.adc[0].staleFrames() > 0);
+    CHECK(r.adc[0].crcErrors() == 0);
+    for (auto& c : r.adcChip) c.clockStopped = false;
+    r.run(30);
+    CHECK(r.status(ch::PT15) == st(ChannelStatus::Ok));
     CHECK(r.status(ch::PT03_1) == st(ChannelStatus::Ok));
 }
 

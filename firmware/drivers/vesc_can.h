@@ -67,6 +67,7 @@ struct VescConfig {
     uint16_t commandPeriodMs = 10;  // 100 Hz set point stream
     uint16_t statusTimeoutMs = 100; // no STATUS frame this long -> offline
     uint16_t faultPollMs = 100;
+    uint16_t faultReplyMs = 1000;   // online but no answer to the fault poll this long -> kVescFaultUnknown
     // Below this the motor is released (SET_CURRENT 0) instead of being
     // held at a low speed by the VESC speed loop. Same as pumpsStoppedKrpm.
     float releaseBelowKrpm = 1.0f;
@@ -83,7 +84,7 @@ struct VescStatus {
     float tempFetC = 0;
     float tempMotorC = 0;
     float inputVoltageV = 0;
-    uint8_t fault = 0;          // VESC mc_fault_code, 0 = none
+    uint8_t fault = 0;          // VESC mc_fault_code, 0 = none, kVescFaultUnknown = the poll is not answered
     uint32_t lastStatusMs = 0;
     // STATUS 4 (temperatures, input current) and STATUS 5 (input voltage)
     // each fresh within statusTimeoutMs. VESC Tool chooses which STATUS
@@ -126,6 +127,7 @@ private:
     uint32_t lastCmdMs_ = 0;
     uint32_t lastPollMs_ = 0;
     bool polledOnce_ = false;
+    uint32_t lastReplyMs_ = 0;  // last answer to the fault poll, or when the VESC came online
 };
 
 }  // namespace fw

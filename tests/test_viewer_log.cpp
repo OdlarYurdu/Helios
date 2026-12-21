@@ -14,11 +14,17 @@
 #include <vector>
 
 #include "../gui/Format.h"
+#include "../gui/History.h"
+#include "../gui/LimitView.h"
+#include "../gui/PlotWidget.h"
 #include "../gui/Recorder.h"
+#include "../gui/Replay.h"
+#include "../gui/SchematicWidget.h"
 #include "LogData.h"
 #include "Presets.h"
 #include "TimePlot.h"
 #include "plant/plant.h"
+#include "helios/io.h"
 #include "helios/pcu_runtime.h"
 #include "helios/redlines.h"
 #include "helios/sdlog.h"
@@ -403,7 +409,7 @@ TEST(a_refused_fire_names_what_was_red) {
     const Finding* f = find(d, QStringLiteral("PCU refused FIRE"));
     CHECK(f && f->category == Category::Command);
     CHECK(f && f->detail.contains(QStringLiteral("TVC")));
-    CHECK(d.verdict().startsWith(QStringLiteral("Test stopped before ignition")));
+    CHECK(d.verdict().startsWith(QStringLiteral("The file ends in READY / HOLD, before ignition")));
     if (!f) dump(d);
 }
 
@@ -447,6 +453,28 @@ TEST(gaps_in_safe_are_by_design_gaps_outside_safe_are_a_late_loop) {
     const Finding* f = find(l.d, QStringLiteral("PCU loop late"));
     CHECK(f && f->severity == Severity::Warning);  // the longest step 7 ms: >= 5 ms
     CHECK(f && f->count == 1);
+}
+
+TEST(a_welded_contactor_is_a_critical_problem) {
+    std::vector<uint8_t> ring(16 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0003u), 0);
+    for (uint32_t tick = 0; tick <= 2000; tick += 20) {
+        Telemetry t = quiet(State::Safe);
+        if (tick >= 1000) {
+            t.inputs = bit(in::K2_AUX);
+            t.flags = static_cast<uint16_t>(t.flags | flag::ContactorStuck);
+        }
+        CHECK(w.sample(tick * 1000u, tick, t));
+        card.drain(w);
+    }
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    const Finding* f = find(l.d, QStringLiteral("Contactor K2 closed without a command"));
+    CHECK(f && f->severity == Severity::Critical && f->category == Category::Actuator);
+    CHECK(l.d.count(Severity::Critical) == 1);  // once, not once a sample
 }
 
 TEST(a_full_ram_ring_is_reported_as_lost_records) {
@@ -875,6 +903,229 @@ TEST(every_quick_set_plots_real_series_and_a_command_shares_its_sensor_unit) {
         CHECK(!x.lookFor.isEmpty());
         if (x.diagonal) CHECK(seriesUnit(x.x) == seriesUnit(x.y));  // y = x needs one scale
     }
+}
+
+// The SAFE recording after an aborted test starts with the old reason (the PCU
+// keeps it until the next ARM). It used to read "ABORTED in SAFE at 0.000 s".
+TEST(a_safe_recording_after_an_abort_is_not_an_abort) {
+    QTemporaryDir dir;
+    Recorder rec(dir.path());
+    Pad p;
+    p.recorder = &rec;
+    CHECK(p.toReady());
+    CHECK(p.cmd(Cmd::Abort) == AckResult::Ok);
+    CHECK(p.toSafe());
+    p.run(12000);  // 10 s after SAFE the test file ends, a SAFE file begins
+    p.recorder = nullptr;
+    rec.close();
+    CHECK(p.csvFiles.size() == 3);  // SAFE, the test, SAFE
+    if (p.csvFiles.size() != 3) return;
+    QString error;
+    LogData test, safe;
+    CHECK(test.load(p.csvFiles[1], nullptr, &error));
+    CHECK(test.aborts.size() == 1 && test.verdict().startsWith(QStringLiteral("ABORTED in")));
+    CHECK(safe.load(p.csvFiles[2], nullptr, &error));
+    CHECK(safe.aborts.empty());
+    CHECK(safe.abortBefore == AbortReason::Operator);
+    CHECK(safe.verdict().startsWith(QStringLiteral("No test in this log")));
+    CHECK(safe.verdictLevel() == 0);
+    if (safe.verdictLevel() != 0) dump(safe);
+}
+
+// A log that stops in the middle of a test says so, wherever it stops.
+TEST(a_log_cut_in_the_middle_says_where_it_ends) {
+    Pad p;
+    CHECK(p.cmd(Cmd::SetStage, 1) == AckResult::Ok);
+    CHECK(p.runUntil(State::Safe, 1));
+    std::vector<std::pair<State, std::vector<uint8_t>>> cuts;
+    auto cut = [&](State s) {
+        CHECK(p.runUntil(s, 120000));
+        p.run(200);
+        CHECK(p.seq.state() == s);
+        cuts.push_back({s, p.card.bytes});
+    };
+    p.run(100);
+    CHECK(p.cmd(Cmd::Arm) == AckResult::Ok);
+    p.run(1000);
+    CHECK(p.cmd(Cmd::Pressurize) == AckResult::Ok);
+    cut(State::Chilldown);
+    CHECK(p.runUntil(State::Ready, 120000));
+    CHECK(p.cmd(Cmd::Fire) == AckResult::Ok);
+    cut(State::Start);
+    cut(State::Purge);
+    CHECK(p.toSafe());
+    p.run(300);
+    p.card.close(p.log);
+    for (const auto& c : cuts) {
+        Loaded l(c.second);
+        CHECK(l.ok);
+        CHECK(l.d.cutShort() && l.d.endState() == c.first);
+        const QString name = QString::fromUtf8(stateName(c.first));
+        const Finding* f = find(l.d, QStringLiteral("The file ends in %1").arg(name));
+        CHECK(f != nullptr);
+        if (f) CHECK(f->severity == (isHot(c.first) ? Severity::Critical : Severity::Warning));
+        CHECK(l.d.verdictLevel() >= 1);
+        const QString v = l.d.verdict();
+        CHECK(v.contains(name) || v.contains(QStringLiteral("the file was cut short")));
+        CHECK(!v.contains(QStringLiteral("stopped before ignition")));
+        CHECK(v.startsWith(QStringLiteral("Burn completed")) == (c.first == State::Purge));
+    }
+    Loaded whole(p.card.bytes);
+    CHECK(whole.ok && !whole.d.cutShort());
+    CHECK(find(whole.d, QStringLiteral("The file ends in")) == nullptr);
+    CHECK(whole.d.verdict().startsWith(QStringLiteral("Burn completed")) && !whole.d.verdict().contains(QStringLiteral("ends in")));
+}
+
+// The console's recording has what the PCU says about its actuators, too.
+TEST(the_console_csv_has_the_actuator_health) {
+    QTemporaryDir dir;
+    Recorder rec(dir.path());
+    Telemetry t;
+    t.state = State::Ready;
+    t.actHealth = act::Vesc2Fault;
+    t.vescFault[1] = kVescFaultUnknown;
+    t.groupWarn = 1u << grp::PT07;
+    t.ft14LevelLps = 0.5f;
+    QString file;
+    for (int i = 0; i < 100; ++i) {
+        const auto c = rec.write(1765530000000 + i * 20, i * 0.02, static_cast<quint32>(i * 20), t);
+        if (!c.opened.isEmpty()) file = c.opened;
+    }
+    rec.close();
+    LogData d;
+    QString error;
+    CHECK(d.load(file, nullptr, &error));
+    const Finding* f = find(d, QStringLiteral("VESC 2"));
+    CHECK(f != nullptr);
+    if (f) CHECK(f->title.contains(QString::fromUtf8(vescFaultText(kVescFaultUnknown))));
+    CHECK(find(d, QStringLiteral("redundant sensors disagree")) != nullptr);
+    CHECK(d.v[viewer::kFt14Level].back() == 0.5f);
+
+    Replay r;
+    CHECK(r.load(file, 0, &error));
+    Telemetry seen;
+    QObject::connect(&r, &Replay::telemetryReceived, &r, [&](const Telemetry& x, quint32) { seen = x; });
+    r.seek(1000);
+    CHECK(seen.actHealth == act::Vesc2Fault && seen.vescFault[1] == kVescFaultUnknown && seen.groupWarn == t.groupWarn);
+}
+
+// Replay of an SD log made with a limits file: the console must show the
+// file's limits. A sample does not name them, so it used to show the built-in.
+TEST(replay_shows_the_limits_the_log_was_made_with) {
+    Limits l = builtInLimits();
+    for (uint8_t i = 0; i < l.redlineCount; ++i)
+        if (l.redlines[i].channel == ch::PT04) l.redlines[i].high = 4.6f;
+    std::vector<char> text(kMaxLimitsFileBytes);
+    const size_t n = writeLimits(l, 7, text.data(), text.size());
+    Limits file;
+    CHECK(n > 0 && parseLimits(text.data(), n, file).ok());
+    Pad p;
+    p.seq.setLimits(file);
+    p.run(3000);
+    p.card.close(p.log);
+    QTemporaryDir dir;
+    const QString path = dir.filePath(QStringLiteral("LOG0001.H1L"));
+    QFile f(path);
+    CHECK(f.open(QIODevice::WriteOnly));
+    f.write(reinterpret_cast<const char*>(p.card.bytes.data()), static_cast<qint64>(p.card.bytes.size()));
+    f.close();
+    Replay r;
+    QString error;
+    CHECK(r.load(path, 0, &error));
+    LimitView view;
+    int builtIn = 0, right = 0;
+    QObject::connect(&r, &Replay::limitsReceived, &r, [&](const Limits& x) { view.setFromPcu(x); });
+    QObject::connect(&r, &Replay::telemetryReceived, &r, [&](const Telemetry& t, quint32) {
+        const Limits* a = view.active(t);
+        if (!a) return;  // before the Limits record: not known, no lines
+        const Redline* red = LimitView::redlineFor(*a, ch::PT04, State::Ready, t);
+        if (red && red->high == 4.6f) ++right;
+        else ++builtIn;
+    });
+    for (qint64 ms = 0; ms <= r.durationMs(); ms += 100) r.seek(ms);
+    CHECK(right > 10);
+    CHECK(builtIn == 0);
+}
+
+// The abort panel names the limit the PCU's vote broke. The first sensor of
+// the pair is stuck in between: with its raw value the panel chose "above 30".
+TEST(the_abort_panel_names_the_limit_that_was_broken) {
+    const Limits l = builtInLimits();
+    Telemetry t;
+    for (auto& s : t.status) s = 0;
+    t.value[ch::ST12_1] = 24.0f;
+    t.value[ch::ST12_2] = 15.0f;
+    const Redline* r = LimitView::redlineFor(l, ch::ST12_1, State::Mainstage, t);
+    CHECK(r && r->low == 22.0f);
+    t.value[ch::ST12_1] = 24.0f;
+    t.value[ch::ST12_2] = 35.0f;
+    r = LimitView::redlineFor(l, ch::ST12_1, State::Mainstage, t);
+    CHECK(r && r->high == 30.0f);
+}
+
+namespace {
+QImage draw(QWidget& w, QSize size) {
+    w.resize(size);
+    QImage img(size, QImage::Format_RGB32);
+    w.render(&img);
+    return img;
+}
+int differing(const QImage& a, const QImage& b) {
+    int n = 0;
+    for (int y = 0; y < a.height(); ++y)
+        for (int x = 0; x < a.width(); ++x) n += a.pixel(x, y) != b.pixel(x, y);
+    return n;
+}
+}  // namespace
+
+// LT-06 not fitted or dead: the tank must not look empty ("0 %"), and a dead
+// first speed sensor must not stop the drawn pump.
+TEST(the_schematic_does_not_draw_dead_sensors_as_zero) {
+    Telemetry t;
+    for (auto& s : t.status) s = 0;
+    t.value[ch::LT06] = 0;
+    SchematicWidget w;
+    const QSize size(560, 520);
+    w.setTelemetry(t);
+    const QImage empty = draw(w, size);
+    t.status[ch::LT06] = static_cast<uint8_t>(ChannelStatus::NotFitted);
+    w.setTelemetry(t);
+    CHECK(differing(empty, draw(w, size)) > 20);  // another text than "0 %"
+
+    // PU1: the second sensor alone still shows it turning. Compared with both
+    // sensors good, only the value's red outline may differ, not the pump.
+    for (auto& s : t.status) s = 0;
+    t.value[ch::ST12_1] = t.value[ch::ST12_2] = 20.0f;
+    w.setTelemetry(t);
+    const QImage turning = draw(w, size);
+    t.value[ch::ST12_1] = 0.0f;
+    t.status[ch::ST12_1] = static_cast<uint8_t>(ChannelStatus::Stale);
+    w.setTelemetry(t);
+    const QImage one = draw(w, size);
+    t.value[ch::ST12_2] = 0.0f;
+    w.setTelemetry(t);
+    const QImage stopped = draw(w, size);
+    CHECK(differing(turning, one) + 500 < differing(turning, stopped));
+}
+
+// One value that is not a number leaves a gap in the line. Qt's own drawing of
+// such a line filled a block over the whole plot.
+TEST(a_plot_survives_a_value_that_is_no_number) {
+    float v[kChannelCount] = {};
+    History good, bad;
+    for (int i = 0; i < 1000; ++i) {
+        v[ch::PT28] = 10.0f + 5.0f * std::sin(static_cast<float>(i) * 0.05f);
+        good.add(i * 0.02, v);
+        if (i == 500) v[ch::PT28] = std::nanf("");
+        bad.add(i * 0.02, v);
+    }
+    PlotWidget a(QStringLiteral("Pc"), &good), b(QStringLiteral("Pc"), &bad);
+    for (PlotWidget* p : {&a, &b}) {
+        p->addSeries(ch::PT28, QColor(0x42, 0xa5, 0xf5));
+        p->setRange(0, 30);
+    }
+    const QSize size(420, 220);
+    CHECK(differing(draw(a, size), draw(b, size)) < 200);
 }
 
 TEST(a_file_that_is_not_a_log_is_refused_with_a_reason) {

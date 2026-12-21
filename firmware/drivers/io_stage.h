@@ -17,6 +17,8 @@
 // errors in a row) or comes back from a reset: then every output is off in
 // hardware and health() reports act::OutputsLost (the sequencer aborts on
 // it). It retries every retryMs and raises DO_EN once the expander is good.
+// Only the expander counts for that: an ADS7828 that stops answering loses
+// the current read-back of its eight outputs (senseLost()), nothing else.
 // Current read-back, one channel every sensePeriodMs: an output live (sent,
 // DO_EN not held, its 24 V supply on: setSupplied) for settleMs drawing less
 // than openLoadA -> act::OutputOpenLoad; IS at the switch's fault level ->
@@ -123,9 +125,17 @@ public:
     uint16_t faults() const { return fault_; }
     float currentA(int out) const { return amps_[out & 15]; }
     uint32_t i2cErrors() const { return errors_; }
+    // ADS7828 0 (OUT0..7) or 1 (OUT8..15) not answering: no open-load or
+    // switch-fault report for those outputs. The outputs themselves work.
+    bool senseLost(int chip) const { return sense_[chip & 1].lost; }
 
 private:
-    bool ok(bool good);
+    struct SenseChip {
+        bool lost = false;
+        uint8_t errRun = 0;
+        uint32_t triedMs = 0;
+    };
+    bool ok(bool good, uint32_t nowMs);
     void sense(uint32_t nowMs);
 
     Tca9555 tca_;
@@ -138,7 +148,9 @@ private:
     uint16_t live_ = 0;
     bool lost_ = true;
     bool held_ = false;
-    uint8_t errRun_ = 0;
+    uint8_t errRun_ = 0;       // expander errors in a row
+    bool verifyNow_ = false;   // an ADS7828 did not answer: ask the expander at once
+    SenseChip sense_[2];
     uint32_t errors_ = 0;
     uint32_t lastRetryMs_ = 0;
     uint32_t lastVerifyMs_ = 0;

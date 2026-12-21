@@ -501,9 +501,14 @@ void ViewerWindow::fillSummary() {
                                                                                  QString::fromUtf8(stateName(a.inState)), d.timeText(a.t)),
                        kCritical);
     } else if (d.t0 >= 0 && d.burnEnd >= 0) {
-        tiles_[0]->set(QStringLiteral("BURN OK"), QStringLiteral("T0 to SHUTDOWN without an abort"), kGood);
+        tiles_[0]->set(QStringLiteral("BURN OK"),
+                       d.cutShort() ? QStringLiteral("no abort, but the file ends in %1").arg(QString::fromUtf8(stateName(d.endState())))
+                                    : QStringLiteral("T0 to SHUTDOWN without an abort"),
+                       d.cutShort() ? kWarning : kGood);
     } else if (d.t0 >= 0) {
         tiles_[0]->set(QStringLiteral("CUT SHORT"), QStringLiteral("the log ends during the burn"), kWarning);
+    } else if (d.cutShort()) {
+        tiles_[0]->set(QStringLiteral("CUT SHORT"), QStringLiteral("the file ends in %1").arg(QString::fromUtf8(stateName(d.endState()))), kWarning);
     } else if (d.highestState != State::Safe) {
         tiles_[0]->set(QStringLiteral("NO IGNITION"), QStringLiteral("stopped in %1 without an abort").arg(QString::fromUtf8(stateName(d.highestState))), kWarning);
     } else {

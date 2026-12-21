@@ -29,7 +29,7 @@ changed, so the decoder reads **only format 4**: decode older logs with the
 - Built-in SD slot, **SDIO** (4-bit, `SdioConfig(FIFO_SDIO)`), not SPI.
 - One file per boot: `LOG0001.H1L`, `LOG0002.H1L` …, pre-allocated to 1 GiB.
   The next file is started **only in SAFE**, once the file is half full
-  (~27 min at 1 kHz, more than one test from ARM to SAFE): closing a file and
+  (~19 min at 1 kHz, more than one test from ARM to SAFE): closing a file and
   pre-allocating the next waits for the card, maybe longer than the 57 ms
   watchdog, and in ARMED or READY that would drop the outputs and end the
   test. A longer run writes on past the 1 GiB. In SAFE a watchdog trip only
@@ -38,10 +38,18 @@ changed, so the decoder reads **only format 4**: decode older logs with the
 - Records go into a 128 kB ring in RAM2. `loop()` writes finished 512-byte
   sectors **only when the card is not busy**, at most 4 per pass, so the 1 kHz
   sequencer tick never waits for the card. If the card stalls longer than
-  ~0.4 s at 1 kHz, records are dropped and an Overrun record says how many.
-- The file is synced once a second, but **only in quiet states** (SAFE, ARMED,
-  READY, SAFING): a sync can block for milliseconds, so it never happens during
-  the count, the burn or the shutdown.
+  ~0.29 s at 1 kHz, records are dropped and an Overrun record says how many.
+- The file is synced once a second, but **only in SAFE and SAFING with every
+  output off** (the beacon does not count; `sd_policy.h`). A sync waits for the
+  card, for up to 1 s, and the watchdog trips after 57 ms: in ARMED or READY
+  that would drop every output at once, without the ordered abort. So after a
+  **power cut** in the middle of a test the file reads up to the last sync, in
+  SAFE before the ARM; the rest needs `--scan-all` ([below](#power-cut)).
+- A card that stays busy for **1 s** while data waits has failed: the log
+  stops as for a write error. (A card must finish a write in 0.25 s, SDXC
+  0.5 s. Before, such a card counted as working while nothing was written.)
+- After a failure the logger closes the file once, in SAFE or SAFING with
+  every output off, so what was written before the failure can be read.
 - Every 10 s a text record gives the loop timing (since v0.9.11), e.g.
   `timing: tick max 412 us, sd max 1830 us; since boot 0 late ticks, worst gap 1 ms`:
   the longest 1 ms tick and the longest SD service call of the last 10 s,
@@ -61,8 +69,8 @@ changed, so the decoder reads **only format 4**: decode older logs with the
 ## When the card fails (protocol v9)
 
 The firmware reports every tick whether the log is being written
-(`sdLogOk()`: card mounted, file open, no write error; a write error stops
-the log for good). The PCU then:
+(`sdLogOk()`: card mounted, file open, no write or sync error, not busy for 1 s; such an error stops
+the log until the next boot). The PCU then:
 
 | When | Without the log |
 |---|---|
@@ -113,6 +121,11 @@ python3 tools/analysis/helios1_analyze.py LOG0007_samples.csv          # -> LOG0
 python3 tools/analysis/helios1_analyze.py helios1_20261211_101500_test.csv  # a console recording
 python3 tools/analysis/helios1_analyze.py --compare run6_samples.csv run7_samples.csv --out cmp
 ```
+
+A file that stops in the middle of a test (power lost, card pulled) says so:
+**The file ends in MAINSTAGE**, not *the burn ran to its end*. A SAFE recording
+made after an abort says that the test **before** it was aborted; the PCU keeps
+the reason until the next ARM.
 
 Needs Python 3 with matplotlib (`pip install matplotlib`, or the
 `python-matplotlib` package). It writes, in a folder next to the input:

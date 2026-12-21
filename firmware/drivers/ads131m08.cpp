@@ -67,6 +67,7 @@ bool Ads131m08::writeRegister(uint8_t addr, uint16_t value) {
 Ads131m08::Result Ads131m08::begin(const Config& cfg) {
     cfg_ = cfg;
     ready_ = false;
+    haveLast_ = false;
 
     // Flush whatever the chip had queued (the reset answer, 0xFF28).
     uint8_t rx[kFrameBytes];
@@ -131,6 +132,12 @@ bool Ads131m08::parseFrame(const uint8_t rx[kFrameBytes], int32_t raw[kChannels]
         raw[ch] = signExtend24((static_cast<uint32_t>(p[0]) << 16) |
                                (static_cast<uint32_t>(p[1]) << 8) | p[2]);
     }
+    if (haveLast_ && std::memcmp(raw, lastRaw_, sizeof lastRaw_) == 0) {
+        ++stale_;
+        return false;
+    }
+    std::memcpy(lastRaw_, raw, sizeof lastRaw_);
+    haveLast_ = true;
     return true;
 }
 

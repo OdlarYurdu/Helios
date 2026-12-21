@@ -253,9 +253,10 @@ void SensorFrontend::begin(uint32_t nowMs) {
 
 void SensorFrontend::readAdc(int i, uint32_t nowMs) {
     int32_t raw[Ads131m08::kChannels];
+    const uint32_t stale = hw_.adc[i]->staleFrames();
     if (hw_.adc[i]->readFrame(raw)) {
         useFrame(i, raw, nowMs);
-    } else {
+    } else if (hw_.adc[i]->staleFrames() == stale) {  // not "bad": read twice, or CLKIN stopped
         ++adcBadFrames_[i];
     }
 }
@@ -424,9 +425,10 @@ void SensorFrontend::poll(uint32_t nowMs) {
         while (sch->pop(f)) {
             Ads131m08* adc = f.chip < kAdcCount ? hw_.adc[f.chip] : nullptr;
             if (!adc) continue;
+            const uint32_t stale = adc->staleFrames();
             if (adc->parseFrame(f.bytes, raw)) {
                 useFrame(f.chip, raw, nowMs);
-            } else {
+            } else if (adc->staleFrames() == stale) {
                 ++adcBadFrames_[f.chip];
             }
         }
@@ -582,6 +584,9 @@ void SensorFrontend::conditionAdc(uint8_t c, float volts, Snapshot& snap) const 
         case Conditioning::NotFitted:
             break;  // handled by the caller
     }
+    const bool onRef = cal.kind == Conditioning::Ratiometric || cal.kind == Conditioning::Pot ||
+                       cal.kind == Conditioning::Ntc;
+    if (refBad_ && onRef && status == st(ChannelStatus::Ok)) status = st(ChannelStatus::Stale);
 }
 
 void SensorFrontend::fill(Snapshot& snap, uint32_t nowMs) {
@@ -592,9 +597,18 @@ void SensorFrontend::fill(Snapshot& snap, uint32_t nowMs) {
         refN_ = 0;
     }
     {
+        // No read-back (AFE-S3 dead, or its wire broken: near 0 V): nominal
+        // 5 V, so one dead board does not take the sensors of the other four
+        // with it. (A supply that really is near 0 V shows on every sensor on
+        // it: Broken wire.) A read-back that says the supply is off by more
+        // than the tolerance: either the supply or the read-back is wrong,
+        // and nobody can say which, so those channels are not healthy.
         const float v = refAdcV_ / cfg_.refDivider;
-        refValid_ = hw_.adc[cfg_.refChip % kAdcCount] && refSeen_ && nowMs - refLastMs_ <= cfg_.adcStaleMs &&
-                    std::fabs(v - cfg_.refNominalV) <= cfg_.refTolerance * cfg_.refNominalV;
+        const bool read = hw_.adc[cfg_.refChip % kAdcCount] && refSeen_ && nowMs - refLastMs_ <= cfg_.adcStaleMs &&
+                          v >= cfg_.refBrokenV;
+        const bool inTolerance = std::fabs(v - cfg_.refNominalV) <= cfg_.refTolerance * cfg_.refNominalV;
+        refValid_ = read && inTolerance;
+        refBad_ = read && !inTolerance;
     }
 
     for (uint8_t c = 0; c < kChannelCount; ++c) {

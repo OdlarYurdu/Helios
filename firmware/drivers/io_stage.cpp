@@ -62,7 +62,7 @@ OutputStage::OutputStage(I2cBus& bus, DigitalOut& doEn, const OutputStageConfig&
     doEn_.write(false);
 }
 
-bool OutputStage::ok(bool good) {
+bool OutputStage::ok(bool good, uint32_t nowMs) {
     if (good) {
         errRun_ = 0;
         return true;
@@ -70,7 +70,8 @@ bool OutputStage::ok(bool good) {
     ++errors_;
     if (++errRun_ >= cfg_.lostAfter && !lost_) {
         lost_ = true;
-        doEn_.write(false);  // every output off in hardware, whatever U1 holds
+        lastRetryMs_ = nowMs;  // off for retryMs, not one tick
+        doEn_.write(false);    // every output off in hardware, whatever U1 holds
     }
     return false;
 }
@@ -88,6 +89,7 @@ bool OutputStage::begin(uint32_t nowMs) {
     for (auto& t : onSince_) t = nowMs;
     open_ = fault_ = 0;
     errRun_ = 0;
+    verifyNow_ = false;
     lost_ = false;
     lastVerifyMs_ = lastSenseMs_ = nowMs;
     doEn_.write(!held_);
@@ -106,7 +108,7 @@ void OutputStage::service(uint32_t nowMs) {
         if (lost_) return;
     }
     if (wanted_ != sent_) {
-        if (!ok(tca_.writeOutputs(wanted_))) return;
+        if (!ok(tca_.writeOutputs(wanted_), nowMs)) return;
         sent_ = wanted_;
     }
     {
@@ -121,12 +123,16 @@ void OutputStage::service(uint32_t nowMs) {
         open_ = static_cast<uint16_t>(open_ & ~rose);
         live_ = live;
     }
-    if (nowMs - lastVerifyMs_ >= cfg_.verifyMs) {
+    // Sooner after an I2C error: the expander's own answer tells a dead bus or
+    // A20 (lost within a few ms) from a dead ADS7828 alone.
+    const bool soon = verifyNow_ || errRun_ != 0;
+    if (nowMs - lastVerifyMs_ >= (soon ? cfg_.sensePeriodMs : cfg_.verifyMs)) {
         lastVerifyMs_ = nowMs;
+        verifyNow_ = false;
         // A reset expander comes back with every pin an input: its outputs
         // float (the 10k pull-downs hold the switches off). Set it up again.
         uint16_t cfg = 0, outs = 0;
-        if (!ok(tca_.readConfig(cfg) && tca_.readOutputs(outs))) return;
+        if (!ok(tca_.readConfig(cfg) && tca_.readOutputs(outs), nowMs)) return;
         if (cfg != 0x0000 || outs != sent_) {
             // The outputs were not what we sent (the valves may have
             // dropped): report it as lost, set it up again after retryMs.
@@ -149,8 +155,28 @@ void OutputStage::sense(uint32_t nowMs) {
         const uint8_t i = nextSense_;
         nextSense_ = static_cast<uint8_t>((nextSense_ + 1) & 15);
         if (!(cfg_.senseMask & (1u << i))) continue;
+        const uint8_t a = static_cast<uint8_t>(i >> 3);
+        SenseChip& sc = sense_[a];
+        if (sc.lost && nowMs - sc.triedMs < cfg_.retryMs) continue;  // the other chip's outputs go on
         uint16_t code = 0;
-        if (!ok(adc_[i >> 3].read(static_cast<uint8_t>(i & 7), code))) return;
+        if (!adc_[a].read(static_cast<uint8_t>(i & 7), code)) {
+            // Current read-back only: the outputs do not depend on it. Its
+            // eight outputs have no open-load or fault report until it answers.
+            ++errors_;
+            sc.triedMs = nowMs;
+            if (sc.lost) return;
+            verifyNow_ = true;
+            if (++sc.errRun >= cfg_.lostAfter) {
+                sc.lost = true;
+                const uint16_t own = static_cast<uint16_t>(0xFFu << (8 * a));
+                open_ = static_cast<uint16_t>(open_ & ~own);
+                fault_ = static_cast<uint16_t>(fault_ & ~own);
+                for (int n = 0; n < 8; ++n) amps_[8 * a + n] = 0;
+            }
+            return;
+        }
+        sc.errRun = 0;
+        sc.lost = false;
         const float v = Ads7828::volts(code);
         amps_[i] = v * cfg_.isAmpsPerVolt;
         const uint16_t b = static_cast<uint16_t>(1u << i);

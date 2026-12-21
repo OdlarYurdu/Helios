@@ -576,7 +576,7 @@ struct LogData::Analyzer {
         d.v[kPump2Cmd].push_back(s.pumpCmdKrpm[1]);
         d.v[kTvc1Cmd].push_back(s.tvcCmdDeg[0]);
         d.v[kTvc2Cmd].push_back(s.tvcCmdDeg[1]);
-        d.v[kFt14Level].push_back(d.kind == Kind::ConsoleCsv ? kNaN : s.ft14LevelLps);
+        d.v[kFt14Level].push_back(s.ft14LevelLps);
         ++d.samplesRead;
 
         // States.
@@ -612,12 +612,20 @@ struct LogData::Analyzer {
         if (s.state == State::Mainstage) d.mainstageS += dt;
 
         // Aborts.
-        if (s.abortReason != AbortReason::None && (!havePrev || prev.abortReason == AbortReason::None)) {
+        if (s.abortReason != AbortReason::None && !havePrev) {
+            // The reason stays in the telemetry until the next ARM: a recording
+            // that starts with one (the SAFE file after a test) did not see it.
+            d.abortBefore = s.abortReason;
+            addFinding(Severity::Info, Category::Abort, t, -1,
+                       QStringLiteral("Aborted before this file: %1").arg(QString::fromUtf8(abortReasonText(s.abortReason))),
+                       QStringLiteral("The first sample already carries this abort reason (the PCU keeps it until the next "
+                                      "ARM). The abort itself is in the recording before this one."));
+        } else if (s.abortReason != AbortReason::None && prev.abortReason == AbortReason::None) {
             Abort a;
             a.t = t;
             a.reason = s.abortReason;
             a.channel = s.abortChannel < kChannelCount ? s.abortChannel : -1;
-            a.inState = havePrev ? prev.state : s.state;
+            a.inState = prev.state;
             d.aborts.push_back(a);
             const bool wasHot = isHot(a.inState);
             QString detail = QStringLiteral("In %1 at %2: %3.")
@@ -744,6 +752,18 @@ struct LogData::Analyzer {
             } else {
                 close(o, t);
             }
+        }
+
+        // A contactor closed without a command: battery on the pump controller.
+        if ((s.flags & flag::ContactorStuck) && (!havePrev || !(prev.flags & flag::ContactorStuck))) {
+            const bool k1 = (s.inputs & bit(in::K1_AUX)) != 0;
+            const bool k2 = (s.inputs & bit(in::K2_AUX)) != 0;
+            addFinding(Severity::Critical, Category::Actuator, t, -1,
+                       QStringLiteral("Contactor %1 closed without a command")
+                           .arg(k1 && k2 ? QStringLiteral("K1 / K2") : k2 ? QStringLiteral("K2") : QStringLiteral("K1")),
+                       QStringLiteral("Its aux contact reads closed while the PCU holds it open, in %1: welded, or the aux "
+                                      "contact is stuck. The pump controller may have battery voltage. The PCU refuses ARM.")
+                           .arg(stateText(s.state)));
         }
 
         // Actuators.
@@ -930,6 +950,17 @@ struct LogData::Analyzer {
                        QStringLiteral("%1. Checked against: %2. The SD log (LOGnnnn.H1L) has every 1 ms sample, the events, "
                                       "the commands and the limits the PCU really used.")
                            .arg(d.kindText(), d.limitsText));
+        // The file should end in SAFE (or at least in SAFING, the test over).
+        const State last = d.endState();
+        if (d.cutShort())
+            addFinding(d.laterBoot || isHot(last) ? Severity::Critical : Severity::Warning, Category::Data, end, -1,
+                       d.laterBoot ? QStringLiteral("The PCU restarted in %1").arg(stateText(last))
+                                   : QStringLiteral("The file ends in %1").arg(stateText(last)),
+                       QStringLiteral("The test was not over: %1. What happened after %2 is not here.")
+                           .arg(d.laterBoot ? QStringLiteral("a later boot follows in the same file")
+                                            : QStringLiteral("the PCU lost its power, the log or the recording stopped, or the "
+                                                             "file was not copied whole"),
+                                d.timeText(end)));
         if (d.laterBoot)
             addFinding(Severity::Info, Category::Data, end, -1, QStringLiteral("The file holds a later boot too"),
                        QStringLiteral("The PCU restarted and wrote on in the same file. Only the first boot is shown."));
@@ -988,7 +1019,12 @@ int LogData::count(Severity s) const {
     return static_cast<int>(std::count_if(findings.begin(), findings.end(), [s](const Finding& f) { return f.severity == s; }));
 }
 
+State LogData::endState() const { return state.empty() ? State::Safe : static_cast<State>(state.back()); }
+
 QString LogData::verdict() const {
+    // A file that stops in the middle of a test never reads as a finished one.
+    const State last = endState();
+    const QString cut = cutShort() ? QStringLiteral(" · the file ends in %1").arg(stateText(last)) : QString();
     if (!aborts.empty()) {
         const Abort& a = aborts.front();
         QString s = QStringLiteral("ABORTED in %1 at %2 — %3%4")
@@ -997,16 +1033,21 @@ QString LogData::verdict() const {
         s += isHot(a.inState) ? QStringLiteral(" · hot abort") : QStringLiteral(" · cold abort");
         if (aborts.size() == 2) s += QStringLiteral(" · 1 more abort");
         if (aborts.size() > 2) s += QStringLiteral(" · %1 more aborts").arg(aborts.size() - 1);
-        return s;
+        return s + cut;
     }
     if (t0 >= 0 && burnEnd >= 0)
         return QStringLiteral("Burn completed: T0 to SHUTDOWN in %1 s (burn time set: %2 s)")
-            .arg(burnEnd - t0, 0, 'f', 3)
-            .arg(stageSeconds);
+                   .arg(burnEnd - t0, 0, 'f', 3)
+                   .arg(stageSeconds) +
+               cut;
     if (t0 >= 0) return QStringLiteral("Burning when the log ends (the file was cut short)");
+    if (cutShort()) return QStringLiteral("The file ends in %1, before ignition: how the test went on is not here").arg(stateText(last));
     if (highestState != State::Safe)
         return QStringLiteral("Test stopped before ignition, without an abort (furthest: %1)").arg(stateText(highestState));
-    return QStringLiteral("No test in this log: the PCU stayed in SAFE");
+    return abortBefore == AbortReason::None
+               ? QStringLiteral("No test in this log: the PCU stayed in SAFE")
+               : QStringLiteral("No test in this log: the PCU stayed in SAFE (after an abort before it: %1)")
+                     .arg(QString::fromUtf8(abortReasonText(abortBefore)));
 }
 
 int LogData::verdictLevel() const {
@@ -1346,7 +1387,7 @@ bool LogData::loadCsv(Analyzer& a, QString* error, const std::function<bool(int)
         s.vescFault[0] = static_cast<uint8_t>(u32(cV1));
         s.vescFault[1] = static_cast<uint8_t>(u32(cV2));
         s.groupWarn = u32(cGw);
-        s.ft14LevelLps = static_cast<float>(number(cFt));
+        s.ft14LevelLps = cFt >= 0 ? static_cast<float>(number(cFt)) : std::nanf("");  // not in recordings before v0.10.1
         for (int c = 0; c < kChannelCount; ++c) {
             bool ok = false;
             const int vc = value[static_cast<size_t>(c)], sc = status[static_cast<size_t>(c)];
