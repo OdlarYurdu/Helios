@@ -1,6 +1,7 @@
 #include "Link.h"
 
 #include <QNetworkDatagram>
+#include <QNetworkProxy>
 
 using namespace helios;
 
@@ -13,6 +14,8 @@ constexpr qint64 kAckTimeoutMs = 1000;
 Link::Link(const QHostAddress& pcu, quint16 pcuPort, quint16 localPort)
     : pcu_(pcu), pcuPort_(pcuPort), localPort_(localPort) {
     clock_.start();
+    // The stand network is direct: never ask for or use the laptop's proxy.
+    sock_.setProxy(QNetworkProxy::NoProxy);
     heartbeat_.setTimerType(Qt::PreciseTimer);
     heartbeat_.setInterval(kHeartbeatMs);
     connect(&heartbeat_, &QTimer::timeout, this, &Link::sendHeartbeat);

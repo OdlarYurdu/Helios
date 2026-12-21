@@ -4,6 +4,7 @@
 #include <QCoreApplication>
 #include <QElapsedTimer>
 #include <QNetworkDatagram>
+#include <QNetworkProxy>
 #include <QUdpSocket>
 #include <atomic>
 #include <cstdio>
@@ -67,6 +68,7 @@ public:
 private:
     void run() {
         QUdpSocket s;
+        s.setProxy(QNetworkProxy::NoProxy);
         if (!s.bind(QHostAddress::LocalHost, 0)) std::abort();
         port_ = s.localPort();
         quint32 seq = 1;
@@ -128,6 +130,7 @@ struct Register {
 
 quint16 freePort() {
     QUdpSocket s;
+    s.setProxy(QNetworkProxy::NoProxy);
     s.bind(QHostAddress::Any, 0);
     return s.localPort();
 }
@@ -202,8 +205,23 @@ TEST(only_the_pcu_is_listened_to) {
     CHECK(pcu.commands() == 1 && other.commands() == 0);
 }
 
+// A laptop set to a proxy (office network): the stand is on a direct cable.
+TEST(the_laptops_proxy_is_not_used) {
+    QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::Socks5Proxy, QStringLiteral("127.0.0.1"), 1));
+    FakePcu pcu(5);
+    const quint16 port = freePort();
+    Link link(QHostAddress::LocalHost, pcu.port(), port);
+    CHECK(link.start(nullptr));
+    pcu.sendTo(port);
+    window(link, 300);
+    CHECK(link.isUp());
+    CHECK(pcu.beatsBetween(0, pcu.now()) >= 3);
+    QNetworkProxy::setApplicationProxy(QNetworkProxy::NoProxy);
+}
+
 TEST(a_taken_port_is_reported) {
     QUdpSocket s;
+    s.setProxy(QNetworkProxy::NoProxy);
     CHECK(s.bind(QHostAddress::Any, 0, QAbstractSocket::DontShareAddress));
     Link link(QHostAddress::LocalHost, 5005, s.localPort());
     QString error;

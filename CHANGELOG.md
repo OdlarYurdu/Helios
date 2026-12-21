@@ -58,7 +58,7 @@ too.
   the old one). The test fails on the old rule (`CommandTokenTracker::takeAck`).
 
 **Full check of the whole code, 21 Dec** (Claude, 12 review agents and Gemini
-4 Helium; every finding checked against the code first). 42 new tests.
+4 Helium; every finding checked against the code first). 43 new tests.
 
 *Serious:*
 
@@ -104,7 +104,7 @@ too.
   counted); a reading that is not a number is not healthy; a speed sensor
   dropped in SAFE gets a new chance at ARM.
 - A20 not answering keeps DO_EN low for the whole 100 ms retry time.
-- Console: takes packets only from its own PCU (a simulator left running mixed
+- Console: never uses the laptop's proxy settings for the stand link; takes packets only from its own PCU (a simulator left running mixed
   into the display and the recording); a dead level sensor shows `level ?`, not
   an empty tank; the abort panel names the limit the PCU's vote broke; a
   replayed SD log shows the limits it was made with; the recording has five

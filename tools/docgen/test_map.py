@@ -46,7 +46,7 @@ PROGRAMS = [
     ("helios_console_link_tests", "tests/test_console_link.cpp",
      "The console's link (built with the console, needs Qt) against a small PCU on the loopback: the "
      "heartbeat goes on while the window is busy, stops when it hangs for 1 s, only the PCU's own "
-     "packets are taken, a taken port is reported."),
+     "packets are taken, the laptop's proxy is not used, a taken port is reported."),
     ("helios_viewer_tests", "tests/test_viewer_log.cpp",
      "Log viewer's reader (built with the console, needs Qt): real SD logs from the runtime and the stand "
      "model and a real console CSV, read back; the verdict, hot and cold aborts with their channel, a "

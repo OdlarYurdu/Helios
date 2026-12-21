@@ -24,6 +24,7 @@
 #include <QNetworkDatagram>
 #include <QRandomGenerator>
 #include <QTimer>
+#include <QNetworkProxy>
 #include <QUdpSocket>
 
 #include <algorithm>
@@ -442,6 +443,7 @@ int main(int argc, char** argv) {
     }
 
     QUdpSocket sock;
+    sock.setProxy(QNetworkProxy::NoProxy);
     const QHostAddress at(p.value(bind));
     const quint16 pcuPort = static_cast<quint16>(p.value(port).toUInt());
     if (at.isNull() || !sock.bind(at, pcuPort)) {
