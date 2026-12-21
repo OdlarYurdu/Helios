@@ -99,7 +99,9 @@ public:
     // fault keeps FIRE blocked (check::VescOk); from TERMINAL on it aborts
     // (AbortReason::VescFault): cold in TERMINAL and IGNITION, where the mains
     // have not opened, hot in START and MAINSTAGE. Before TERMINAL it is only
-    // shown: the motors do not turn yet.
+    // shown: the motors do not turn yet. kVescFaultUnknown (the VESC does not
+    // answer the fault poll) blocks and aborts before ignition only: it does
+    // not stop a burn that runs.
     void setVescFault(uint8_t lox, uint8_t fuel) {
         vescFault_[0] = lox;
         vescFault_[1] = fuel;
@@ -116,10 +118,20 @@ public:
     }
     bool vescOk() const { return !vescBad(0) && !vescBad(1); }
 
-    // A tank pressure above its high limit (PT-04, PT-07) in a burn, in
-    // SHUTDOWN or in PURGE: He valve V1 closes at once and both vents open as soon as the
-    // mains are closed (stop.fuel_main_lag_ms), through SHUTDOWN and PURGE.
-    // Before ignition the abort goes straight to SAFING, which does the same.
+    // K1 or K2 reads closed (aux contact) while the PCU holds it open, for
+    // longer than precharge.contactor_confirm_ms: welded, or its aux contact
+    // stuck. The battery is then on the pump controller in SAFE. ARM is
+    // refused while an aux contact reads closed, and a pre-charge onto a
+    // contactor that is already closed aborts (AbortReason::ContactorFailed).
+    bool contactorStuck(int i) const { return stuckMs_[i & 1] >= cfg_.contactorConfirmMs; }
+
+    // A tank pressure above its high limit (PT-04, PT-07), or no healthy
+    // sensor left to see it, in a burn, in SHUTDOWN or in PURGE: He valve V1
+    // closes at once and both vents open as soon as the mains are closed
+    // (stop.fuel_main_lag_ms), through SHUTDOWN and PURGE. Blind, more helium
+    // into a closed tank is the worse mistake; the vents open in SAFING a few
+    // seconds later anyway. Before ignition the abort goes straight to
+    // SAFING, which does the same.
     bool tankVent() const { return tankVent_; }
 
     State state() const { return state_; }
@@ -154,13 +166,17 @@ private:
         bool done = false;     // aux contact confirmed the contactor closed
         bool auxLost = false;  // aux open since auxLostAt (after done)
         uint32_t auxLostAt = 0;
+        bool auxDead = false;  // aux open but the battery current flows: K is closed, its aux circuit failed
     };
+    // Battery current (IT-36) that only a closed contactor can carry.
+    static constexpr float kContactorCarriesA = 20.0f;
 
     void enter(State s, uint32_t now);
     void abort(AbortReason r, uint8_t channel, uint32_t now);
     void watchSensors(const Snapshot& s);
     void watchSwitches(const Snapshot& s, uint32_t now);
     void watchRedlines(const Snapshot& s, uint32_t now);
+    void watchStuckContactors(const Snapshot& s);
     void runPrecharge(const Snapshot& s, uint32_t now);
     void runState(const Snapshot& s, uint32_t now);
     uint16_t computeChecks(const Snapshot& s, bool heartbeatOk) const;
@@ -211,6 +227,8 @@ private:
     uint8_t vescFault_[2] = {0, 0};
     bool vescOffline_[2] = {false, false};
     bool vescBad(int i) const { return vescFault_[i] != 0 || vescOffline_[i]; }
+    // Bad enough to stop a burn: not a fault code that is only unknown.
+    bool vescStopsBurn(int i) const { return vescBad(i) && (vescOffline_[i] || vescFault_[i] != kVescFaultUnknown); }
     bool tankVent_ = false;  // tank above its high limit: He closed, vents open (see tankVent())
     float pump_[2] = {0, 0};
     float pumpAtShutdown_[2] = {0, 0};
@@ -220,6 +238,7 @@ private:
     bool pumpReleased_[2] = {false, false};
 
     Precharge precharge_[2];
+    uint32_t stuckMs_[2] = {0, 0};  // aux closed while K is not driven [ms]
     bool contactorsOn_ = false;
 
     uint32_t bandSince_ = 0;

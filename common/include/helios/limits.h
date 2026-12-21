@@ -21,7 +21,7 @@
 //   # comment            (anything after '#' on a line)
 //   format = 1           required, must be 1
 //   version = 7          required, 1..65535: your revision number
-//   pump.lox_krpm = 46
+//   pump.lox_krpm = 26
 //   redline.PT-28.low = 18.2
 //   redline.PT-28.low.ms = 20
 //   redline.TT-37-1.bypass = 1   sensor not fitted: limit OFF (TT-37-1..4 only)

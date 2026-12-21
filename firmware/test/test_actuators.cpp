@@ -283,6 +283,49 @@ TEST(vesc_fault_poll_round_trip) {
     CHECK(d.status().fault == 0);
 }
 
+// STATUS frames arrive but the fault poll is never answered (old VESC
+// firmware, a wrong reply id): the driver must not go on saying "no fault".
+TEST(vesc_fault_poll_without_an_answer_is_unknown) {
+    FakeCan bus;
+    VescConfig cfg;
+    VescDriver d(bus, cfg);
+    FakeVesc v{bus, 1, 1};
+    uint32_t t = 5000;  // the VESC is switched on long after the PCU
+    d.update(t);
+    auto run = [&](int ms, bool answers) {
+        for (int i = 0; i < ms; ++i) {
+            ++t;
+            if (t % 20 == 0) v.sendStatus(0);
+            if (answers) v.serviceTx();
+            else v.seen = bus.tx.size();
+            d.update(t);
+        }
+    };
+    CHECK(d.status().fault == 0);  // offline: not a fault code
+    run(1000, false);
+    CHECK(d.status().online && d.status().fault == 0);  // it gets faultReplyMs to answer
+    run(100, false);
+    CHECK(d.status().online && d.status().fault == kVescFaultUnknown);
+    CHECK(std::strlen(vesc::faultText(kVescFaultUnknown)) > 0);
+    run(300, true);  // the first answer clears it
+    CHECK(d.status().fault == 0);
+    v.fault = 5;
+    run(300, true);
+    CHECK(d.status().fault == 5);
+    v.fault = 0;
+    run(300, true);
+    run(500, false);  // a few lost replies are not reported
+    CHECK(d.status().fault == 0);
+    run(700, false);
+    CHECK(d.status().fault == kVescFaultUnknown);
+    // Off and on again: the time to answer starts again.
+    v.seen = bus.tx.size();
+    for (int i = 0; i < 3000; ++i) d.update(++t);
+    CHECK(!d.status().online);
+    run(900, false);
+    CHECK(d.status().online && d.status().fault == 0);
+}
+
 // ------------------------------------------------------------------ servo --
 
 TEST(servo_pulse_mapping_and_limits) {

@@ -154,6 +154,12 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
                     .arg(now / 1000.0, 0, 'f', 1),
                 QStringLiteral("#ff8a80"), Error);
         });
+        connect(link_, &Link::foreignSender, this, [this](const QString& from) {
+            log(QStringLiteral("Packets from %1 dropped: this console listens only to its PCU, %2. Is a simulator or "
+                               "another stand running?")
+                    .arg(from, link_->pcuText()),
+                QStringLiteral("#ffd54f"), Warning);
+        });
         connect(link_, &Link::versionMismatch, this, [this](int v) {
             log(QStringLiteral("The PCU speaks protocol v%1, this ground station v%2: its packets are ignored. "
                                "Flash the PCU and install the ground station from the same release.")
@@ -179,6 +185,7 @@ MainWindow::MainWindow(Link* link, Replay* replay, const QString& recordDir, con
 
     repaint_.setInterval(40);  // 25 fps
     connect(&repaint_, &QTimer::timeout, this, [this] {
+        if (link_) link_->guiAlive();  // the heartbeat stops if this window hangs
         for (PlotWidget* p : plots_) p->update();
         refreshHeader();
     });
@@ -758,12 +765,17 @@ void MainWindow::checkActuators(const Telemetry& t, bool first) {
         return s;
     };
     // A log line for each problem that appears (or a VESC fault code that changes).
-    const bool faultChanged = t.vescFault[0] != vescFaultShown_[0] || t.vescFault[1] != vescFaultShown_[1];
     for (int b = 0; b < act::kBits; ++b) {
         const uint16_t m = static_cast<uint16_t>(1u << b);
-        const bool isFault = m == act::Vesc1Fault || m == act::Vesc2Fault;
-        if ((bits & m) && (!(actShown_ & m) || (isFault && faultChanged)) && !first) {
-            log(QStringLiteral("Actuator: %1 (report only, the PCU does not abort on it)").arg(describe(m)),
+        const bool faultChanged = (m == act::Vesc1Fault && t.vescFault[0] != vescFaultShown_[0]) ||
+                                  (m == act::Vesc2Fault && t.vescFault[1] != vescFaultShown_[1]);
+        if ((bits & m) && (!(actShown_ & m) || faultChanged) && !first) {
+            const bool vesc = m == act::Vesc1Fault || m == act::Vesc2Fault || m == act::Vesc1Offline || m == act::Vesc2Offline;
+            const bool stage = m == act::OutputsLost || m == act::WdtLatched;
+            log(QStringLiteral("Actuator: %1 (%2)")
+                    .arg(describe(m), vesc    ? QStringLiteral("blocks FIRE; from the count on the PCU aborts on it")
+                                      : stage ? QStringLiteral("every output is off: the PCU aborts a running test")
+                                              : QStringLiteral("report only, the PCU does not abort on it")),
                 QStringLiteral("#ffd54f"), Warning);
         }
         if (!(bits & m) && (actShown_ & m)) log(QStringLiteral("Actuator OK again: %1").arg(QString::fromUtf8(actuatorBitText(m))));
@@ -793,7 +805,7 @@ void MainWindow::checkActuators(const Telemetry& t, bool first) {
     }
     if (all.size() > 1) first1 += QStringLiteral(" (+%1)").arg(all.size() - 1);
     act_->setText(QStringLiteral("<span style='color:#ffd54f'>⚠ %1</span>").arg(first1.toHtmlEscaped()));
-    act_->setToolTip(QStringLiteral("Actuator health from the PCU (reports, no abort):\n") + all.join(QLatin1Char('\n')));
+    act_->setToolTip(QStringLiteral("Actuator health from the PCU:\n") + all.join(QLatin1Char('\n')));
 }
 
 void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
@@ -833,6 +845,11 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
                     : QStringLiteral("SD card log stopped on the PCU."),
             QStringLiteral("#ffd54f"), Warning);
     }
+    if ((t.flags & flag::ContactorStuck) && (first || !(last.flags & flag::ContactorStuck)))
+        log(QStringLiteral("A battery contactor (K1/K2) reads closed although the PCU holds it open: welded, or its aux "
+                           "contact is stuck. The pump controller may have battery voltage. ARM is refused. Disconnect the "
+                           "battery before anyone goes near the pumps."),
+            QStringLiteral("#ff8a80"), Error);
     for (int c = 0; c < kChannelCount; ++c) levels_[c] = l ? LimitView::level(*l, t, c) : 0;
     checkNominal(t, l);
 
@@ -1084,7 +1101,7 @@ void MainWindow::newAbort(const Telemetry& t, State before, double now) {
         }
         if (a.reason == AbortReason::Redline) {
             if (known_) {
-                const Redline* r = LimitView::redlineFor(*known_, c, a.before, t.value[c]);
+                const Redline* r = LimitView::redlineFor(*known_, c, a.before, t);
                 if (r) a.limit = QStringLiteral("%1 for %2 ms").arg(LimitView::limitText(*r)).arg(r->persistMs);
             } else {
                 a.limit = QStringLiteral("not known here (start helios1-ground with --limits <the PCU's file>)");
@@ -1101,6 +1118,7 @@ void MainWindow::newAbort(const Telemetry& t, State before, double now) {
 
 void MainWindow::clearAbort() {
     abortShown_ = false;
+    abortEventSeen_ = false;
     abortPanel_->clear();
     schematic_->setAbortChannel(-1, false);
     for (PlotWidget* p : plots_) p->clearMarker();
@@ -1165,6 +1183,7 @@ void MainWindow::refreshHeader() {
     {
         QStringList w;
         if (have_ && (last_.flags & flag::PairWarning)) w << QStringLiteral("⚠ sensor pair disagrees");
+        if (have_ && (last_.flags & flag::ContactorStuck)) w << QStringLiteral("⛔ K1/K2 CLOSED WITHOUT A COMMAND");
         if (lowDisk_) w << QStringLiteral("⚠ disk almost full");
         if (have_ && !offNominal_.isEmpty()) {
             w << (offNominal_.size() == 1 ? QStringLiteral("⚠ %1 off nominal").arg(offNominal_.first())

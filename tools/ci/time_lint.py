@@ -656,8 +656,8 @@ MUTATIONS = [
     ("firmware/drivers/vesc_can.cpp", "nowMs - st_.lastStatusMs > cfg_.statusTimeoutMs",
      "nowMs > st_.lastStatusMs + cfg_.statusTimeoutMs", "T1"),
     ("common/src/sequencer.cpp", "now - p.since >= cfg_.prechargeMaxMs", "now >= p.since + cfg_.prechargeMaxMs", "T1"),
-    ("firmware/drivers/io_stage.cpp", "nowMs - lastVerifyMs_ >= cfg_.verifyMs", "nowMs >= lastVerifyMs_ + cfg_.verifyMs",
-     "T1"),
+    ("firmware/drivers/io_stage.cpp", "nowMs - lastVerifyMs_ >= (soon ? cfg_.sensePeriodMs : cfg_.verifyMs)",
+     "nowMs >= lastVerifyMs_ + (soon ? cfg_.sensePeriodMs : cfg_.verifyMs)", "T1"),
     ("firmware/drivers/adc_scheduler.cpp", "nowUs - lastPollUs_.load() < kPeriodUs",
      "nowUs < lastPollUs_.load() + kPeriodUs", "T1"),
     ("firmware/drivers/local_io.cpp", "nowMs - lastEdgeMs > kRestartUs / 1000u", "nowMs > lastEdgeMs + kRestartUs / 1000u",
@@ -724,6 +724,9 @@ def main() -> int:
         return selftest()
     files = load(ROOT)
     found, seen, notes = check(files)
+    # Nothing to look at is not "no bugs": a moved folder must not pass.
+    if not files or not seen:
+        found = [f"{len(files)} files and {len(seen)} time comparisons found under {ROOT}: the check looked at nothing"] + found
     if a.list:
         for s in seen:
             print("seen:", s)

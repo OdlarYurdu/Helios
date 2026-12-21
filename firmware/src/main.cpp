@@ -87,7 +87,7 @@ void loop() {
     helios::fw::linkPoll(millis(), micros());  // [link] commands + heartbeats
     {
         const uint32_t t0 = micros();
-        helios::fw::sdLogService(g_seq.state());  // [sd] at most a few sectors; waits only to sync or start a file
+        helios::fw::sdLogService(g_seq.state(), g_seq.outputs());  // [sd] at most a few sectors; waits only with all outputs off
         g_timing.sd(micros() - t0);
     }
     helios::fw::linkSetSdOk(helios::fw::sdLogOk());  // [sd] SdOk flag; no log: no ARM, cold abort before ignition

@@ -116,7 +116,7 @@ always runs; the same bytes sent again after 2 s are refused as stale
 | t | i32 | ms from T0, negative during the count |
 | outputs | u16 | bit per output OUT0–OUT15 (commanded) |
 | inputs | u16 | bit per input IN0–IN9; version 8: bit 10 WDT_OK (watchdog latch armed) |
-| flags | u16 | bit 0 reserved (was SIM, always 0 since version 7), 1 link alive, 2 config locked, 3 pair warning (a redundant group disagrees), 4 countdown, 5 SD OK, 6 limits OK (version 3), 7 a limit is bypassed (version 4) |
+| flags | u16 | bit 0 reserved (was SIM, always 0 since version 7), 1 link alive, 2 config locked, 3 pair warning (a redundant group disagrees), 4 countdown, 5 SD OK, 6 limits OK (version 3), 7 a limit is bypassed (version 4), 8 a contactor (K1/K2) reads closed while the PCU holds it open (v0.10.1; an older console ignores it) |
 | checks | u16 | go/no-go bits (`check::`); version 9: bit 11 SD card log written; version 10: bit 12 no VESC fault code (v0.9.11: and both VESCs on CAN) |
 | pump commands | 2 × f32 | krpm |
 | TVC commands | 2 × f32 | degrees, 0 in SAFE (added in protocol version 2) |
@@ -126,7 +126,7 @@ always runs; the same bytes sent again after 2 s are refused as stale
 | limits error line | u16 | line of the first error in the file, 0 = none |
 | limits CRC | u32 | CRC-32 of the whole limits file: which file the PCU uses |
 | actuator health | u16 | `act::` bits (version 4): 0 VESC 1 offline, 1 VESC 2 offline, 2 VESC 1 fault, 3 VESC 2 fault, 4/5 TVC servo 1/2 off its command, 6/7 TVC servo 1/2 no feedback, 8 LOX main and 9 fuel main position switches disagree with the command, 10 CAN frame dropped; version 7: 11 output stage A20 lost (DO_EN dropped), 12 input stage A21 lost, 13 an output open load, 14 an output switch fault; version 8: 15 watchdog latched (U9: all outputs off until S2 or power-off) |
-| VESC fault codes | 2 × u8 | VESC `mc_fault_code` of VESC 1 and 2, 0 = none (e.g. 5 = FET over temperature) |
+| VESC fault codes | 2 × u8 | VESC `mc_fault_code` of VESC 1 and 2, 0 = none (e.g. 5 = FET over temperature), 255 = not known: the VESC does not answer the fault poll |
 | group warnings | u32 | bit per redundant group (`grp::`) whose units disagree for `vote.warn_ms` (version 6) |
 | FT-14 from level | f32 | L/s, the LOX flow from the LT-06 fall, the cross-check of the calculated FT-14 (version 6) |
 | channel count | u8 | must equal the receiver's table (78) or the packet is rejected |
@@ -134,7 +134,9 @@ always runs; the same bytes sent again after 2 s are refused as stale
 | status | 78 × u8 | OK, broken wire, short, no data, not fitted |
 | command token | u32 | version 12: the token the next ARM, PRESSURIZE, FIRE, SET STAGE or SET OUTPUT *on* must carry; not written to the SD log |
 
-Actuator health is a **report**, with two exceptions: bit 11 (*output stage
+Actuator health is a **report**, with exceptions. Bits 0–3 (*VESC offline*,
+*VESC fault*) block FIRE and abort from TERMINAL to MAINSTAGE with reason
+*pump controller fault* ([SEQUENCE.md](SEQUENCE.md#pump-controller-fault-protocol-v10)). Bit 11 (*output stage
 lost*) and bit 15 (*watchdog latch tripped*) mean the PCU can no longer
 switch any output (DO_EN low), so it aborts with reason 16 and refuses ARM
 ([SEQUENCE.md](SEQUENCE.md)). Bit 12 (*input stage lost*) aborts only

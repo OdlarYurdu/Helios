@@ -871,6 +871,12 @@ TEST(contactor_dropping_out_after_precharge_aborts) {
     CHECK(!s.seq.prechargeDone() && !(s.seq.checks() & check::Precharge));
 }
 
+// K2 opens by itself: its aux contact opens and the battery current stops.
+static void k2DropsOut(Snapshot& sn, State) {
+    sn.inputs = static_cast<uint16_t>(sn.inputs & ~bit(in::K2_AUX));
+    sn.value[ch::IT36_2A] = sn.value[ch::IT36_2B] = 0.0f;
+}
+
 TEST(contactor_dropping_out_in_mainstage_is_hot_abort) {
     Stand s;
     CHECK(s.cmd(Cmd::SetStage, 10) == AckResult::Ok);
@@ -878,7 +884,7 @@ TEST(contactor_dropping_out_in_mainstage_is_hot_abort) {
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(s.runUntil(State::Mainstage, 20000));
     s.run(300);
-    s.tweak = [](Snapshot& sn, State) { sn.inputs = static_cast<uint16_t>(sn.inputs & ~bit(in::K2_AUX)); };
+    s.tweak = k2DropsOut;
     CHECK(s.runUntil(State::Shutdown, 400));
     CHECK(s.seq.abortReason() == AbortReason::ContactorFailed);
     CHECK(!(s.seq.outputs() & bit(out::K2_CONTACTOR)));
@@ -1046,7 +1052,7 @@ TEST(lost_contactor_releases_only_its_own_pump) {
     CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
     CHECK(s.runUntil(State::Mainstage, 20000));
     s.run(300);
-    s.tweak = [](Snapshot& sn, State) { sn.inputs = static_cast<uint16_t>(sn.inputs & ~bit(in::K2_AUX)); };
+    s.tweak = k2DropsOut;
     s.run(100);  // aux chatter shorter than 200 ms: nothing changes
     CHECK(s.seq.state() == State::Mainstage);
     CHECK(s.seq.pumpCommandKrpm(1) > 20.0f);
@@ -1903,6 +1909,449 @@ TEST(the_count_and_the_burn_run_through_the_millis_wraps) {
             if (!same) std::printf("    wrap %08x, %d ms after T0: timing differs\n", wrap, at);
         }
     }
+}
+
+// ---------------------------------------- full check, 21 Dec 2026 --
+
+// The VESC does not answer the fault poll (kVescFaultUnknown): no FIRE and a
+// cold abort before the mains open, but a burn that runs goes on. A real
+// fault code still stops it.
+TEST(unknown_vesc_fault_blocks_fire_but_not_a_burn) {
+    {
+        Stand s;
+        CHECK(s.toReady());
+        s.seq.setVescFault(0, kVescFaultUnknown);
+        s.run(10);
+        CHECK(s.seq.state() == State::Ready);
+        CHECK(!(s.seq.checks() & check::VescOk));
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Interlock);
+    }
+    for (State at : {State::Terminal, State::Ignition}) {
+        Stand s;
+        CHECK(fireUntil(s, at));
+        s.seq.setVescFault(0, kVescFaultUnknown);
+        s.step();
+        CHECK(s.seq.state() == State::Safing);
+        CHECK(s.seq.abortReason() == AbortReason::VescFault);
+        CHECK(s.seq.abortChannel() == ch::ST19_1);
+    }
+    Stand s;
+    CHECK(fireUntil(s, State::Start));
+    s.seq.setVescFault(kVescFaultUnknown, kVescFaultUnknown);
+    s.run(1500);
+    CHECK(s.seq.state() == State::Mainstage);
+    s.seq.setVescFault(kVescFaultUnknown, 4);  // PU2 reports over current
+    s.step();
+    CHECK(s.seq.state() == State::Shutdown);
+    CHECK(s.seq.abortReason() == AbortReason::VescFault);
+    CHECK(s.seq.abortChannel() == ch::ST19_1);
+}
+
+// Fuse F6 (24V_AUX) blows in a burn: both aux contacts read open, but the
+// coils are on 24V_ARM and the battery current goes on, so K1/K2 are closed.
+// The pumps ramp down first and the contactors open in SAFING, once they
+// have stopped; before, both opened at once under full pump current.
+TEST(aux_supply_lost_in_a_burn_ramps_the_pumps_down_first) {
+    Stand s;
+    CHECK(fireUntil(s, State::Mainstage));
+    s.run(300);
+    constexpr uint16_t k = bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR);
+    s.tweak = [](Snapshot& sn, State) {
+        sn.inputs = static_cast<uint16_t>(sn.inputs & ~(bit(in::K1_AUX) | bit(in::K2_AUX)));
+    };
+    CHECK(s.runUntil(State::Shutdown, 250));
+    CHECK(s.seq.abortReason() == AbortReason::ContactorFailed);
+    s.run(150);
+    CHECK(s.seq.pumpCommandKrpm(0) > 10.0f && s.seq.pumpCommandKrpm(0) < 26.0f);
+    CHECK(s.seq.pumpCommandKrpm(1) > 10.0f && s.seq.pumpCommandKrpm(1) < 26.0f);
+    bool driven = true;
+    while (s.seq.state() != State::Safing && s.ms < 200000) {
+        s.step();
+        if ((s.seq.outputs() & k) != k && s.seq.state() != State::Safing) driven = false;
+    }
+    CHECK(driven);
+    CHECK(s.seq.state() == State::Safing);
+    s.run(10);
+    CHECK(!(s.seq.outputs() & k));  // the pumps have stopped
+    CHECK(s.fuelMainClosedAt - s.loxMainClosedAt == 200);
+}
+
+// The same with no pump current (READY): nothing proves that K is closed,
+// and opening it breaks no load. Both open at once.
+TEST(aux_supply_lost_before_the_burn_opens_the_contactors) {
+    Stand s;
+    CHECK(s.toReady());
+    s.tweak = [](Snapshot& sn, State) {
+        sn.inputs = static_cast<uint16_t>(sn.inputs & ~(bit(in::K1_AUX) | bit(in::K2_AUX)));
+    };
+    CHECK(s.runUntil(State::Safing, 250));
+    CHECK(s.seq.abortReason() == AbortReason::ContactorFailed);
+    CHECK(!(s.seq.outputs() & (bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR))));
+}
+
+// K2 is welded: its aux contact reads closed with nothing driving it. The
+// PCU says so (flag::ContactorStuck) and refuses ARM; it used to notice
+// nothing, with the battery on the pump controller in SAFE.
+TEST(welded_contactor_is_reported_and_blocks_arm) {
+    for (uint8_t aux : {in::K1_AUX, in::K2_AUX}) {
+        const int i = aux - in::K1_AUX;
+        Stand s;
+        s.run(10);
+        s.tweak = [aux](Snapshot& sn, State) { sn.inputs |= bit(aux); };
+        Telemetry t;
+        s.run(150);  // shorter than precharge.contactor_confirm_ms: aux chatter
+        s.seq.fillTelemetry(t);
+        CHECK(!(t.flags & flag::ContactorStuck));
+        CHECK(s.cmd(Cmd::Arm) == AckResult::Interlock);  // refused at once all the same
+        s.run(60);
+        s.seq.fillTelemetry(t);
+        CHECK(t.flags & flag::ContactorStuck);
+        CHECK(s.seq.contactorStuck(i) && !s.seq.contactorStuck(1 - i));
+        CHECK(s.cmd(Cmd::Arm) == AckResult::Interlock);
+        CHECK(s.seq.state() == State::Safe);
+        s.tweak = nullptr;
+        s.run(1);
+        s.seq.fillTelemetry(t);
+        CHECK(!(t.flags & flag::ContactorStuck));
+        CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    }
+}
+
+// K1 closes by itself during the pre-charge: abort, not "pre-charge done".
+TEST(contactor_closed_during_the_precharge_aborts) {
+    Stand s;
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.tweakSeen = [](Snapshot& sn, State) {
+        sn.inputs |= bit(in::K1_AUX);
+        sn.value[ch::BUS1] = 10.0f;  // the bus charges slowly: still in the KP phase
+    };
+    CHECK(s.runUntil(State::Safing, 250));
+    CHECK(s.seq.abortReason() == AbortReason::ContactorFailed);
+}
+
+// In a normal test no contactor is ever "stuck", also while they open.
+TEST(a_nominal_burn_reports_no_stuck_contactor) {
+    Stand s;
+    CHECK(fireUntil(s, State::Mainstage));
+    bool stuck = false;
+    while (s.seq.state() != State::Safing && s.ms < 200000) {
+        s.step();
+        stuck = stuck || s.seq.contactorStuck(0) || s.seq.contactorStuck(1);
+    }
+    for (int i = 0; i < 2000; ++i) {
+        s.step();
+        stuck = stuck || s.seq.contactorStuck(0) || s.seq.contactorStuck(1);
+    }
+    CHECK(!stuck);
+}
+
+// The only LOX tank pressure sensor (PT-04), or both PT-07, fails in a burn:
+// nobody sees the tank any more, so it is treated as over its limit: He
+// valve V1 closes at once and the vents open once the mains are closed.
+TEST(tank_pressure_sensor_lost_in_a_burn_closes_he_and_vents) {
+    for (bool lox : {true, false}) {
+        Stand s;
+        CHECK(fireUntil(s, State::Mainstage));
+        s.run(500);
+        s.tweakSeen = [lox](Snapshot& n, State) {
+            for (uint8_t c : {ch::PT07_1, ch::PT07_2}) {
+                if (!lox) n.status[c] = static_cast<uint8_t>(ChannelStatus::Stale);
+            }
+            if (lox) n.status[ch::PT04] = static_cast<uint8_t>(ChannelStatus::WireBroken);
+        };
+        CHECK(s.runUntil(State::Shutdown, 100));
+        CHECK(s.seq.abortReason() == AbortReason::NoHealthySensor);
+        CHECK(s.seq.abortChannel() == (lox ? ch::PT04 : ch::PT07_1));
+        CHECK(s.seq.tankVent());
+        CHECK(!(s.seq.outputs() & bit(out::V1_HE_ISOLATION)));
+        CHECK((s.seq.outputs() & kVents) == kVents);  // fuel main still open: vents shut
+        s.run(200);
+        CHECK(!(s.seq.outputs() & (kVents | bit(out::V15_FUEL_MAIN) | bit(out::V10_LOX_MAIN))));
+        CHECK(s.runUntil(State::Purge, 5000));
+        s.step();
+        CHECK(!(s.seq.outputs() & kVents));
+    }
+}
+
+// The same sensor lost in SHUTDOWN after a normal burn.
+TEST(tank_pressure_sensor_lost_in_shutdown_vents) {
+    Stand s;
+    CHECK(fireUntil(s, State::Shutdown));
+    s.broken = ch::PT04;
+    s.run(60);
+    CHECK(s.seq.state() == State::Shutdown);
+    CHECK(s.seq.abortReason() == AbortReason::None);
+    CHECK(s.seq.tankVent() && !(s.seq.outputs() & bit(out::V1_HE_ISOLATION)));
+    s.run(150);
+    CHECK(!(s.seq.outputs() & kVents));
+}
+
+// Any other lost sensor does not vent the tanks.
+TEST(another_sensor_lost_in_a_burn_does_not_vent) {
+    Stand s;
+    CHECK(fireUntil(s, State::Mainstage));
+    s.run(300);
+    s.broken = ch::LT06;
+    CHECK(s.runUntil(State::Shutdown, 200));
+    CHECK(s.seq.abortReason() == AbortReason::NoHealthySensor);
+    CHECK(!s.seq.tankVent());
+    CHECK(s.seq.outputs() & bit(out::V1_HE_ISOLATION));
+}
+
+// A speed sensor dropped in SAFE (pump turned by hand, one pickup dead) gets
+// a new chance with ARM: FIRE is not refused for the rest of the test.
+TEST(arm_gives_a_dropped_speed_sensor_a_new_chance) {
+    Stand s;
+    s.run(10);
+    s.tweak = [](Snapshot& sn, State st) {
+        if (st != State::Safe) return;
+        sn.value[ch::ST12_1] = 10.0f;
+        sn.value[ch::ST12_2] = 0.0f;
+    };
+    s.run(1000);
+    CHECK(s.snap.status[ch::ST12_2] == static_cast<uint8_t>(ChannelStatus::Stale));
+    CHECK(s.toReady());
+    CHECK(s.snap.status[ch::ST12_2] == static_cast<uint8_t>(ChannelStatus::Ok));
+    CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+}
+
+// Every value that opens or holds the FIRE gate for the tanks and the chill,
+// at its limit and just past it.
+TEST(fire_checks_at_their_limits) {
+    Stand s;
+    CHECK(s.toReady());
+    const SequencerConfig cfg;
+    struct Case { uint8_t a, b; float va, vb; uint16_t check; bool good; };
+    const float lo = cfg.tankBandLowBar, hi = cfg.tankBandHighBar;
+    const Case cases[] = {
+        {ch::PT04, ch::PT04, lo, lo, check::TanksInBand, true},
+        {ch::PT04, ch::PT04, hi, hi, check::TanksInBand, true},
+        {ch::PT04, ch::PT04, lo - 0.01f, lo - 0.01f, check::TanksInBand, false},
+        {ch::PT04, ch::PT04, hi + 0.01f, hi + 0.01f, check::TanksInBand, false},
+        {ch::PT07_1, ch::PT07_2, lo, lo, check::TanksInBand, true},
+        {ch::PT07_1, ch::PT07_2, hi, hi, check::TanksInBand, true},
+        {ch::PT07_1, ch::PT07_2, lo - 0.01f, lo - 0.01f, check::TanksInBand, false},
+        {ch::PT07_1, ch::PT07_2, hi + 0.01f, hi + 0.01f, check::TanksInBand, false},
+        // Two that disagree: both must be in the band (3.9 alone used to pass).
+        {ch::PT07_1, ch::PT07_2, 2.0f, 3.9f, check::TanksInBand, false},
+        {ch::PT07_1, ch::PT07_2, 3.9f, 2.0f, check::TanksInBand, false},
+        {ch::PT07_1, ch::PT07_2, 3.6f, 4.9f, check::TanksInBand, false},
+        {ch::PT11, ch::PT11, cfg.npshMinBarA, cfg.npshMinBarA, check::LoxChilled, true},
+        {ch::PT11, ch::PT11, cfg.npshMinBarA - 0.01f, cfg.npshMinBarA - 0.01f, check::LoxChilled, false},
+        {ch::TT10_1, ch::TT10_2, cfg.chillTempC, cfg.chillTempC, check::LoxChilled, true},
+        {ch::TT10_1, ch::TT10_2, cfg.chillTempC + 0.1f, cfg.chillTempC + 0.1f, check::LoxChilled, false},
+    };
+    for (const Case& c : cases) {
+        s.tweakSeen = [&c](Snapshot& n, State) {
+            n.value[c.a] = c.va;
+            n.value[c.b] = c.vb;
+        };
+        s.step();
+        CHECK(((s.seq.checks() & c.check) != 0) == c.good);
+        CHECK(s.cmd(Cmd::Fire) == (c.good ? AckResult::Ok : AckResult::Interlock));
+        if (c.good) CHECK(s.cmd(Cmd::Hold) == AckResult::Ok);
+        CHECK(s.seq.state() == State::Ready);
+        s.tweakSeen = nullptr;
+        s.step();
+    }
+}
+
+// SensorsOk (and so FIRE) needs every Abort and ControlAbort channel, one by
+// one: healthy status and a number. Other channels do not count.
+TEST(every_abort_sensor_is_needed_for_fire) {
+    Stand s;
+    CHECK(s.toReady());
+    int needed = 0;
+    for (uint8_t c = 0; c < kChannelCount; ++c) {
+        const bool need = kChannels[c].role == Role::Abort || kChannels[c].role == Role::ControlAbort;
+        needed += need;
+        for (bool nan : {false, true}) {
+            s.tweakSeen = [c, nan](Snapshot& n, State) {
+                if (nan) n.value[c] = std::nanf("");
+                else n.status[c] = static_cast<uint8_t>(ChannelStatus::Stale);
+            };
+            s.step();
+            CHECK(((s.seq.checks() & check::SensorsOk) == 0) == need);
+            if (need) CHECK(s.cmd(Cmd::Fire) == AckResult::Interlock);
+            s.tweakSeen = nullptr;
+            s.step();
+            CHECK(s.seq.checks() & check::SensorsOk);
+        }
+    }
+    CHECK(needed > 20);
+    CHECK(s.seq.state() == State::Ready);
+}
+
+// T0: the fuel main opens, the LOX main start.lox_main_open_ms later (fuel
+// lead), never together.
+TEST(lox_main_opens_after_the_fuel_lead) {
+    Stand s;
+    CHECK(fireUntil(s, State::Start));
+    CHECK(s.seq.outputs() & bit(out::V15_FUEL_MAIN));
+    int lead = 0;
+    while (!(s.seq.outputs() & bit(out::V10_LOX_MAIN)) && lead < 1000) {
+        CHECK(s.seq.outputs() & bit(out::V15_FUEL_MAIN));
+        s.step();
+        ++lead;
+    }
+    CHECK(lead == SequencerConfig{}.loxMainOpenMs);
+}
+
+TEST(igniter_switch_off_in_ignition_aborts_cold) {
+    Stand s;
+    CHECK(fireUntil(s, State::Ignition));
+    s.run(100);
+    s.plant.setSwitch(in::IGNITER_SW, false);
+    s.step();
+    CHECK(s.seq.state() == State::Safing);
+    CHECK(s.seq.abortReason() == AbortReason::IgniterSwitchOff);
+    CHECK(!(s.outputsEver & (bit(out::V10_LOX_MAIN) | bit(out::V15_FUEL_MAIN))));
+}
+
+// Both sensors of a limit that has only a low side: no healthy sensor.
+TEST(dead_sensors_on_a_low_limit_abort) {
+    Stand s;
+    CHECK(fireUntil(s, State::Mainstage));
+    s.run(300);
+    s.tweakSeen = [](Snapshot& n, State) {
+        n.status[ch::ET36_1A] = n.status[ch::ET36_1B] = static_cast<uint8_t>(ChannelStatus::Stale);
+    };
+    CHECK(s.runUntil(State::Shutdown, 100));
+    CHECK(s.seq.abortReason() == AbortReason::NoHealthySensor);
+    CHECK(s.seq.abortChannel() == ch::ET36_1A);
+}
+
+// Status Ok but not a number: the same as no sensor, on either side of a limit.
+TEST(a_reading_that_is_no_number_is_no_healthy_sensor) {
+    float v[kChannelCount] = {};
+    uint8_t st[kChannelCount] = {};
+    v[ch::PT04] = std::nanf("");
+    CHECK(!readChannel(v, st, ch::PT04).valid);
+    Stand s;
+    CHECK(s.toReady());
+    s.tweakSeen = [](Snapshot& n, State) { n.value[ch::PT04] = std::nanf(""); };
+    CHECK(s.runUntil(State::Safing, 60));
+    CHECK(s.seq.abortReason() == AbortReason::NoHealthySensor);
+    CHECK(s.seq.abortChannel() == ch::PT04);
+}
+
+// A limit crossed again and again, each time shorter than its persistence:
+// the time does not add up. Exactly at the limit is not over it.
+TEST(short_limit_crossings_do_not_add_up) {
+    Stand s;
+    CHECK(s.toReady());
+    for (int i = 0; i < 20; ++i) {
+        s.tweakSeen = [](Snapshot& n, State) { n.value[ch::PT04] = 6.0f; };
+        s.run(49);  // persistence 50 ms
+        s.tweakSeen = [](Snapshot& n, State) { n.value[ch::PT04] = 5.0f; };
+        s.run(1);
+    }
+    s.run(200);  // 5.0 bar = the limit
+    CHECK(s.seq.state() == State::Ready);
+    s.tweakSeen = [](Snapshot& n, State) { n.value[ch::PT04] = 5.01f; };
+    s.run(49);
+    CHECK(s.seq.state() == State::Ready);
+    s.run(1);
+    CHECK(s.seq.state() == State::Safing);
+}
+
+// Exactly at a low limit: still good.
+TEST(exactly_at_a_low_limit_does_not_trip) {
+    Stand s;
+    CHECK(fireUntil(s, State::Mainstage));
+    s.run(200);
+    s.tweakSeen = [](Snapshot& n, State) { n.value[ch::ET36_1A] = n.value[ch::ET36_1B] = 39.6f; };
+    s.run(300);
+    CHECK(s.seq.state() == State::Mainstage);
+    s.tweakSeen = [](Snapshot& n, State) { n.value[ch::ET36_1A] = n.value[ch::ET36_1B] = 39.5f; };
+    CHECK(s.runUntil(State::Shutdown, 60));
+    CHECK(s.seq.abortChannel() == ch::ET36_1A);
+}
+
+// The contactor is told to close but its aux contact never follows.
+TEST(contactor_that_never_closes_aborts) {
+    for (uint8_t aux : {in::K1_AUX, in::K2_AUX}) {
+        Stand s;
+        s.run(10);
+        s.tweak = [aux](Snapshot& sn, State) { sn.inputs = static_cast<uint16_t>(sn.inputs & ~bit(aux)); };
+        CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+        const uint16_t k = bit(aux == in::K1_AUX ? out::K1_CONTACTOR : out::K2_CONTACTOR);
+        for (int i = 0; i < 3000 && !(s.seq.outputs() & k); ++i) s.step();
+        CHECK(s.seq.outputs() & k);
+        s.run(199);
+        CHECK(s.seq.state() == State::Armed);
+        s.run(1);
+        CHECK(s.seq.state() == State::Safing);
+        CHECK(s.seq.abortReason() == AbortReason::ContactorFailed);
+        CHECK(!(s.seq.outputs() & k));
+        CHECK(!s.seq.prechargeDone());
+    }
+}
+
+// K closes only while KP is still on (precharge.overlap_ms), then KP opens.
+TEST(precharge_overlaps_the_contactor) {
+    Stand s;
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    int both = 0;
+    bool kBeforeKp = false, kp = false;
+    for (int i = 0; i < 3000; ++i) {
+        s.step();
+        const bool k1 = s.seq.outputs() & bit(out::K1_CONTACTOR);
+        const bool kp1 = s.seq.outputs() & bit(out::KP1_PRECHARGE);
+        both += k1 && kp1;
+        kp = kp || kp1;
+        if (k1 && !kp) kBeforeKp = true;
+    }
+    CHECK(!kBeforeKp);
+    CHECK(both == static_cast<int>(SequencerConfig{}.prechargeOverlapMs));
+    CHECK((s.seq.outputs() & (bit(out::K1_CONTACTOR) | bit(out::KP1_PRECHARGE))) == bit(out::K1_CONTACTOR));
+}
+
+TEST(pressurize_waits_for_the_precharge) {
+    Stand s;
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.run(20);
+    CHECK(!s.seq.prechargeDone());
+    CHECK(s.cmd(Cmd::Pressurize) == AckResult::Interlock);
+    CHECK(s.seq.state() == State::Armed);
+}
+
+// No battery (under precharge.min_pack_v): a bus that reads the same as the
+// pack is not a pre-charge.
+TEST(precharge_needs_a_battery) {
+    Stand s;
+    s.run(10);
+    CHECK(s.cmd(Cmd::Arm) == AckResult::Ok);
+    s.tweakSeen = [](Snapshot& n, State) {
+        n.value[ch::ET36_1A] = n.value[ch::ET36_1B] = 20.0f;
+        n.value[ch::BUS1] = 20.0f;
+    };
+    CHECK(s.runUntil(State::Safing, 2100));
+    CHECK(s.seq.abortReason() == AbortReason::PrechargeFailed);
+    CHECK(s.seq.abortChannel() == ch::BUS1);
+    CHECK(!(s.outputsEver & bit(out::K1_CONTACTOR)));
+}
+
+// A cold abort with a pump still turning: the contactors stay closed until
+// it stops or stop.contactor_open_ms has passed, and SAFE waits for them.
+TEST(safe_is_refused_until_the_contactors_open) {
+    Stand s;
+    CHECK(s.toReady());
+    s.tweak = [](Snapshot& sn, State st) {
+        if (st == State::Safing) sn.value[ch::ST12_1] = sn.value[ch::ST12_2] = 5.0f;
+    };
+    CHECK(s.cmd(Cmd::Abort) == AckResult::Ok);
+    constexpr uint16_t k = bit(out::K1_CONTACTOR) | bit(out::K2_CONTACTOR);
+    s.run(4900);
+    CHECK(s.seq.state() == State::Safing);
+    CHECK((s.seq.outputs() & k) == k);
+    CHECK(s.cmd(Cmd::Safe) == AckResult::Interlock);
+    s.run(200);
+    CHECK(!(s.seq.outputs() & k));
+    CHECK(s.cmd(Cmd::Safe) == AckResult::Ok);
 }
 
 int main() {

@@ -1,4 +1,4 @@
-# HELIOS 1 board schematics (Rev A.1, 16 Dec 2026)
+# HELIOS 1 board schematics (Rev A.1, 16 Dec 2026; AFE boards Rev A.2, 21 Dec 2026)
 
 The system schematic (`hardware/wiring`, Rev B.5) shows every board as one block.
 This folder shows what is **on** each custom board, part by part: every resistor,
@@ -62,7 +62,10 @@ The checks:
 - **Analog input impedance** of the ADS131M08 (330 kOhm): ~2.8 % low on 4:1 dividers.
   Ratiometric channels cancel it; calibrate 4-20 mA, NTC, diode and HASS channels end to end.
 - **SPI1 at 20 MHz** through the cables: look at SCLK at the farthest AFE board.
-- **4-20 mA short test** (AFE loop channels): 5 s short, shunt value afterwards within 0.1 %.
+- **AFE boards from revision A.2 only** (A11, A12, A13, A16, A17; 21 Dec 2026). In A.1 the BAV99
+  input clamps sat in front of the 1k filter resistor: a shorted 4-20 mA transmitter pushed tens of
+  mA into AVDD, more than the 330R bleeder takes, over the 3.9 V maximum of the ADS131M08.
+- **4-20 mA short test** (AFE loop channels): 5 s short, shunt value afterwards within 0.1 %, AVDD < 3.6 V.
 - **U7 short circuit**: Q1 copper area >= 4 cm2; check its temperature with +5V_REF shorted.
 - **Y1 clock** to five AFE boards: no double edges at the last board.
 - **LM334 (A18)** is rated 0-70 C: A18 stays inside the PCU box.

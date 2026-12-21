@@ -180,7 +180,9 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
     // pressure: a channel (pGroup < 0) or a group; temp: a channel.
     auto tank = [&](double cx, const QColor& c, const QString& name, int level, uint8_t vent, int pChan, int pGroup, int temp) {
         const QRectF body(cx - tankHalf, tankTop, 2 * tankHalf, tankBottom - tankTop);
-        const double lvl = have_ ? std::clamp<double>(t_.value[level], 0, 100) / 100.0 : 0;
+        // A dead or missing level sensor is not an empty tank.
+        const Reading lv = have_ ? readChannel(t_.value, t_.status, static_cast<uint8_t>(level)) : Reading{};
+        const double lvl = lv.valid ? std::clamp<double>(lv.value, 0, 100) / 100.0 : 0;
         QColor fill = c;
         fill.setAlpha(70);
         p.fillRect(QRectF(body.left(), body.bottom() - body.height() * lvl, body.width(), body.height() * lvl), fill);
@@ -193,7 +195,9 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
         p.drawText(QRectF(body.left(), body.top() + 6, body.width(), 16), Qt::AlignCenter, name);
         p.setFont(f);
         p.drawText(QRectF(body.left(), body.top() + 22, body.width(), 14), Qt::AlignCenter,
-                   have_ ? QStringLiteral("%1 %").arg(static_cast<double>(t_.value[level]), 0, 'f', 0) : QStringLiteral("—"));
+                   lv.valid ? QStringLiteral("%1 %").arg(static_cast<double>(lv.value), 0, 'f', 0)
+                   : have_  ? QStringLiteral("level ?")
+                            : QStringLiteral("—"));
         // vent on the outer side
         const bool left = cx < kW / 2;
         const double vx = left ? body.left() : body.right();
@@ -220,7 +224,8 @@ void SchematicWidget::paintEvent(QPaintEvent*) {
         valve(QPointF(x, 278), true, outlet, false);
         // pump
         const QPointF pc(x, 330);
-        const bool spinning = have_ && t_.value[kGroups[speed].member[0]] > 1.0f;
+        const Reading rpm = have_ ? fmt::groupReading(speed, t_, tol_) : Reading{};
+        const bool spinning = rpm.valid && rpm.value > 1.0f;
         p.setPen(QPen(c, 2));
         p.setBrush(spinning ? QColor(c.red(), c.green(), c.blue(), 90) : QColor(0x22, 0x28, 0x2e));
         p.drawEllipse(pc, 20, 20);

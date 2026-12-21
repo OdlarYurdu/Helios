@@ -16,6 +16,14 @@ Commands do not reach it either: ARM is refused, and in a hot state the PCU abor
 heartbeat timeout. The log notes when the PCU stops and starts hearing us. LINK DOWN (no
 telemetry for 500 ms) still wins over it.
 
+**A busy or hung window.** The link and the heartbeat run apart from the window, so a slow disk, a
+heavy redraw or a window being dragged does not end a burn. A window that does not react for
+**1 s** stops the heartbeat: nobody could press ABORT then, so the PCU aborts 250 ms later.
+
+**Only its own PCU.** The console takes packets only from the address and port it was started with
+(`--pcu`). Others (a simulator left running, another stand) are dropped, with one warning line per
+sender in the event log.
+
 The PCU sends all the settings it uses to the console within a second of the link coming up
 (protocol v5), so the limit lines, the near-limit colours, the sensor ranges, the nominal bands and the
 **Abort limits** tab always show the PCU's own numbers. (`--limits my-limits.txt` still works: it is
@@ -77,7 +85,9 @@ no SD card, a VESC fault, a drifting pair, a gauge sensor set as absolute, a los
 | **PCU restarted** | An error line in the event log, `The PCU RESTARTED: its time since boot went back from 312.4 s to 1.6 s …`, when the PCU's clock in its packets goes back by more than 1 s (a power dip, a crash or a reset; the 49.7-day wrap does not count). Without it a restart looks like a short LINK DOWN followed by SAFE with no abort reason. A restart drops every output in hardware, so a test that was running stopped without the controlled shutdown; the PCU's SD log starts a new file whose first text records say why it restarted ([SDLOG.md](SDLOG.md#how-it-is-written-teensy-41)). |
 | **Event log** | Aborts in white on red, errors red, warnings amber, commands blue. **Show** filters to warnings or errors only. Warnings that arrive while another tab is open are counted on the **Event log** tab. |
 | **A limit switched off** | Orange **BYPASS TT-37-1,2** in the header (tooltip: the full list), a warning line in the event log at link-up and at every ARM, and "BYPASS" in the **Abort limits** tab. Only the pack temperatures can be bypassed ([docs/LIMITS.md](LIMITS.md)). |
-| **Actuators** | Amber in the header, e.g. `⚠ VESC 1: FET over temperature` (tooltip: all of them), and a log line each time one appears or clears: VESC offline or fault code, TVC servo off its command or without feedback, main valve switches against the command. These are reports: the PCU does not abort on them. |
+| **Actuators** | Amber in the header, e.g. `⚠ VESC 1: FET over temperature` (tooltip: all of them), and a log line each time one appears or clears: VESC offline or fault code, TVC servo off its command or without feedback, main valve switches against the command. The line says what the PCU does: a VESC fault or a VESC offline blocks FIRE and aborts from the count on; output stage or watchdog lost aborts a running test; the others are reports only. |
+| **Contactor stuck closed** | Red `⛔ K1/K2 CLOSED WITHOUT A COMMAND` in the header and an error line: the contactor is welded or its aux contact is stuck, so the pump controller may have battery voltage in SAFE. ARM is refused. Disconnect the battery before anyone goes near the pumps ([SEQUENCE.md](SEQUENCE.md#contactor-problems)). |
+| **Dead level sensor** | `level ?` on the tank instead of an empty tank with `0 %`. |
 | **Off nominal** | Each channel can have a nominal band in the settings file (`nominal.PT-13 = 24.3 .. 29.7`, in MAINSTAGE). Outside it for 0.5 s: the value turns amber in the **All channels** tab (column *Nominal*), the header shows `⚠ PT-13 off nominal`, and the event log gets a warning line, another when it is back. Not checked in the first 2 s after a state change. A warning only: **never an abort**. The built-in bands are placeholders. |
 | **Redundant sensors** | Sensor list Rev A fits two or three units for many measurements (PT-07-1/-2, ST-12-1/-2, chamber pressure PT-28 / PT-29-1 / PT-29-2 …). The PCU votes them (3: median; 2: mean, or the safe side when they disagree) and the limits use the voted value. **All channels** has a *Group* column; a group whose units disagree for 0.2 s turns amber, the diagram shows `≠` next to it, and the event log gets a *disagree* line with the spread. A warning only. |
 | **Gauge or absolute** | The *Range* tooltip in **All channels** says whether a pressure transmitter is `gauge` or `absolute` (`range.TAG.reference`); the PCU converts with `ambient.bar_a` to the channel's unit. |
@@ -98,7 +108,8 @@ the console, and 60 s after its last ON; the event log says which and why
 
 The console writes **every telemetry packet** (50 a second: all channels and
 their status, state, T time, valves, switches, checks, pump and TVC commands,
-abort reason) to CSV files in `~/helios1-recordings` (`--record-dir` to
+abort reason, and since v0.10.1 actuator health, VESC fault codes, group
+warnings and the FT-14 check) to CSV files in `~/helios1-recordings` (`--record-dir` to
 change), **SAFE included**, from the first packet until the console closes:
 
 | File | When |
@@ -118,7 +129,7 @@ have the laptop time (`ground_s`) and the PCU time (`pcu_ms`).
   new SAFE file each hour) and every duration on the screen use the console's
   own clock, which a change of the PC clock does not move; the PC clock only
   names the files and stamps the event lines.
-- **A full disk is never silent.** If a file cannot be opened or written, the
+- **A full disk is never silent.** If a file cannot be opened or written, or the disk refuses the data, the
   console says `CANNOT RECORD: … (disk full?)` in red in the event log, the
   header shows `● NOT RECORDING`, the Recording tab says why, and a new file is
   tried every 10 s, so recording goes on by itself once there is room. Under

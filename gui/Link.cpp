@@ -1,6 +1,7 @@
 #include "Link.h"
 
 #include <QNetworkDatagram>
+#include <QNetworkProxy>
 
 using namespace helios;
 
@@ -10,33 +11,67 @@ constexpr qint64 kLinkDownMs = 500;    // no telemetry for this long = link down
 constexpr qint64 kAckTimeoutMs = 1000;
 }  // namespace
 
-Link::Link(const QHostAddress& pcu, quint16 pcuPort, quint16 localPort, QObject* parent)
-    : QObject(parent), pcu_(pcu), pcuPort_(pcuPort), localPort_(localPort) {
+Link::Link(const QHostAddress& pcu, quint16 pcuPort, quint16 localPort)
+    : pcu_(pcu), pcuPort_(pcuPort), localPort_(localPort) {
     clock_.start();
+    // The stand network is direct: never ask for or use the laptop's proxy.
+    sock_.setProxy(QNetworkProxy::NoProxy);
     heartbeat_.setTimerType(Qt::PreciseTimer);
     heartbeat_.setInterval(kHeartbeatMs);
     connect(&heartbeat_, &QTimer::timeout, this, &Link::sendHeartbeat);
     watchdog_.setInterval(100);
     connect(&watchdog_, &QTimer::timeout, this, &Link::watch);
     connect(&sock_, &QUdpSocket::readyRead, this, &Link::receive);
+    connect(this, &Link::commandWanted, this, &Link::send, Qt::QueuedConnection);
+    connect(this, &Link::openWanted, this, &Link::open, Qt::BlockingQueuedConnection);
+    connect(this, &Link::closeWanted, this, &Link::close, Qt::BlockingQueuedConnection);
+}
+
+Link::~Link() {
+    if (!thread_.isRunning()) return;
+    // Close in the link's own thread, then come back to be destroyed here.
+    emit closeWanted(QThread::currentThread());
+    thread_.quit();
+    thread_.wait();
 }
 
 bool Link::start(QString* error) {
+    guiAlive();
+    thread_.setObjectName(QStringLiteral("link"));
+    thread_.start(QThread::TimeCriticalPriority);
+    moveToThread(&thread_);
+    bool ok = false;
+    emit openWanted(error, &ok);  // waits for open()
+    return ok;
+}
+
+void Link::close(QThread* home) {
+    heartbeat_.stop();
+    watchdog_.stop();
+    sock_.close();
+    moveToThread(home);
+}
+
+void Link::open(QString* error, bool* ok) {
     if (!sock_.bind(QHostAddress::Any, localPort_)) {
         if (error) *error = sock_.errorString();
-        return false;
+        return;
     }
     heartbeat_.start();
     watchdog_.start();
     sendHeartbeat();
-    return true;
+    *ok = true;
 }
 
 qint64 Link::msSinceTelemetry() const {
     return lastTelemetry_ < 0 ? -1 : clock_.elapsed() - lastTelemetry_;
 }
 
-quint32 Link::sendCommand(Cmd cmd, quint32 arg) {
+void Link::sendCommand(Cmd cmd, quint32 arg) {
+    emit commandWanted(cmd, arg);
+}
+
+void Link::send(Cmd cmd, quint32 arg) {
     uint8_t buf[64];
     Header h;
     h.seq = txSeq_++;
@@ -44,10 +79,10 @@ quint32 Link::sendCommand(Cmd cmd, quint32 arg) {
     const size_t n = encodeCommand(h, Command{cmd, arg, tokens_.token}, buf, sizeof buf);
     sock_.writeDatagram(reinterpret_cast<const char*>(buf), static_cast<qint64>(n), pcu_, pcuPort_);
     pending_.insert(h.seq, Pending{cmd, clock_.elapsed()});
-    return h.seq;
 }
 
 void Link::sendHeartbeat() {
+    if (clock_.elapsed() - guiAliveMs_ > kGuiFrozenMs) return;  // the window hangs: nobody can press ABORT
     uint8_t buf[32];
     Header h;
     h.seq = txSeq_++;
@@ -59,6 +94,17 @@ void Link::sendHeartbeat() {
 void Link::receive() {
     while (sock_.hasPendingDatagrams()) {
         const QNetworkDatagram d = sock_.receiveDatagram();
+        // Only the PCU this console is set to: telemetry of another stand or
+        // of a simulator left running would mix into the display, the
+        // recording and the command token.
+        if (d.senderPort() != pcuPort_ || !d.senderAddress().isEqual(pcu_, QHostAddress::ConvertV4MappedToIPv4)) {
+            const QString from = QStringLiteral("%1:%2").arg(d.senderAddress().toString()).arg(d.senderPort());
+            if (foreign_.size() < 16 && !foreign_.contains(from)) {
+                foreign_ << from;
+                emit foreignSender(from);
+            }
+            continue;
+        }
         const QByteArray data = d.data();
         Header h;
         const uint8_t* p = nullptr;

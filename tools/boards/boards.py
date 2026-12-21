@@ -42,6 +42,8 @@ OUT = ROOT / "hardware" / "boards"
 SYSTEM_NETLIST = ROOT / "hardware" / "wiring" / "HELIOS1_wiring.netlist.xml"
 DATE = "2026-12-16"
 REV = "A.1"
+AFE_DATE = "2026-12-21"  # A.2: input clamps moved to the ADC side of the 1k
+AFE_REV = "A.2"
 
 # ---- ratings and packages (BOM "Rating / package" column) ----------------------------
 R1 = "1 %, 100 ppm/K, 0.1 W, 0603"
@@ -396,18 +398,24 @@ def afe_common(b: B, diff: bool):
 
 
 def afe_channel_rc(b: B, n: int, pos: str, neg: str):
-    """1k / 1k / 10 nF C0G to the ADC inputs (ADS131M08 fig. 9-1), BAV99 clamps."""
+    """1k / 1k / 10 nF C0G to the ADC inputs (ADS131M08 fig. 9-1), BAV99 clamps.
+
+    The clamps sit on the ADC side of the 1k: the 1k is what limits the current
+    into AVDD. In front of it a shorted 4-20 mA transmitter (8 V on the shunt,
+    RA 0R) pushed tens of mA into AVDD, more than R1 sinks: AVDD above the
+    3.9 V absolute maximum of the ADC.
+    """
     b.res("1.00k", pos, f"AIN{n}P", ref=f"R{100 + 10 * n + 5}")
     b.res("1.00k", neg, f"AIN{n}N", ref=f"R{100 + 10 * n + 6}")
     b.cap("10nF", f"AIN{n}P", f"AIN{n}N", C0G, ref=f"C{100 + 10 * n}")
-    b.add(f"D{100 + 10 * n}", BAV99, "BAV99", "100 V 215 mA, SOT-23", {"COM": pos, "K2": "AVDD", "A1": "0V"})
+    b.add(f"D{100 + 10 * n}", BAV99, "BAV99", "100 V 215 mA, SOT-23", {"COM": f"AIN{n}P", "K2": "AVDD", "A1": "0V"})
     if neg != "0V":
-        b.add(f"D{101 + 10 * n}", BAV99, "BAV99", "100 V 215 mA, SOT-23", {"COM": neg, "K2": "AVDD", "A1": "0V"})
+        b.add(f"D{101 + 10 * n}", BAV99, "BAV99", "100 V 215 mA, SOT-23", {"COM": f"AIN{n}N", "K2": "AVDD", "A1": "0V"})
 
 
 def afe3w(blk: str) -> B:
     label, chans = AFE_USE[blk]
-    b = B(blk, f"HELIOS 1 - {blk} {label} analog front end (ADS131M08, 3-terminal channels)", REV, DATE, paper="A2")
+    b = B(blk, f"HELIOS 1 - {blk} {label} analog front end (ADS131M08, 3-terminal channels)", AFE_REV, AFE_DATE, paper="A2")
     b.blocks[blk] = ["J1", "J2", "J3", "J4"]
     table = "\n".join(f"  CH{n}  {c.split(' ', 1)[0]:6} {c.split(' ', 1)[1]}" for n, c in enumerate(chans))
     b.notes = [
@@ -417,16 +425,17 @@ def afe3w(blk: str) -> B:
         "Channel use on this board:\n" + table,
         "Channel positions (n = channel): JPn supply select, Fn PTC, R1n0 series 100R (loop),\n"
         "R1n1 RA top, R1n2 RB bottom, R1n3 RS shunt, R1n4 RP pull-up from +5V_REF,\n"
-        "R1n5/R1n6 1k + C1n0 10 nF C0G input filter (datasheet fig. 9-1), D1n0 BAV99 clamp.",
+        "R1n5/R1n6 1k + C1n0 10 nF C0G input filter (datasheet fig. 9-1), D1n0 BAV99 clamp\n"
+        "on the ADC side of the 1k (never in front of it: the 1k limits the clamp current).",
         "Modes: LOOP 4-20 mA: V = +24V (JP 1-2), RA 0R, RS 56.0R 0.1 % (20 mA = 1.12 V).\n"
         "RATIO 0.5-4.5 V: V = +5V_REF (JP 2-3), RA 30.0k / RB 10.0k 0.1 % (4.5 V -> 1.125 V).\n"
         "NTC: RP 10.0k 0.1 % to +5V_REF + 4:1 divider (firmware ntc.load_ohms = 40k).\n"
         "DIODE (LP-06): RP 43.2k from +5V_REF (~100 uA) + 4:1 divider. REF: 40.0k/10.0k (5:1).",
         "Shorted 4-20 mA transmitter (IN to +24V): 100R + 56R + PTC (~8R) limit it to ~0.15 A until\n"
         "the PTC trips (100 mA trip, a few seconds). Meanwhile: shunt 1.3 W (pulse-proof 2512),\n"
-        "100R 2.3 W (2 W pulse-proof), BAV99 clamp ~4.6 mA into AVDD, taken by R1 330R (10 mA):\n"
-        "the ADC input stays below its 10 mA limit. Two shorted loops at once are still inside\n"
-        "R1. Loop compliance: 24 V - 20 mA x 164R = 20.7 V for the transmitter (needs >= 10 V).\n"
+        "100R 2.3 W (2 W pulse-proof), 8 V behind the 1k: BAV99 clamp ~4.3 mA into AVDD, taken by\n"
+        "R1 330R (10 mA): the ADC input stays below its 10 mA limit. Two shorted loops at once are\n"
+        "still inside R1. Loop compliance: 24 V - 20 mA x 164R = 20.7 V for the transmitter (needs >= 10 V).\n"
         "Bench: short each loop for 5 s; shunt value afterwards within 0.1 %, AVDD < 3.6 V.\n"
         "Non-loop channels: Fn and R1n0 not fitted (DNP).",
         "ADC input impedance 330 kOhm (gain 1, 8.192 MHz): with the 4:1 divider (7.5k) + 2k filter\n"
@@ -473,7 +482,7 @@ def afe3w(blk: str) -> B:
 
 
 def a16() -> B:
-    b = B("A16", "HELIOS 1 - A16 AFE-S4 battery front end (ADS131M08, differential)", REV, DATE, paper="A2")
+    b = B("A16", "HELIOS 1 - A16 AFE-S4 battery front end (ADS131M08, differential)", AFE_REV, AFE_DATE, paper="A2")
     b.blocks["A16"] = ["J1", "J2", "J3", "J4"]
     tags = ["IT-36-1A", "ET-36-1A", "IT-36-2A", "ET-36-2A", "IT-36-1B", "ET-36-1B", "IT-36-2B", "ET-36-2B"]
     b.notes = [

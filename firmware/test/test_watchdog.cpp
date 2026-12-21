@@ -6,6 +6,7 @@
 #include "fw_test.h"
 #include "loop_timing.h"
 #include "reset_cause.h"
+#include "sd_policy.h"
 #include "time_shift.h"
 #include "watchdog.h"
 
@@ -50,6 +51,35 @@ void runLoop(FakeU3& u3, WatchdogKicker& wd, uint32_t t0, uint32_t t1) {
 }
 
 }  // namespace
+
+// The SD logger waits for the card only where a watchdog trip changes
+// nothing. ARMED and READY used to be allowed: a slow sync there would have
+// dropped the contactors and valves without an ordered abort.
+TEST(sd_logger_waits_only_with_every_output_off) {
+    using namespace helios;
+    for (int i = 0; i < static_cast<int>(State::COUNT); ++i) {
+        const State s = static_cast<State>(i);
+        const bool idle = s == State::Safe || s == State::Safing;
+        CHECK(sdMayWait(s, 0) == idle);
+        CHECK(sdMayWait(s, bit(out::HL1_BEACON)) == idle);
+        for (uint8_t o = 0; o < out::COUNT; ++o) {
+            if (o != out::HL1_BEACON) CHECK(!sdMayWait(s, static_cast<uint16_t>(bit(o) | bit(out::HL1_BEACON))));
+        }
+    }
+}
+
+TEST(sd_card_busy_without_end_has_failed) {
+    SdBusyWatch w(1000);
+    uint32_t t = 0xFFFFFF00u;  // across the ms wrap
+    for (int i = 0; i < 5000; ++i) CHECK(!w.update(false, true, t++));  // nothing to write
+    for (int k = 0; k < 5; ++k) {                                       // long pauses, but it goes on
+        for (int i = 0; i < 1000; ++i) CHECK(!w.update(true, true, t++));
+        CHECK(!w.update(true, false, t++));
+    }
+    int n = 0;
+    while (!w.update(true, true, t++) && n < 5000) ++n;
+    CHECK(n == 1000);
+}
 
 TEST(begin_drives_line_low_and_no_edges_before) {
     FakeU3 u3;

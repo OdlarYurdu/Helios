@@ -30,7 +30,7 @@ const char* abortReasonText(AbortReason r) {
         case AbortReason::Redline: return "a sensor crossed its limit";
         case AbortReason::NoHealthySensor: return "no healthy sensor left for an abort channel";
         case AbortReason::PrechargeFailed: return "pre-charge failed (bus voltage too low at the time-out)";
-        case AbortReason::ContactorFailed: return "contactor did not confirm closed";
+        case AbortReason::ContactorFailed: return "battery contactor failed (did not close, opened, or stuck closed)";
         case AbortReason::PressurizeTimeout: return "tanks did not reach pressure in time";
         case AbortReason::ChilldownTimeout: return "LOX pump not cold in time";
         case AbortReason::FireCheckFailed: return "a go/no-go check went red during the count";
@@ -126,6 +126,7 @@ const char* vescFaultText(uint8_t code) {
         case 11: return "encoder SPI";
         case 17: return "unbalanced currents";
         case 18: return "BRK input";
+        case kVescFaultUnknown: return "fault code not known: the VESC does not answer the fault poll";
         default: return "other VESC fault";
     }
 }

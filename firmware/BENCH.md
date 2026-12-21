@@ -55,6 +55,8 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 1. Without 24 V: `status` — all five AFE boards answer, +5V_REF reads
    5.00 V ± 5 %, AD7606 counts, RTD/TC/ADS1220 chips OK, SD card found,
    limits file OK, no `Outputs lost` / `Inputs lost` (A20 / A21 answer on I2C).
+   Unplug the ADC clock Y1: every AFE channel must read `No data` (the chips
+   still answer on SPI, with their last value); plug it in again.
 2. `read`: values plausible (pressures near 0 bar, temperatures near room).
    Pull a 4–20 mA plug: that channel must show `Broken wire`.
 3. `inputs`: work each switch on the operator box and see its bit change.
@@ -71,7 +73,9 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
    goes off; the shell prints `WATCHDOG TRIPPED`. `wdt` shows `TRIPPED`.
    Press S2 WDT RESET: `wdt` shows `OK`, and V10 stays off until a new
    `out V10 on`. A `FAIL` line means U3, U9 or the WDT OK wire is wrong: do
-   not flash the PCU firmware until it is fixed.
+   not flash the PCU firmware until it is fixed. Repeat `wdt trip` at the
+   start of every test day: a shorted S2 or its capacitor keeps the latch
+   from tripping, and `wdt` alone still shows `OK`.
 8. I2C fault (needs the S2 test above to pass first). Valve test load on
    A20, VALVES switch on, `out V10 on`. Short SDA (Teensy pin 18, or SDA on
    the A20 connector) to 0 V through a 100 Ω resistor for about 1 s, then

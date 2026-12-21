@@ -54,7 +54,7 @@ enum class MsgType : uint8_t {
     Telemetry = 1,  // PCU -> ground, 50 Hz
     Event = 2,      // PCU -> ground, when something happens
     Ack = 3,        // PCU -> ground, answer to a command
-    Limits = 4,     // PCU -> ground, the limits in use, one page every 200 ms
+    Limits = 4,     // PCU -> ground, the limits in use, one page every 100 ms
     Command = 16,   // ground -> PCU
     Heartbeat = 17, // ground -> PCU, 20 Hz
 };

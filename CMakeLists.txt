@@ -113,6 +113,14 @@ if(HELIOS_BUILD_GUI)
   target_compile_options(helios_recorder_tests PRIVATE ${HELIOS_WARNINGS})
   add_test(NAME helios_recorder_tests COMMAND helios_recorder_tests)
 
+  # The console's link: heartbeat thread, and only the PCU's packets.
+  add_executable(helios_console_link_tests tests/test_console_link.cpp gui/Link.cpp gui/Link.h)
+  target_link_libraries(helios_console_link_tests PRIVATE helios_core Qt6::Core Qt6::Network)
+  target_compile_options(helios_console_link_tests PRIVATE ${HELIOS_WARNINGS})
+  add_test(NAME helios_console_link_tests COMMAND helios_console_link_tests)
+  # It measures heartbeat gaps: not while other tests load the machine.
+  set_tests_properties(helios_console_link_tests PROPERTIES RUN_SERIAL TRUE)
+
   # PCU simulator: the PCU's code with the test stand model, for trying the
   # console without hardware (docs/PCU_SIM.md). A PC tool, never firmware.
   add_executable(helios1-pcu-sim tools/pcu-sim/pcu_sim.cpp)
@@ -142,8 +150,11 @@ if(HELIOS_BUILD_GUI)
   endif()
 
   # The viewer's findings on SD logs written here with the PCU's own LogWriter.
+  # And the console's own readers and drawings (replay, limits, schematic, plots).
   add_executable(helios_viewer_tests tests/test_viewer_log.cpp gui/Recorder.cpp gui/Recorder.h
-    viewer/TimePlot.cpp viewer/TimePlot.h)
+    viewer/TimePlot.cpp viewer/TimePlot.h
+    gui/Replay.cpp gui/Replay.h gui/LimitView.cpp gui/LimitView.h
+    gui/SchematicWidget.cpp gui/SchematicWidget.h gui/PlotWidget.cpp gui/PlotWidget.h)
   target_link_libraries(helios_viewer_tests PRIVATE helios_viewer_log helios_plant Qt6::Widgets)
   target_compile_options(helios_viewer_tests PRIVATE ${HELIOS_WARNINGS})
   add_test(NAME helios_viewer_tests COMMAND helios_viewer_tests)

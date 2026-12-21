@@ -77,6 +77,7 @@ bool Replay::loadSdLog(const QString& path, QString* error) {
     LimitsAssembler pages;
     bool haveLimits = false;
     LimitsInfo lastLimits;
+    std::vector<size_t> beforeLimits;  // samples (in tel_) read before the first Limits record
     unsigned long samples = 0, lost = 0;
     bool otherSession = false;
     QString firmware;
@@ -132,6 +133,15 @@ bool Replay::loadSdLog(const QString& path, QString* error) {
                     Telemetry t;
                     if (!logDecodeSample(r, tick, t)) break;
                     ++samples;
+                    // A sample record does not say which limits the PCU used; the
+                    // Limits records do. Without this the console showed the
+                    // built-in limits for a log made with a file.
+                    t.limitsSource = static_cast<uint8_t>(lastLimits.source);
+                    t.limitsError = static_cast<uint8_t>(lastLimits.error);
+                    t.limitsVersion = lastLimits.version;
+                    t.limitsLine = lastLimits.line;
+                    t.limitsCrc = lastLimits.crc;
+                    if (!haveLimits) beforeLimits.push_back(tel_.size());
                     addTelemetry(ms, tick, t);
                     break;
                 }
@@ -165,6 +175,17 @@ bool Replay::loadSdLog(const QString& path, QString* error) {
                     if (!same) {
                         items_.push_back({ms, pcuMs, Type::Limits, false, static_cast<int>(lim_.size())});
                         lim_.push_back(l);
+                        if (!haveLimits) {
+                            for (size_t i : beforeLimits) {  // locked since the boot: the same for the samples before
+                                if (i >= tel_.size()) continue;
+                                tel_[i].limitsSource = static_cast<uint8_t>(l.info.source);
+                                tel_[i].limitsError = static_cast<uint8_t>(l.info.error);
+                                tel_[i].limitsVersion = l.info.version;
+                                tel_[i].limitsLine = l.info.line;
+                                tel_[i].limitsCrc = l.info.crc;
+                            }
+                            beforeLimits.clear();
+                        }
                         haveLimits = true;
                         lastLimits = l.info;
                     }
@@ -221,7 +242,9 @@ bool Replay::loadConsoleCsv(const QString& path, uint32_t limitsCrc, QString* er
               cP1 = column(QStringLiteral("pump1_cmd_krpm")), cP2 = column(QStringLiteral("pump2_cmd_krpm")),
               cT1 = column(QStringLiteral("tvc1_cmd_deg")), cT2 = column(QStringLiteral("tvc2_cmd_deg")),
               cStage = column(QStringLiteral("stage_s")), cReason = column(QStringLiteral("abort_reason")),
-              cChan = column(QStringLiteral("abort_channel"));
+              cChan = column(QStringLiteral("abort_channel")), cAct = column(QStringLiteral("act_health")),
+              cV1 = column(QStringLiteral("vesc1_fault")), cV2 = column(QStringLiteral("vesc2_fault")),
+              cGw = column(QStringLiteral("group_warn")), cFt = column(QStringLiteral("ft14_level_lps"));
     if (cGround < 0 || cPcu < 0 || cState < 0 || cReason < 0) {
         if (error) *error = QStringLiteral("not a console recording (no ground_s / pcu_ms / state / abort_reason column)");
         return false;
@@ -262,6 +285,11 @@ bool Replay::loadConsoleCsv(const QString& path, uint32_t limitsCrc, QString* er
         t.tvcCmdDeg[0] = static_cast<float>(num(cT1));
         t.tvcCmdDeg[1] = static_cast<float>(num(cT2));
         t.stageSeconds = static_cast<uint8_t>(cStage >= 0 ? r[cStage].toUInt() : 1u);
+        t.actHealth = u16(cAct);  // these five: recordings since v0.10.1
+        t.vescFault[0] = static_cast<uint8_t>(u16(cV1));
+        t.vescFault[1] = static_cast<uint8_t>(u16(cV2));
+        t.groupWarn = cGw >= 0 ? r[cGw].toUInt() : 0u;
+        t.ft14LevelLps = static_cast<float>(num(cFt));
         // The recording has no limits info: a file with the --limits CRC (or
         // an unknown one, then no limit lines rather than wrong ones).
         t.limitsSource = static_cast<uint8_t>(LimitsSource::File);

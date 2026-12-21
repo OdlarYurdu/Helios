@@ -136,7 +136,8 @@ struct FrontendConfig {
     uint8_t refInput = 6;
     float refNominalV = 5.0f;
     float refDivider = 0.2f;        // 5:1 (40.0k / 10.0k): 5 V -> 1.0 V (4:1 would be 1.25 V, past full scale)
-    float refTolerance = 0.05f;    // outside +-5 % of nominal: not used (nominal instead)
+    float refTolerance = 0.05f;    // read-back outside +-5 % of nominal: the channels on +5V_REF are not healthy
+    float refBrokenV = 1.0f;       // read-back below this: its wire or divider is broken (nominal instead)
     uint32_t dynRateHz = 20000;    // AD7606 conversion rate (FAST_CONVST)
     uint16_t adcStaleMs = 20;
     uint16_t slowStaleMs = 500;
@@ -188,6 +189,8 @@ public:
     // +5V_REF as read on AFE-S3 (sensor volts), and whether it is in use.
     float refVolts() const { return refAdcV_ / cfg_.refDivider; }
     bool refValid() const { return refValid_; }
+    // Read, but not a 5 V reference: ratiometric, pot and NTC channels Stale.
+    bool refBad() const { return refBad_; }
 
     // Where a channel is wired, parsed from its DAQ text. Exposed for the tests.
     enum class Source : uint8_t { None, Adc, Rtd, Tc, Lc, Dyn };
@@ -256,6 +259,7 @@ private:
     bool refSeen_ = false;  // refLastMs_ holds a sample's time (0 is a real time after a wrap)
     float refAdcV_ = 0;
     bool refValid_ = false;
+    bool refBad_ = false;
     uint32_t adcSamples_[kAdcCount] = {};
     uint32_t adcBadFrames_[kAdcCount] = {};
     uint32_t dynSamples_ = 0;

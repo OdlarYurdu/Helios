@@ -155,9 +155,14 @@ public:
         helios::State inState = helios::State::Safe;
     };
     std::vector<Abort> aborts;
+    // The reason the first sample already carries (an abort before this file).
+    helios::AbortReason abortBefore = helios::AbortReason::None;
     helios::State highestState = helios::State::Safe;  // furthest in the sequence
     // "T+1.234 s" from T0 when there is one, else "12.345 s".
     QString timeText(double seconds) const;
+    helios::State endState() const;  // of the last sample
+    // The file stops in the middle of a test: what followed is not in it.
+    bool cutShort() const { return endState() != helios::State::Safe && endState() != helios::State::Safing; }
     // One line: how the test ended.
     QString verdict() const;
     // 0 ok (green), 1 warning (amber), 2 aborted or critical (red).

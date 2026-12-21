@@ -43,11 +43,16 @@ PROGRAMS = [
      "file from leaving SAFE to 10 s after SAFE again; a new SAFE file every hour; on the disk within "
      "a second (fsync); event log file; a folder that cannot be written; a full disk reported and "
      "retried; a PC clock set back; a file never overwritten."),
+    ("helios_console_link_tests", "tests/test_console_link.cpp",
+     "The console's link (built with the console, needs Qt) against a small PCU on the loopback: the "
+     "heartbeat goes on while the window is busy, stops when it hangs for 1 s, only the PCU's own "
+     "packets are taken, the laptop's proxy is not used, a taken port is reported."),
     ("helios_viewer_tests", "tests/test_viewer_log.cpp",
      "Log viewer's reader (built with the console, needs Qt): real SD logs from the runtime and the stand "
      "model and a real console CSV, read back; the verdict, hot and cold aborts with their channel, a "
      "broken sensor wire, a VESC fault, a refused FIRE naming the red checks, near and over a limit with "
-     "its persistence, a late PCU loop (gaps in SAFE are by design), lost records, a file that is not a log."),
+     "its persistence, a late PCU loop (gaps in SAFE are by design), lost records, a log cut in the middle, "
+     "a file that is not a log; the console's replay, plot, abort panel and flow diagram on dead sensors."),
     ("fw_test_sensors", "firmware/test/test_sensors.cpp",
      "ADC drivers against fake chips (ADS131M08, ADS1220, AD7606, RTD, thermocouple), front end "
      "scaling and health, DMA reads, brown-out and CRC recovery, pin map."),
@@ -60,7 +65,8 @@ PROGRAMS = [
     ("fw_test_local_io", "firmware/test/test_local_io.cpp",
      "Teensy pins: DAQ text, pulse speed inputs (spikes, noise, not fitted), pack NTCs, VESC channels."),
     ("fw_test_watchdog", "firmware/test/test_watchdog.cpp",
-     "External watchdog kicking: 1 kHz loop, late loop, hung loop trips U3, slow boot, millis() wrap."),
+     "External watchdog kicking: 1 kHz loop, late loop, hung loop trips U3, slow boot, millis() wrap; "
+     "when the SD logger may wait for the card, a card that stays busy."),
     ("fw_test_lpi2c", "firmware/test/test_lpi2c.cpp",
      "I2C transfers with a time budget (A20 / A21 bus): the Wire command sequence, NACK, a held bus, "
      "a transfer that never ends, a pin held low, bus recovery; a tick on a dead bus far below the watchdog."),

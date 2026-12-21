@@ -149,14 +149,17 @@ enum : uint16_t {  // NOLINT(performance-enum-size): Telemetry::flags is 16 bits
     SdOk = 1u << 5,           // SD card mounted and the log is being written
     LimitsOk = 1u << 6,       // limits usable: ARM allowed (see Telemetry::limits*)
     LimitBypass = 1u << 7,    // at least one abort limit is switched off by the limits file
+    ContactorStuck = 1u << 8, // K1 or K2 reads closed while the PCU holds it open (welded): ARM refused
 };
 }  // namespace flag
 
 // Bits of Telemetry::actHealth: actuator problems the PCU sees (firmware
-// drivers/actuators.cpp, drivers/io_expander.cpp). They are REPORTS, except
-// OutputsLost and WdtLatched: with the output stage gone (or cut off by the
-// tripped watchdog latch) the PCU cannot work any valve, so it drops DO_EN
-// (every output off in hardware) and aborts (AbortReason::OutputStageLost).
+// drivers/actuators.cpp, drivers/io_stage.cpp). They are REPORTS, except:
+// - OutputsLost and WdtLatched: with the output stage gone (or cut off by the
+//   tripped watchdog latch) the PCU cannot work any valve, so it drops DO_EN
+//   (every output off in hardware) and aborts (AbortReason::OutputStageLost).
+// - Vesc1Offline .. Vesc2Fault: FIRE blocked, and an abort from TERMINAL to
+//   MAINSTAGE (AbortReason::VescFault).
 namespace act {
 enum : uint16_t {
     Vesc1Offline = 1u << 0,     // no STATUS frame from VESC 1 for 100 ms
@@ -186,6 +189,9 @@ constexpr bool outputStageUsable(uint16_t actHealth) {
 
 // Short text for one act:: bit, e.g. "VESC 1 offline".
 const char* actuatorBitText(uint16_t bit);
+// Not a VESC code: the VESC is on CAN but does not answer the fault poll, so
+// its fault code is not known (Telemetry::vescFault, Sequencer::setVescFault).
+constexpr uint8_t kVescFaultUnknown = 255;
 // VESC mc_fault_code as text, e.g. 5 -> "FET over temperature".
 const char* vescFaultText(uint8_t code);
 

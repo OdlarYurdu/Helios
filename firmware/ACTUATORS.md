@@ -65,6 +65,9 @@ Code: `drivers/vesc_can.*`, `drivers/can_hub.*`, `drivers/servo.*`,
     current drives IS to the clamp, full scale) or the load draws ≥ 3 A.
   - Both are **reports**: no abort, but the console shows them before the
     countdown. OUT15 (spare) is not checked.
+  - An ADS7828 that stops answering takes only these two reports of its eight
+    outputs with it (a line in the SD log and on the serial port); the outputs
+    go on. Only the TCA9555 decides whether A20 is lost.
 - OUT15 (spare) and HL1 / HA1 are on `24V_AUX`, which the E-stop does **not**
   cut. Never put a valve (e.g. a purge valve) on OUT15: it needs an output on
   `24V_VALVE` (`io.cpp` supply group and the A20 board).
@@ -113,6 +116,8 @@ LP-06 (point levels) and ZT-40 (TVC feedback) are on the AFE chips now
 - Speed set point: `SET_RPM` (ERPM = rpm × pole pairs) at 100 Hz. Below 1 krpm the
   PCU sends `SET_CURRENT 0` (motor coasts) instead of holding 0 rpm.
 - Fault code: polled every 100 ms with `COMM_GET_VALUES_SELECTIVE` (mask bit 15).
+  Online but no answer for 1 s (`VescConfig::faultReplyMs`) → fault code 255, *not known*: FIRE is
+  blocked, a running burn goes on.
 - `CanHub` copies every received frame to both drivers (each keeps the frames
   of its own id); a full 64-frame queue counts as dropped.
 
@@ -129,10 +134,11 @@ LP-06 (point levels) and ZT-40 (TVC feedback) are on the AFE chips now
 VESC offline (no STATUS for 100 ms), VESC fault code ≠ 0, TVC feedback more
 than 0.5° off for 300 ms, TVC feedback missing, LOX/fuel main position
 switches not matching the command 1 s after a change, CAN TX dropped, A21
-lost, output open load, output fault: **reports only**.
+lost, output open load, output fault: **reports**, with these exceptions:
 
-**`act::OutputsLost` and `act::WdtLatched` are the exceptions: they abort**
-(see A20 above).
+- **`act::OutputsLost` and `act::WdtLatched` abort** (see A20 above);
+- **the four VESC bits block FIRE and abort from TERMINAL to MAINSTAGE**
+  (`AbortReason::VescFault`, [docs/SEQUENCE.md](../docs/SEQUENCE.md#pump-controller-fault-protocol-v10)).
 
 `main.cpp` reads the bits with `actuatorsHealth()` every tick, hands them to
 `linkSetActuatorHealth()` (every telemetry packet and SD sample carries them,

@@ -44,6 +44,10 @@ struct Ads131m08 : helios::fw::SpiDevice {
     bool pendingSet = false;
     bool crcErr = false;
     bool corruptNext = false;   // flip a bit in the next output frame
+    // CLKIN gone (oscillator Y1 dead): SPI still answers with a valid CRC, but
+    // no conversion finishes, so every frame repeats the last samples.
+    bool clockStopped = false;
+    int32_t held[8] = {};
     uint32_t frameIndex = 0;
     uint32_t badInputCrc = 0;
     // Input voltage per channel at a given frame number.
@@ -87,7 +91,11 @@ struct Ads131m08 : helios::fw::SpiDevice {
             double code = volts(ch, frameIndex) / fs * 8388608.0;
             if (code > 8388607) code = 8388607;
             if (code < -8388608) code = -8388608;
-            const uint32_t c = static_cast<uint32_t>(static_cast<int32_t>(std::lround(code))) & 0xFFFFFF;
+            // A real conversion is never the same twice: 1 LSB of noise.
+            int32_t v = static_cast<int32_t>(std::lround(code));
+            if (frameIndex & 1) v += v > 0 ? -1 : 1;
+            if (!clockStopped) held[ch] = v;
+            const uint32_t c = static_cast<uint32_t>(held[ch]) & 0xFFFFFF;
             uint8_t* p = out + 3 * (ch + 1);
             p[0] = uint8_t(c >> 16); p[1] = uint8_t(c >> 8); p[2] = uint8_t(c);
         }

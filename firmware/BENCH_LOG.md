@@ -38,6 +38,7 @@ that step: fix, then repeat it in a new row.
 | 1d | `status`: RTD R.0–R.6, TC T.0–T.7, ADS1220 L.0–L.2 | Chips OK | | | | |
 | 1e | `status`: SD card, settings file | Card found; file OK (ARM would be allowed) | | | | |
 | 1f | `status`: A20 / A21 on I2C | No `Outputs lost` / `Inputs lost` | | | | |
+| 1g | Unplug the ADC clock Y1 (its J1), `read`; plug it in again, `read` | Every AFE-S1..S5 channel `No data`; values back within a few seconds | | | | |
 | 2a | `read`: all channels | Pressures near 0 bar, temperatures near room | | | | |
 | 2b | Pull a 4–20 mA plug (name the channel) | That channel shows `Broken wire` | | | | |
 | 3 | `inputs`: each switch on the operator box | Its bit changes (list each switch) | | | | |
@@ -49,6 +50,7 @@ that step: fix, then repeat it in a new row.
 | 7a | `wdt` right after power-on | `OK` (`TRIPPED`: U9 /PRE power-on RC too short for U3) | | | | |
 | 7b | `out V10 on`, then within 5 s `wdt trip`; scope CH1 WDT_KICK (pin 5), CH2 DO_EN_HW | DO_EN_HW falls **57–69 ms** after the last kick edge and stays low; V10 off; `WATCHDOG TRIPPED` | | | | |
 | 7c | `wdt`, then S2 WDT RESET, then `wdt` | `TRIPPED`, then `OK`; V10 stays off until a new `out V10 on` | | | | |
+| 7d | **Every test day**, before the packs are connected: `wdt trip`, then S2 | As 7b, 7c. A shorted S2 or its capacitor would keep the latch from tripping, and `wdt` alone still reads `OK` | | | | |
 
 Add rows for anything else checked (bus by bus, a sensor against a
 reference gauge, a calibration value written into the settings file).

@@ -28,7 +28,7 @@ struct FakeI2c : I2cBus {
         }
     };
     Tca out{0x20}, in{0x21};
-    bool adcPresent = true;
+    bool adcPresent[2] = {true, true};  // ADS7828 0x48 (OUT0..7), 0x49 (OUT8..15)
     float isVolts[16] = {};  // IS voltage per output
     bool busDead = false;
     int transactions = 0;
@@ -52,7 +52,7 @@ struct FakeI2c : I2cBus {
             for (size_t i = 0; i < n; ++i) rx[i] = t->reg[(tx[0] + i) & 7];
             return true;
         }
-        if ((addr == 0x48 || addr == 0x49) && adcPresent && n == 2) {
+        if ((addr == 0x48 || addr == 0x49) && adcPresent[addr - 0x48] && n == 2) {
             const uint8_t sel = (tx[0] >> 4) & 7;
             const int ch = ((sel >> 2) & 1) | ((sel & 3) << 1);
             const int idx = (addr - 0x48) * 8 + ch;
@@ -156,6 +156,79 @@ TEST(output_stage_lost_mid_run_drops_do_en) {
     s.bus.busDead = false;
     s.run(150, 0x0007);
     CHECK(s.doEn.level && s.bus.outputs() == 0x0007);
+}
+
+// Lost: every output is off for the whole retryMs, not one tick. A valve that
+// clicks open again after 1 ms on a bad bus is worse than one that stays shut.
+TEST(output_stage_lost_stays_off_for_the_retry_time) {
+    Stage s;
+    s.out.begin(0);
+    s.run(200, 0x0003);
+    s.bus.busDead = true;
+    int n = 0;
+    while (s.doEn.level && n < 100) {
+        s.run(1, 0x0003);
+        ++n;
+    }
+    CHECK(n < 40);  // a dead bus is seen within the verify and sense times
+    s.bus.busDead = false;
+    int low = 0;
+    while (!s.doEn.level && low < 1000) {
+        s.run(1, 0x0003);
+        ++low;
+    }
+    CHECK(low == OutputStageConfig{}.retryMs);
+    CHECK(s.bus.outputs() == 0x0003);
+}
+
+// One ADS7828 (current read-back only) stops answering, A20's expander is
+// fine: the outputs stay on. Before, this counted as "A20 lost": DO_EN fell
+// within 24 ms, the burn aborted and the valves then chattered at 10 Hz.
+TEST(output_stage_keeps_its_outputs_without_a_current_read_back_chip) {
+    for (int chip : {0, 1}) {
+        Stage s;
+        s.out.begin(0);
+        for (int i = 0; i < 16; ++i) s.load(i, 0.6f);
+        s.load(8 * chip, 0.0f);            // open load on the chip that will fail
+        s.load(8 * (1 - chip) + 1, 0.0f);  // and one on the other chip
+        s.run(400, 0xFFFF);
+        const uint16_t own = static_cast<uint16_t>(1u << (8 * chip));
+        const uint16_t other = static_cast<uint16_t>(1u << (8 * (1 - chip) + 1));
+        CHECK(s.out.openLoad() == (own | other));
+        s.bus.adcPresent[chip] = false;
+        bool on = true, lost = false;
+        for (int t = 0; t < 2000; ++t) {
+            s.run(1, 0xFFFF);
+            on = on && s.doEn.level;
+            lost = lost || (s.out.health() & act::OutputsLost);
+        }
+        CHECK(on);
+        CHECK(!lost);
+        CHECK(s.out.senseLost(chip) && !s.out.senseLost(1 - chip));
+        CHECK(s.out.openLoad() == other);  // no stale report from the dead chip
+        CHECK(s.out.currentA(8 * chip + 1) == 0.0f);
+        // The other chip is still read: a coil that opens now is reported.
+        s.load(8 * (1 - chip) + 2, 0.0f);
+        s.run(400, 0xFFFF);
+        CHECK(s.out.openLoad() == (other | (1u << (8 * (1 - chip) + 2))));
+        // Back again: its reports too.
+        s.bus.adcPresent[chip] = true;
+        s.run(600, 0xFFFF);
+        CHECK(!s.out.senseLost(chip));
+        CHECK(s.out.openLoad() & own);
+    }
+}
+
+// A20's expander dies while a read-back chip is already dead: still lost.
+TEST(output_stage_lost_is_seen_with_a_read_back_chip_dead) {
+    Stage s;
+    s.out.begin(0);
+    s.bus.adcPresent[0] = s.bus.adcPresent[1] = false;
+    s.run(500, 0x0003);
+    CHECK(s.doEn.level);
+    s.bus.out.present = false;
+    s.run(60, 0x0003);
+    CHECK(!s.doEn.level && (s.out.health() & act::OutputsLost));
 }
 
 TEST(output_stage_expander_reset_is_reported) {

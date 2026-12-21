@@ -52,7 +52,9 @@ void AbortPanel::setBorder(bool bright) {
 }
 
 void AbortPanel::showAbort(const AbortInfo& a) {
-    const bool hot = a.after == State::Shutdown;
+    // After a link gap the first packet may already be in PURGE or SAFING: the
+    // state before the abort says as much as the one after it.
+    const bool hot = isHot(a.before) || a.after == State::Shutdown || a.after == State::Purge;
     title_->setText(QStringLiteral("⛔  ABORT: %1").arg(QString::fromUtf8(abortReasonText(a.reason))));
 
     QString sensor;

@@ -564,6 +564,9 @@ TEST(each_error_is_reported_with_its_line) {
         {"format = 1\nversion = 3\npump.lox_krpm =\n", LimitsError::BadLine, 3},
         {"format = 1\nversion = 3\npump.lox_krpm = 21\n", LimitsError::CrossCheck, 0},  // below underspeed 22
         {"format = 1\nversion = 3\ntank.band_high_bar = 5.5\n", LimitsError::CrossCheck, 0},  // above MEOP 5
+        {"format = 1\nversion = 3\ntank.band_high_bar = 5\n", LimitsError::CrossCheck, 0},    // exactly MEOP
+        {"format = 1\nversion = 3\ncount.countdown_ms = 3000\nignition.spark_at_ms = -3000\n",
+         LimitsError::CrossCheck, 0},  // spark at the start of the count
         {"format = 1\nversion = 3\nignition.spark_at_ms = -400\n", LimitsError::CrossCheck, 0},
         // Only TT-37-1..4 may be bypassed, only with 0 or 1, once.
         {"format = 1\nversion = 3\nredline.PT-28.bypass = 1\n", LimitsError::NotBypassable, 3},

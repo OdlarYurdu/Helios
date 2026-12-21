@@ -104,6 +104,12 @@ public:
     // if the output CRC is wrong. raw[] gets the eight 24-bit samples,
     // sign-extended. Also notices an unexpected chip reset (brown-out):
     // ready() turns false and the caller must run begin() again.
+    // A frame with the same eight 24-bit codes as the one before is no new
+    // conversion (false, staleFrames()): the noise of a running ADC always
+    // moves some bit. The chip answers on SPI with a good CRC even when its
+    // CLKIN (Y1, common to all five) has stopped, and would otherwise look
+    // alive with a frozen reading. The STATUS DRDY bits are not used: the
+    // datasheet does not say when in the frame they are latched.
     bool readFrame(int32_t raw[kChannels]);
 
     // Same, split for DMA: nullFrame() is the 30 bytes to clock out (a NULL
@@ -123,6 +129,7 @@ public:
     uint32_t frames() const { return frames_; }
     uint32_t crcErrors() const { return crcErrors_; }
     uint32_t unexpectedResets() const { return resets_; }
+    uint32_t staleFrames() const { return stale_; }  // good CRC, but no new conversion
 
     // Exposed for the tests.
     static int32_t signExtend24(uint32_t v);
@@ -141,6 +148,9 @@ private:
     uint32_t frames_ = 0;
     uint32_t crcErrors_ = 0;
     uint32_t resets_ = 0;
+    uint32_t stale_ = 0;
+    int32_t lastRaw_[kChannels] = {};
+    bool haveLast_ = false;
 };
 
 }  // namespace helios::fw

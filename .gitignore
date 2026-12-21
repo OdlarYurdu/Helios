@@ -10,6 +10,7 @@ CMakeLists.txt.user
 __pycache__/
 .vscode/
 .idea/
+.claude/
 firmware/.pio/
 *.H1L
 # KiCad: per-user view settings, backups, ERC/DRC reports

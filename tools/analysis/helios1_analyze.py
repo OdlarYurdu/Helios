@@ -61,8 +61,15 @@ class Run:
         self.path = pathlib.Path(path)
         with open(self.path, newline="", encoding="utf-8") as f:
             rows = csv.reader(f)
-            head = next(rows)
-            data = list(rows)
+            head = next(rows, None)
+            if not head:
+                sys.exit(f"{path}: empty file")
+            # The last row of a recording that was cut (power, full disk) is
+            # often half a row.
+            data = [r for r in rows if r]
+            whole = [r for r in data if len(r) == len(head)]
+            self.bad_rows = len(data) - len(whole)
+            data = whole
         col = {name: i for i, name in enumerate(head)}
         if "tick_ms" in col:
             self.kind, tcol = "sd", "t_s"
@@ -159,15 +166,24 @@ def analyse(run):
            "states": [{"state": s, "start_s": round(a, 3), "length_s": round(b - a, 3)} for s, a, b in seg],
            "t0_s": t0}
 
-    # Abort: the first row that carries a reason.
-    ab = next((i for i, r in enumerate(run.reason) if r and r != "none"), None)
+    # Abort: the first row that carries a reason after one that does not. The
+    # PCU keeps the reason until the next ARM, so a file that starts with one
+    # (the SAFE recording after a test) did not see that abort.
+    none = lambda r: not r or r == "none"
+    res["abort_before_file"] = None if none(run.reason[0]) else run.reason[0]
+    ab = next((i for i in range(1, len(run.reason)) if not none(run.reason[i]) and none(run.reason[i - 1])), None)
     if ab is not None:
-        before = run.state[ab - 1] if ab > 0 else run.state[ab]
+        before = run.state[ab - 1]
         res["abort"] = {"reason": run.reason[ab], "channel": run.channel[ab] or None,
                         "time_s": round(float(run.t[ab]), 3), "in_state": before,
                         "t_from_t0_s": rel(float(run.t[ab])), "hot": before in HOT}
     else:
         res["abort"] = None
+
+    # The file should end with the test over; else it was cut.
+    res["ends_in"] = run.state[-1]
+    res["cut"] = run.state[-1] not in ("SAFE", "SAFING")
+    res["bad_rows"] = run.bad_rows
 
     # Valves and switches: every change.
     changes = {}
@@ -231,15 +247,18 @@ def analyse(run):
     # Sensor health while the stand is not SAFE.
     live = np.array([s != "SAFE" for s in run.state])
     health = {}
+    no_status = []
     for tag in run.tags:
         s = run.cols.get(run.status_of(tag))
         if s is None:
+            no_status.append(tag)
             continue
         bad = s[live] if live.any() else s
         codes = {STATUS_TEXT.get(int(c), str(int(c))): int((bad == c).sum()) for c in np.unique(bad) if c != 0}
         if codes:
             health[tag] = codes
     res["sensor_health"] = health
+    res["no_status"] = no_status
 
     # From the events file (SD log only).
     res["commands"] = [{"t_s": float(e["t_s"]), "detail": f'{e["name"]} {e["detail"]}'}
@@ -337,6 +356,11 @@ def fmt(v):
     return "–" if v is None else f"{v:g}"
 
 
+def burn_ended(res):
+    """The burn reached SHUTDOWN in this file."""
+    return any(s["state"] == "SHUTDOWN" for s in res["states"])
+
+
 def report(run, res, files, out):
     L = [f"# Test report: `{run.path.name}`", ""]
     src = "PCU SD log (decoder, 1 kHz)" if run.kind == "sd" else "console recording (50 Hz)"
@@ -351,9 +375,17 @@ def report(run, res, files, out):
         chan = f", channel {a['channel']}" if a["channel"] else ""
         L.append(f"**ABORT** in {a['in_state']} ({kind}): **{a['reason']}**{chan}, at {a['time_s']} s{when}.")
     elif res["t0_s"] is not None:
-        L.append("No abort: the burn ran to its end.")
+        L.append("No abort: the burn ran to its end." if burn_ended(res) else "No abort up to the end of the file.")
     else:
         L.append("No abort, no burn (the log has no START).")
+    if res["cut"]:
+        L += ["", f"**The file ends in {res['ends_in']}**: the test was not over. The PCU lost its power, the log or "
+              "the recording stopped, or the file was not copied whole. What happened next is not here."]
+    if res["abort_before_file"]:
+        L += ["", f"The test before this file was aborted: {res['abort_before_file']} (the PCU keeps the reason until "
+              "the next ARM)."]
+    if res["bad_rows"]:
+        L += ["", f"{res['bad_rows']} incomplete row(s) skipped."]
     L.append("")
     L.append(f"- Mainstage: {res['mainstage_s']} s.")
     if res["fuel_main_after_lox_main_ms"] is not None:
@@ -395,8 +427,12 @@ def report(run, res, files, out):
         L += [f"| Channel | Time not OK ({unit}) |", "|---|---|"]
         for tag, v in res["sensor_health"].items():
             L.append(f"| {tag} | " + ", ".join(f"{k}: {n}" for k, n in v.items()) + " |")
-    else:
+    elif not res["no_status"]:
         L.append("Every channel healthy.")
+    if res["no_status"]:
+        n = len(res["no_status"])
+        L += ["", f"**Not known for {n} of {len(run.tags)} channels**: the file has no status column for "
+              + (", ".join(res["no_status"]) if n <= 8 else f"{', '.join(res['no_status'][:8])} …") + "."]
     if res["warnings"]:
         L += ["", "## Events and warnings", ""]
         L += [f"- {w['t_s']:.3f} s: {w['detail']}" for w in res["warnings"]]
@@ -448,7 +484,8 @@ def compare(runs, out):
         if res["abort"]:
             result = f"ABORT: {res['abort']['reason']}"
         else:
-            result = "no burn" if res["t0_s"] is None else "ran to its end"
+            result = ("no burn" if res["t0_s"] is None else "ran to its end" if burn_ended(res)
+                      else f"file ends in {res['ends_in']}")
         L.append(f"| {run.path.name} | {result} | {res['mainstage_s']} | {g('PC', 'mean')} | {g('PC', 'min')} | "
                  f"{g('ST-12-1', 'mean')} | {g('ST-19-1', 'mean')} |")
     L += ["", "![compare](compare.png)"]

@@ -63,13 +63,16 @@ LimitView::Level LimitView::level(const Limits& l, const Telemetry& t, int c) {
     return static_cast<Level>(limitLevel(l, t.state, static_cast<uint8_t>(c), t.value[c]));
 }
 
-const Redline* LimitView::redlineFor(const Limits& l, int c, State state, float value) {
+const Redline* LimitView::redlineFor(const Limits& l, int c, State state, const Telemetry& t) {
+    const VoteTolerance tol{l.cfg.votePct, l.cfg.voteSpanPct};
     const Redline* first = nullptr;
     for (uint8_t i = 0; i < l.redlineCount; ++i) {
         const Redline& r = l.redlines[i];
         if (r.channel != c || r.bypassed || !(r.states & stateBit(state))) continue;
         if (!first) first = &r;
-        if ((r.low > -kNoLimit && value < r.low) || (r.high < kNoLimit && value > r.high)) return &r;
+        const Reading lo = readVoted(t.value, t.status, r.channel, false, tol);
+        const Reading hi = readVoted(t.value, t.status, r.channel, true, tol);
+        if ((r.low > -kNoLimit && lo.valid && lo.value < r.low) || (r.high < kNoLimit && hi.valid && hi.value > r.high)) return &r;
     }
     return first;
 }
