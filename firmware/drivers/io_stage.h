@@ -2,7 +2,7 @@
 // I2C (Teensy pins 18/19, 400 kHz). Wiring schematic Rev B.4, sheets IO_OUT,
 // IO_IN and PCU:
 //
-//   A20  TCA9555 0x20: P0.0..P1.7 = OUT0..OUT15 -> 74HC541 buffers (their
+//   A20  TCA9555 0x20: P0.0..P1.7 = OUT0..OUT15 -> 74HCT541 buffers (their
 //        /OE from DO_EN_HW: DO_EN from the Teensy AND the U9 watchdog latch) ->
 //        16 high-side switches with current sense.
 //        IS of each switch -> 1.2k to 0V (5V6 zener, 10k + BAT54S clamp)

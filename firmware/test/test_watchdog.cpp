@@ -15,8 +15,8 @@ using namespace helios::fw;
 namespace {
 
 // The kick line plus a model of U3 (TPS3431, CWD = 100 pF) and the U9 latch:
-// outputs stay enabled while the line changes within the timeout, 57 ms at the
-// shortest (68.7 ms at the longest). Once tripped, the latch holds them off,
+// outputs stay enabled while the line falls within the timeout, 57 ms at the
+// shortest (68.7 ms at the longest). WDI counts falling edges only. Once tripped, the latch holds them off,
 // whatever the line does next, until S2 or power-off. SET1 = DO_EN: while
 // DO_EN is low U3 does not run.
 struct FakeU3 : DigitalOut {
@@ -31,7 +31,7 @@ struct FakeU3 : DigitalOut {
     void write(bool high) override {
         if (high != level) {
             ++edges;
-            lastEdgeMs = nowMs;
+            if (!high) lastEdgeMs = nowMs;
         }
         level = high;
     }
@@ -203,6 +203,21 @@ TEST(millis_wrap_is_not_a_gap) {
     CHECK(wd.lateTicks() == 0 && wd.worstGapMs() == 1);
 }
 
+// U3 counts falling edges only: whichever edge came last before a stall, 55 ms
+// must not trip it; from 57 ms on it may.
+TEST(watchdog_margin_counts_from_the_last_falling_edge) {
+    for (const uint32_t warm : {100u, 101u}) {  // last edge falling, last edge rising
+        for (const uint32_t stall : {55u, 58u}) {
+            FakeU3 u3;
+            WatchdogKicker wd(u3);
+            wd.begin(0);
+            runLoop(u3, wd, 1, warm);
+            runLoop(u3, wd, warm - 1 + stall, warm - 1 + stall + 100);
+            CHECK(u3.tripped == (stall == 58u));
+        }
+    }
+}
+
 // The loop timing line for the SD log (main.cpp): the worst tick and SD
 // service time of each 10 s, then cleared; the first call only starts the period.
 TEST(loop_timing_reports_the_worst_times_once_per_period) {
@@ -214,11 +229,15 @@ TEST(loop_timing_reports_the_worst_times_once_per_period) {
     lt.tick(400);
     lt.sd(12000);
     lt.sd(90);
-    CHECK(lt.tickWorstUs() == 850 && lt.sdWorstUs() == 12000);
+    // Whole passes: 900 us, then 12500 us across the micros() wrap.
+    lt.pass(0xFFFFFF00u);
+    lt.pass(0xFFFFFF00u + 900u);
+    lt.pass(0xFFFFFF00u + 13400u);
+    CHECK(lt.tickWorstUs() == 850 && lt.sdWorstUs() == 12000 && lt.loopWorstUs() == 12500);
     CHECK(!lt.report(10999, 0, 0, buf, sizeof buf));
     CHECK(lt.report(11000, 2, 4, buf, sizeof buf));
-    CHECK(std::strcmp(buf, "timing: tick max 850 us, sd max 12000 us; since boot 2 late ticks, worst gap 4 ms") == 0);
-    CHECK(lt.tickWorstUs() == 0 && lt.sdWorstUs() == 0);
+    CHECK(std::strcmp(buf, "timing: tick max 850 us, loop max 12500 us, sd max 12000 us; since boot 2 late ticks, worst gap 4 ms") == 0);
+    CHECK(lt.tickWorstUs() == 0 && lt.sdWorstUs() == 0 && lt.loopWorstUs() == 0);
     CHECK(!lt.report(20999, 2, 4, buf, sizeof buf));
     CHECK(lt.report(21000, 2, 4, buf, sizeof buf));
     CHECK(std::strlen(buf) < 255);  // fits one SD text record

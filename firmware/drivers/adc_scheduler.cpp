@@ -7,18 +7,30 @@ namespace helios::fw {
 AdcScheduler::AdcScheduler(AsyncSpiBus& bus) : bus_(bus) { Ads131m08::nullFrame(tx_); }
 
 void AdcScheduler::start(uint32_t nowUs) {
+    if (stuck_.load()) return;
     pending_.store(false);
     lastEdgeUs_.store(nowUs);
     lastPollUs_.store(nowUs);
     running_.store(true);
 }
 
-void AdcScheduler::stop() {
+// One turn of waiting for the burst in flight; false: it will not finish.
+bool AdcScheduler::waited(uint32_t sinceUs) {
+    bus_.spin();
+    if (bus_.micros() - sinceUs < kStuckUs) return true;
     running_.store(false);
-    while (owner_.load() == kBurst) {
-        // A burst is at most ~70 µs; its last DMA interrupt frees the bus.
-        bus_.spin();
-    }
+    stuck_.store(true);
+    return false;
+}
+
+bool AdcScheduler::stop() {
+    running_.store(false);
+    if (stuck_.load()) return false;
+    const uint32_t t0 = bus_.micros();
+    // A burst is at most ~70 µs; its last DMA interrupt frees the bus.
+    while (owner_.load() == kBurst)
+        if (!waited(t0)) return false;
+    return true;
 }
 
 bool AdcScheduler::startFrom(uint8_t first) {
@@ -76,12 +88,14 @@ void AdcScheduler::onDone() {
     if (pending_.exchange(false)) startBurst();
 }
 
-void AdcScheduler::lockBus() {
-    if (!running_.load()) return;
+bool AdcScheduler::lockBus() {
+    if (stuck_.load()) return false;
+    if (!running_.load()) return true;
+    const uint32_t t0 = bus_.micros();
     for (;;) {
         uint8_t idle = kIdle;
-        if (owner_.compare_exchange_strong(idle, kSlow)) return;
-        bus_.spin();
+        if (owner_.compare_exchange_strong(idle, kSlow)) return true;
+        if (!waited(t0)) return false;
     }
 }
 

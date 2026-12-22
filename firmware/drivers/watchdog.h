@@ -2,7 +2,8 @@
 //
 // HEL1-ELEC-001 §9 / ELEC-002 §6.6: the firmware toggles the WDT_KICK line
 // from the 1 kHz loop. U3 is a TPS3431 with CWD = 100 pF: if the loop stops
-// for 57-69 ms (63 typ; the part cannot go shorter, so ELEC-002's 10 ms is
+// for 57-69 ms (63 typ, from the last *falling* edge, the only one U3 counts:
+// one kick every 2 ms, so a stall may last 55 ms at the most; the part cannot go shorter, so ELEC-002's 10 ms is
 // changed to this), WDO clears the U9 latch and DO_EN_HW drops: all 16 outputs
 // lose power in hardware (mains close, vents open, contactors and igniter
 // off), whatever the firmware does, until S2 WDT RESET or power-off.

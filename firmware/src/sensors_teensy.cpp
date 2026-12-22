@@ -15,6 +15,9 @@
 #include "sensor_frontend.h"
 
 #include <Arduino.h>
+
+#include <cstdio>
+
 #include <EventResponder.h>
 #include <SPI.h>
 
@@ -100,6 +103,7 @@ public:
         deselect();
         SPI1.endTransaction();
     }
+    uint32_t micros() const override { return ::micros(); }
 
 private:
     EventResponder event_;
@@ -118,6 +122,7 @@ public:
         digitalWriteFast(pins::kFastCs, HIGH);
         SPI.endTransaction();
     }
+    uint32_t micros() const override { return ::micros(); }
 
 private:
     EventResponder event_;
@@ -268,5 +273,34 @@ void sensorsPoll() { g_frontend.poll(millis()); }
 void sensorsRead(Snapshot& snap, uint32_t nowMs) { g_frontend.fill(snap, nowMs); }
 
 const SensorFrontend& sensorsFrontend() { return g_frontend; }
+
+bool sensorsReport(uint32_t nowMs, char* out, size_t cap) {
+    static uint32_t lastMs = 0, lastRing = 0, lastDyn = 0;
+    static bool saidStuck = false, begun = false;
+    if (g_scheduler.stuck() && !saidStuck) {
+        saidStuck = true;
+        std::snprintf(out, cap, "SPI1 lost: a DMA interrupt never came, no AFE/RTD/TC/load cell data until a restart");
+        return true;
+    }
+    if (!begun) {
+        // Nothing takes the frames while setup() runs (SD card, Ethernet): the
+        // queues overflow at every boot. That is not a slow loop.
+        begun = true;
+        lastMs = nowMs;
+        lastRing = g_scheduler.dropped();
+        lastDyn = g_dyn.dropped() + g_dyn.overruns();
+        return false;
+    }
+    if (nowMs - lastMs < 10000) return false;
+    lastMs = nowMs;
+    const uint32_t ring = g_scheduler.dropped(), dyn = g_dyn.dropped() + g_dyn.overruns();
+    const uint32_t r = ring - lastRing, d = dyn - lastDyn;
+    lastRing = ring;
+    lastDyn = dyn;
+    if (r == 0 && d == 0) return false;
+    std::snprintf(out, cap, "adc: %lu AFE frames and %lu AD7606 frames lost in 10 s (loop too slow)",
+                  static_cast<unsigned long>(r), static_cast<unsigned long>(d));
+    return true;
+}
 
 }  // namespace helios::fw

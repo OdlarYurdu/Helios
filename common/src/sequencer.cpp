@@ -38,6 +38,7 @@ bool Sequencer::setLimits(const Limits& limits) {
     redlineCount_ = limits.redlineCount <= kMaxRedlines ? limits.redlineCount : static_cast<uint8_t>(kMaxRedlines);
     for (uint8_t i = 0; i < redlineCount_; ++i) redlines_[i] = limits.redlines[i];
     for (int c = 0; c < kChannelCount; ++c) chan_[c] = limits.chan[c];
+    voteTol_ = voteToleranceOf(limits);
     for (auto& p : persist_) p = 0;
     limitsInfo_ = limits.info;
     for (bool& b : bypassed_) b = false;

@@ -1,6 +1,7 @@
 // HELIOS 1 PCU — sensor glue for the Teensy (SPI ports, pins, DRDY lines).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "helios/sequencer.h"
@@ -21,5 +22,9 @@ void sensorsPoll();
 void sensorsRead(Snapshot& snap, uint32_t nowMs);
 // Chip state (ready flags, frame counters) for the bench firmware.
 const SensorFrontend& sensorsFrontend();
+
+// Every 10 s, only if ADC frames were lost in that time (or once, when SPI1 is
+// stuck): one line for the SD log.
+bool sensorsReport(uint32_t nowMs, char* out, size_t cap);
 
 }  // namespace helios::fw

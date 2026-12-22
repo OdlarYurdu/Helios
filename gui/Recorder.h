@@ -54,7 +54,8 @@ public:
     Change write(qint64 wallMs, double groundSec, quint32 pcuMs, const helios::Telemetry& t);
     // One event-log line ("2026-12-12 11:02:03.123", "WARNING", text). It
     // reaches the operating system at once, the disk with the next sync().
-    void event(const QString& wallTime, const QString& level, const QString& text);
+    // error: the line could not be written (said once, until a line goes in again).
+    Change event(const QString& wallTime, const QString& level, const QString& text);
     // Once a second (MainWindow's timer): everything buffered to the disk
     // itself (fsync), and a write error found on the way is reported.
     Change sync();
@@ -86,6 +87,9 @@ private:
     QFile events_;
     QTextStream eventsOut_;
     QString lastError_;
+    bool eventsFailed_ = false;      // said; the next line that goes in clears it
+    bool eventsSyncFailed_ = false;  // said; the next good fsync clears it (a line that goes in does not)
+    void eventsFailed(const QString& what, Change& c);
     Kind kind_ = Kind::Safe;
     qint64 rows_ = 0;
     qint64 bytes_ = 0;

@@ -270,6 +270,7 @@ struct FakeDynBus : AsyncSpiBus {
     uint8_t* rx = nullptr;
     uint32_t n = 0;
     std::function<double(int ch, uint32_t n)> volts = [](int, uint32_t) { return 0.0; };
+    uint32_t micros() const override { return 0; }
     void start(uint8_t, const uint8_t*, uint8_t* r, size_t len) override {
         CHECK(!pending && len == Ad7606::kFrameBytes);
         pending = true;
@@ -405,7 +406,15 @@ struct Rig {
         return h;
     }
 
-    explicit Rig(bool withDyn = true, uint32_t startMs = 0) : fe(hw(*this, withDyn)), ms(startMs) {
+    // The fake slow chips have a conversion ready at once: no wait for the first.
+    static FrontendConfig noFirstWait() {
+        FrontendConfig c;
+        c.slowFirstMs = 0;
+        return c;
+    }
+
+    explicit Rig(bool withDyn = true, uint32_t startMs = 0, const FrontendConfig& cfg = noFirstWait())
+        : fe(hw(*this, withDyn), cfg), ms(startMs) {
         clock.us = startMs * 1000u;
         dynBus.adc = &dyn;
         dynBus.volts = [](int in, uint32_t) { return dynRest(in); };
@@ -552,6 +561,53 @@ TEST(frontend_fills_engineering_values) {
     CHECK(r.status(ch::TT37_1) == st(ChannelStatus::Ok));  // Teensy ADC: local_io
     CHECK(r.status(ch::TT38_CAN) == st(ChannelStatus::Ok));
     CHECK(r.status(ch::FT14) == st(ChannelStatus::Ok));
+}
+
+// Until its first conversion a slow chip answers 0 with no error: 0 °C on a
+// chamber wall, 0 kN on the load cell, as "Ok". It is not read before that.
+TEST(frontend_slow_chips_wait_for_the_first_conversion) {
+    Rig r(true, 0xFFFFFF80u, FrontendConfig{});  // millis() wraps in the wait
+    for (auto& c : r.tcChip) c.tempC = 0.0;      // the empty data register
+    r.run(150);
+    CHECK(r.status(ch::TT31_1) != st(ChannelStatus::Ok));
+    CHECK(r.status(ch::WT34) != st(ChannelStatus::Ok));
+    CHECK(r.status(ch::TT05) != st(ChannelStatus::Ok));
+    for (auto& c : r.tcChip) c.tempC = 650.0;    // first conversion done (< 190 ms)
+    r.run(200);
+    CHECK(r.status(ch::TT31_1) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::TT31_1], 650.0f, 0.01f);
+    CHECK(r.status(ch::WT34) == st(ChannelStatus::Ok));
+    CHECK(r.status(ch::TT05) == st(ChannelStatus::Ok));
+    // The same after a chip lost its supply for a moment and is set up again.
+    for (auto& c : r.tcChip) c.present = false;
+    r.run(600);
+    CHECK(r.status(ch::TT31_1) == st(ChannelStatus::Stale));
+    for (auto& c : r.tcChip) {
+        c.present = true;
+        c.tempC = 0.0;
+        std::memset(c.reg, 0, 2);
+    }
+    while (!r.tc[5].ready()) r.run(1);
+    r.run(150);
+    CHECK(r.status(ch::TT31_1) == st(ChannelStatus::Stale));
+    for (auto& c : r.tcChip) c.tempC = 650.0;
+    r.run(200);
+    CHECK(r.status(ch::TT31_1) == st(ChannelStatus::Ok));
+    CHECK_NEAR(r.snap.value[ch::TT31_1], 650.0f, 0.01f);
+}
+
+// The first two ADS131M08 results after a SYNC are not settled (sinc3) and are
+// sent all the same: they must not reach a channel.
+TEST(frontend_drops_unsettled_samples_after_a_sync) {
+    Rig r(false);
+    r.adcChip[0].volts = midscale(0, 1, 0.020 * 56.0);  // PT-04 at full scale: unsettled
+    r.drdy[0].level = false;
+    r.fe.poll(1);
+    r.fe.poll(1);
+    r.adcChip[0].volts = midscale(0, 1, 0.0080 * 56.0);  // settled: 2.5 bar
+    r.fe.poll(1);
+    r.fe.fill(r.snap, 1);
+    CHECK_NEAR(r.snap.value[ch::PT04], 2.5f, 0.001f);
 }
 
 TEST(frontend_missing_chips_are_not_fitted) {
@@ -1014,19 +1070,22 @@ struct FakeAsyncBus : AsyncSpiBus {
     const uint8_t* tx = nullptr;
     uint8_t* rx = nullptr;
     size_t n = 0;
+    bool interruptLost = false;  // the DMA-done interrupt never comes
+    uint32_t us = 0;             // time spent waiting
     void start(uint8_t c, const uint8_t* t, uint8_t* r, size_t len) override {
         CHECK(!pending);  // never two transfers at once
         pending = true;
         chip = c; tx = t; rx = r; n = len;
     }
     bool complete() {
-        if (!pending) return false;
+        if (!pending || interruptLost) return false;
         pending = false;
         chips[chip].transfer(tx, rx, n);
         sched->onDone();
         return true;
     }
-    void spin() override { complete(); }
+    void spin() override { ++us; complete(); }
+    uint32_t micros() const override { return us; }
     int drain() {
         int k = 0;
         while (complete()) ++k;
@@ -1093,7 +1152,7 @@ struct DmaRig {
         return h;
     }
 
-    explicit DmaRig(bool s1Present = true, uint32_t startMs = 0) : fe(hw(*this)), ms(startMs) {
+    explicit DmaRig(bool s1Present = true, uint32_t startMs = 0) : fe(hw(*this), Rig::noFirstWait()), ms(startMs) {
         clock.us = startMs * 1000u;
         adcChip[0].present = s1Present;
         bus.chips = adcChip;
@@ -1222,6 +1281,84 @@ TEST(dma_drdy_during_a_slow_transfer_is_late_not_lost) {
     r.run(20);
     CHECK(r.fe.adcSamples(2) - s0 == 80);
     CHECK(r.sched.delayed() >= 80);
+}
+
+// The DMA-done interrupt of a burst never comes. loop() used to wait for it
+// without end, and the watchdog dropped every output; now it gives the bus up
+// after 2 ms and every channel on SPI1 goes stale, which aborts in order.
+TEST(dma_interrupt_lost_does_not_hold_the_loop) {
+    DmaRig r;
+    r.run(600);
+    CHECK(r.status(ch::PT04) == static_cast<uint8_t>(ChannelStatus::Ok));
+    CHECK(r.status(ch::TT05) == static_cast<uint8_t>(ChannelStatus::Ok));
+    r.bus.interruptLost = true;
+    const uint32_t before = r.bus.us;
+    r.run(700);
+    CHECK(r.sched.stuck());
+    CHECK(r.bus.us - before <= 2 * AdcScheduler::kStuckUs);  // waited once
+    CHECK(r.rtdGuard[0].clashes == 0);                       // and left the bus alone
+    CHECK(r.status(ch::PT04) == static_cast<uint8_t>(ChannelStatus::Stale));
+    CHECK(r.status(ch::TT05) == static_cast<uint8_t>(ChannelStatus::Stale));
+}
+
+// The bus is lost between the two transfers of a thermocouple read (settings,
+// then the result): the zeros of the second one must not become a healthy 0 °C.
+TEST(dma_interrupt_lost_inside_a_slow_read_gives_no_zero) {
+    struct LostBeforeResult : SpiDevice {  // the burst before the 7-byte result read never ends
+        SharedSpiDevice& dev;
+        FakeAsyncBus& bus;
+        AdcScheduler& sched;
+        bool armed = false;
+        LostBeforeResult(SharedSpiDevice& d, FakeAsyncBus& b, AdcScheduler& s) : dev(d), bus(b), sched(s) {}
+        void transfer(const uint8_t* tx, uint8_t* rx, size_t n) override {
+            if (armed && n == 7) {
+                bus.interruptLost = true;
+                sched.onDrdy(5000000, 0);
+            }
+            dev.transfer(tx, rx, n);
+        }
+    };
+    fake::Ads131m08 adcChip[kAdcCount];
+    fake::Pin drdy[kAdcCount];
+    Ads131m08 adc[kAdcCount] = {{adcChip[0], drdy[0]}, {adcChip[1], drdy[1]}, {adcChip[2], drdy[2]},
+                                {adcChip[3], drdy[3]}, {adcChip[4], drdy[4]}};
+    fake::OutPin sync;
+    fake::Clock clock;
+    FakeAsyncBus bus;
+    AdcScheduler sched{bus};
+    bus.chips = adcChip;
+    bus.sched = &sched;
+    fake::Max31856 tcChip;
+    tcChip.tempC = 650.0;
+    SharedSpiDevice shared{tcChip, sched};
+    LostBeforeResult dev{shared, bus, sched};
+    Max31856 tc{dev};
+    SensorFrontend::Hardware h;
+    for (int i = 0; i < kAdcCount; ++i) h.adc[i] = &adc[i];
+    h.tc[5] = &tc;  // TT-31-1 (T.5)
+    h.syncReset = &sync;
+    h.clock = &clock;
+    h.scheduler = &sched;
+    SensorFrontend fe(h, Rig::noFirstWait());
+    fe.begin(0);
+    Snapshot snap;
+    uint32_t ms = 0;
+    const auto run = [&](uint32_t n) {
+        while (n--) {
+            clock.us = ++ms * 1000;
+            fe.poll(ms);
+            bus.drain();
+            fe.fill(snap, ms);
+        }
+    };
+    run(600);
+    CHECK_NEAR(snap.value[ch::TT31_1], 650.0, 0.1);
+    dev.armed = true;
+    run(400);
+    CHECK(sched.stuck());
+    CHECK_NEAR(snap.value[ch::TT31_1], 650.0, 0.1);  // the last real one, until it is stale
+    run(600);
+    CHECK(snap.status[ch::TT31_1] == st(ChannelStatus::Stale));
 }
 
 TEST(dma_missing_board) {

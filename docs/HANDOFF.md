@@ -2,7 +2,7 @@
 
 **Purpose:** everything another assistant needs to continue work on the HELIOS 1
 test-stand software and wiring without the earlier chat history. Read this
-first, then the files it points to. State as of **v0.10.0 (17 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
+first, then the files it points to. State as of **v0.10.1 (21 Dec 2026)**, wiring Rev B.5, HEL1-ELEC-002 Rev C.5, sensor list Rev A.
 
 Repository: `OdlarYurdu/Helios` (GitHub). Default branch `main`.
 
@@ -55,7 +55,7 @@ Engine test stand: **LOX / 90 % ethanol**, two electric pumps at **26 krpm**
 | Settings file | `config/helios1-limits.txt` | **every** setting (limits, timings, ranges, hardware calibration, IP). Read by the PCU from SD at power-on; no valid file → no ARM |
 | Wiring | `hardware/` | KiCad 7 project Rev B.5 + `HELIOS1_wiring_schematic_RevB5.pdf`; CI: `tools/ci/wiring_check.py` |
 | Boards | `hardware/boards/` | Every custom board part by part (KiCad 10, PDF, BOM each), written by `tools/boards/boards.py`; CI: `boards.py --check`. Bench checks before building: `hardware/boards/README.md` |
-| Tests | `tests/`, `firmware/test/` | 359 tests in 13 programs ([TESTS.md](TESTS.md)); whole runs also across the clock wraps (`tests/plant/time_shift.h`); CI: `tools/ci/time_lint.py` (time stamps, interrupt-shared variables; `--selftest` plants known bugs); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
+| Tests | `tests/`, `firmware/test/` | 371 tests in 13 programs ([TESTS.md](TESTS.md)); whole runs also across the clock wraps (`tests/plant/time_shift.h`); CI: `tools/ci/time_lint.py` (time stamps, interrupt-shared variables; `--selftest` plants known bugs); `tests/plant/` = stand model used **only** by tests; `tests/fuzz_targets.h` + `tests/fuzz/` = fuzz targets (libFuzzer with `-DHELIOS_FUZZ=ON`) |
 | Docs | `docs/`, `firmware/*.md` | PROTOCOL, SDLOG, SEQUENCE, LIMITS; SENSORS, ACTUATORS, BENCH |
 
 **No simulator in the PCU or the firmware.** The v0.8 simulator mode of the
@@ -227,7 +227,7 @@ Rev B (electronics team) → Rev B.1 (our review):
 2. DRDY_S2: AFE-S2 DRDY to pin 38 as backup (one dead board does not stop the ADCs).
 3. U3 powered from 3.3 V; all logic 3.3 V (Teensy not 5 V tolerant).
 4. Power-on states: pull-ups on CS_EN_T/CS_EN_S, pull-downs on DO_EN, CONVST, RST, servo PWM.
-5. A20/A21 parts chosen (TCA9555, 74HC541, ADS7828, ISO1212).
+5. A20/A21 parts chosen (TCA9555, 74HCT541, ADS7828, ISO1212).
 6. **+5V_REF read-back through 5:1, not 4:1** (4:1 gave 1.25 V > ±1.2 V ADC range).
 7. **16 × BTT6050-1ERA instead of 8 × BTT6030-2ERA** (the dual part shares one IS pin and needs DSEL multiplexing).
 8. ET-36 49.0k/1.00k + AMC1311B; TT-37 NTC isolated; LT-06B → LP-06-25/50/75/100; 4-20 mA PTC + BAV99 protection.
@@ -314,7 +314,7 @@ that window; the test fails on the old code.
 
 ---
 
-## 4. Software state (v0.10.0)
+## 4. Software state (v0.10.1)
 
 ### 4.1 Firmware architecture
 
@@ -556,6 +556,16 @@ that window; the test fails on the old code.
   trips the watchdog); the console says when the PCU restarted, the PCU logs
   why; the log decoder opens Azerbaijani paths on Windows. 310 tests.
   Protocol v12, log format 4, settings keys unchanged.
+- **v0.10.1** (works with v0.10.0 consoles, but flash the PCU too): A21 lost =
+  pumps ramp down, contactors stay driven; a cut seen once stays seen; full
+  check of 21 Dec: fuse F6 lost = pumps ramp down before K1/K2 open, PT-04 /
+  PT-07 lost in a burn = V1 closed and vents open, a welded contactor is seen,
+  a stopped ADC clock (Y1) reads *No data*, the SD logger waits only with every
+  output off, the console's link has its own thread and ignores the laptop's
+  proxy; AFE boards A11, A12, A13, A16, A17 Rev A.2 (do not build A.1).
+  The small findings too: a lost DMA interrupt no longer hangs the loop, the
+  vote uses the sensor range of the limits file, `eth:` / `can:` / `adc:` log lines.
+  371 tests. Protocol v12, log format 4, settings keys unchanged.
 
 ### 4.4 Build and test
 

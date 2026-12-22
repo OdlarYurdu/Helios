@@ -126,6 +126,11 @@ struct Limits {
     LimitsInfo info;
 };
 
+// vote.tolerance_* with the sensor ranges of these limits: the PCU, the console
+// and the viewer all decide with it whether two sensors disagree.
+VoteTolerance voteToleranceOf(const SequencerConfig& cfg, const ChannelSetup (&chan)[kChannelCount]);
+inline VoteTolerance voteToleranceOf(const Limits& l) { return voteToleranceOf(l.cfg, l.chan); }
+
 // How a reading stands against the abort limits active in `state`, for the
 // console's colours. Near: within kNearFraction of the sensor range from an
 // active limit, on the safe side. A value inside its own nominal band (active

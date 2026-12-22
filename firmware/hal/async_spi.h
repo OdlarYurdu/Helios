@@ -18,6 +18,9 @@ public:
     // Called while waiting for a transfer to finish. Real hardware finishes
     // on its own (nothing to do); a test fake completes the transfer here.
     virtual void spin() {}
+    // Clock for the longest such wait (a lost "done" interrupt must not hold
+    // the loop until the watchdog drops every output).
+    virtual uint32_t micros() const = 0;
 };
 
 }  // namespace helios::fw

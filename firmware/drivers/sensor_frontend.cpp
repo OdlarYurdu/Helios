@@ -209,12 +209,14 @@ uint8_t SensorFrontend::readyMask() const {
 }
 
 void SensorFrontend::beginAdcs(uint32_t nowMs) {
-    // The bus is ours while the scheduler is stopped.
-    if (hw_.scheduler) hw_.scheduler->stop();
+    lastRetryMs_ = nowMs;
+    // The bus is ours while the scheduler is stopped (not when it is stuck).
+    if (hw_.scheduler && !hw_.scheduler->stop()) return;
     for (int i = 0; i < kAdcCount; ++i) {
         if (hw_.adc[i] && !hw_.adc[i]->ready()) hw_.adc[i]->begin(cfg_.adc[i]);
     }
     syncPulse();
+    for (auto& n : adcSettle_) n = kAdcSettleFrames;
     if (hw_.scheduler) {
         // Frames still in the ring came before the re-sync: drop them.
         AdcScheduler::Frame f;
@@ -223,13 +225,27 @@ void SensorFrontend::beginAdcs(uint32_t nowMs) {
         hw_.scheduler->setEnabled(readyMask());
         hw_.scheduler->start(nowUs(nowMs));
     }
-    lastRetryMs_ = nowMs;
 }
 
-void SensorFrontend::beginRtd(int i) {
-    Max31865::Config c = cfg_.rtd;
-    c.threeWire = (cfg_.rtdThreeWire >> i) & 1u;
-    hw_.rtd[i]->begin(c);
+// Set up (again) the slow chip k of readSlow()'s round. Its data register
+// holds 0 (0 °C, 0 mV/V: a healthy-looking value) until the first conversion.
+void SensorFrontend::beginSlow(uint8_t k, uint32_t nowMs) {
+    if (k < kRtdCount) {
+        if (!hw_.rtd[k] || hw_.rtd[k]->ready()) return;
+        Max31865::Config c = cfg_.rtd;
+        c.threeWire = (cfg_.rtdThreeWire >> k) & 1u;
+        hw_.rtd[k]->begin(c);
+    } else if (k < kRtdCount + kTcCount) {
+        Max31856* tc = hw_.tc[k - kRtdCount];
+        if (!tc || tc->ready()) return;
+        tc->begin(cfg_.tc);
+    } else {
+        Ads1220* lc = hw_.lc[k - kRtdCount - kTcCount];
+        if (!lc || lc->ready()) return;
+        lc->begin();
+    }
+    slowSettling_[k] = true;
+    slowBeganMs_[k] = nowMs;
 }
 
 void SensorFrontend::begin(uint32_t nowMs) {
@@ -241,12 +257,7 @@ void SensorFrontend::begin(uint32_t nowMs) {
         hw_.clock->delayMicros(1000);
     }
     beginAdcs(nowMs);
-    for (int i = 0; i < kRtdCount; ++i)
-        if (hw_.rtd[i]) beginRtd(i);
-    for (int i = 0; i < kTcCount; ++i)
-        if (hw_.tc[i]) hw_.tc[i]->begin(cfg_.tc);
-    for (int i = 0; i < kLcCount; ++i)
-        if (hw_.lc[i]) hw_.lc[i]->begin();
+    for (uint8_t k = 0; k < kSlowCount; ++k) beginSlow(k, nowMs);
     if (hw_.dyn) hw_.dyn->start();
     lastSlowMs_ = nowMs;
 }
@@ -296,6 +307,10 @@ void SensorFrontend::addRms(Acc& a, double v, uint32_t window) {
 void SensorFrontend::useFrame(int i, const int32_t raw[Ads131m08::kChannels], uint32_t nowMs) {
     Ads131m08& adc = *hw_.adc[i];
     ++adcSamples_[i];
+    if (adcSettle_[i]) {  // the filter still holds samples from before the SYNC
+        --adcSettle_[i];
+        return;
+    }
     if (i == cfg_.refChip && cfg_.refInput < Ads131m08::kChannels) {
         refSum_ += adc.volts(raw[cfg_.refInput], cfg_.refInput);
         ++refN_;
@@ -360,10 +375,13 @@ void SensorFrontend::useDyn(const int16_t raw[Ad7606::kChannels], uint32_t nowMs
 
 void SensorFrontend::readSlow(uint32_t nowMs) {
     // One chip per call, RTDs, thermocouples, then load cells, round robin.
-    const uint8_t total = kRtdCount + kTcCount + kLcCount;
-    for (uint8_t tries = 0; tries < total; ++tries) {
+    for (uint8_t tries = 0; tries < kSlowCount; ++tries) {
         const uint8_t k = slowNext_;
-        slowNext_ = static_cast<uint8_t>((slowNext_ + 1) % total);
+        slowNext_ = static_cast<uint8_t>((slowNext_ + 1) % kSlowCount);
+        if (slowSettling_[k]) {
+            if (nowMs - slowBeganMs_[k] < cfg_.slowFirstMs) continue;  // no conversion yet
+            slowSettling_[k] = false;
+        }
         uint8_t c = kNoChannel;
         bool valid = false;
         float value = 0;
@@ -406,6 +424,9 @@ void SensorFrontend::readSlow(uint32_t nowMs) {
             value = r.mvPerV;
             health = r.saturated ? ChannelStatus::WireBroken : ChannelStatus::Ok;
         }
+        // A read is two transfers for some chips. If SPI1 was lost between them
+        // the second one is all zeros: a healthy-looking 0 °C or 0 mV/V.
+        if (hw_.scheduler && hw_.scheduler->stuck()) return;
         if (valid) {
             Acc& a = acc_[c];
             a.value = value;
@@ -456,12 +477,7 @@ void SensorFrontend::poll(uint32_t nowMs) {
         bool adcDown = false;
         for (int i = 0; i < kAdcCount; ++i) adcDown |= hw_.adc[i] && !hw_.adc[i]->ready();
         if (adcDown) beginAdcs(nowMs);
-        for (int i = 0; i < kRtdCount; ++i)
-            if (hw_.rtd[i] && !hw_.rtd[i]->ready()) beginRtd(i);
-        for (int i = 0; i < kTcCount; ++i)
-            if (hw_.tc[i] && !hw_.tc[i]->ready()) hw_.tc[i]->begin(cfg_.tc);
-        for (int i = 0; i < kLcCount; ++i)
-            if (hw_.lc[i] && !hw_.lc[i]->ready()) hw_.lc[i]->begin();
+        for (uint8_t k = 0; k < kSlowCount; ++k) beginSlow(k, nowMs);
     }
 }
 

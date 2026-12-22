@@ -9,7 +9,7 @@ Fixes and additions that keep them compatible raise the last number: v0.10.1,
 v0.10.2. Changes are collected under *Unreleased* and released together when
 needed, not after every merge.
 
-## Unreleased
+## v0.10.1 — 21 Dec — Full check: contactors, frozen ADC, SD card wait, console link, AFE boards Rev A.2
 
 Compatible with v0.10.0 (protocol v12, SD log format 4, settings keys
 unchanged), but the console **and the PCU firmware** changed: flash the PCU
@@ -58,7 +58,7 @@ too.
   the old one). The test fails on the old rule (`CommandTokenTracker::takeAck`).
 
 **Full check of the whole code, 21 Dec** (Claude, 12 review agents and Gemini
-4 Helium; every finding checked against the code first). 43 new tests.
+4 Helium; every finding checked against the code first). 55 new tests.
 
 *Serious:*
 
@@ -119,6 +119,35 @@ too.
   cannot be read to its end.
 - CI: `time_lint.py` and `wiring_check.py` fail when they find nothing to
   check (they passed).
+- A lost DMA interrupt no longer holds the 1 kHz loop: the wait for the SPI1
+  bus had no end, and the watchdog would have cut every output. After 2 ms the
+  AFE, RTD, thermocouple and load cell channels go *No data*, the loop runs on
+  and the SD log says `SPI1 lost`.
+- After power-on or a chip reset the RTD, thermocouple and load cell chips are
+  first read after 250 ms, not before their first conversion; the first
+  samples of an ADS131M08 after a SYNC, before its filter has settled, are
+  dropped.
+- The vote takes the sensor range from the limits file (`range.TAG`), not the
+  built-in one, in the PCU, the console and the viewer: with a sensor of
+  another range two healthy units could be called *apart*, or two that are
+  apart could pass as equal.
+- *CAN frame dropped* goes out 1 s after the last drop (it stayed on until a
+  restart). Received VESC frames are read straight from the queue; the library
+  call skipped some at random.
+- SD log: the timing line has the longest pass of the whole loop (`loop max`);
+  new lines for the Ethernet link (`eth:`), lost CAN frames (`can:`) and lost
+  ADC frames (`adc:`) ([SDLOG.md](docs/SDLOG.md#how-it-is-written-teensy-41)).
+- Bench firmware: `wdt trip` says **NO RESULT** when A21 stops answering during
+  the test (the latch cannot be read then).
+- Console: an event log file that cannot be written is reported once.
+- Log viewer: the mean of a channel is over time, not over samples (SAFE is
+  logged at 50 Hz, a test at 1 kHz: the test counted 20 times); the same
+  refused command again and again is one problem with a count.
+- `helios1-logdecode`: a damaged name in the log cannot break the CSV.
+- Simulator: LOX and fuel tank each have their own size from the settings file
+  (both took the LOX one); a full disk is reported and shows as *SD not OK*.
+- GitHub Actions: read-only rights except for the job that attaches the zip to
+  a release; the outside Qt action and PlatformIO are pinned.
 - Documents corrected: CS_A0 is pin 30, the spare OUT15 is no place for a purge
   valve (the E-stop does not cut it), VESC faults do abort, the SD card times
   (1 GiB = 39 min, ring 0.29 s).

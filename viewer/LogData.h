@@ -84,15 +84,15 @@ QString eventKindText(EventRow::Kind k);
 struct ChannelStats {
     uint64_t n = 0;  // healthy finite samples
     float min = 0, max = 0;
-    double sum = 0;
+    double sum = 0, sumT = 0;  // value x time [s], time
     uint64_t hotN = 0;  // the same in START / MAINSTAGE
     float hotMin = 0, hotMax = 0;
-    double hotSum = 0;
+    double hotSum = 0, hotSumT = 0;
     uint64_t badSamples = 0;  // wire broken, short or stale
     bool notFitted = false;   // ever NotFitted
     bool allNotFitted = true;
-    double mean() const { return n ? sum / static_cast<double>(n) : 0.0; }
-    double hotMean() const { return hotN ? hotSum / static_cast<double>(hotN) : 0.0; }
+    double mean() const { return n ? sum / sumT : 0.0; }
+    double hotMean() const { return hotN ? hotSum / hotSumT : 0.0; }
 };
 
 // How close one abort limit came, over the whole log.

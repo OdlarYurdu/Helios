@@ -127,7 +127,12 @@ Recorder::Change Recorder::sync() {
     }
     if (events_.isOpen()) {
         eventsOut_.flush();
-        toDisk(events_);
+        const bool ok = toDisk(events_);
+        // Not eventsFailed(): the message itself goes in as a line, which would
+        // clear that flag and bring the message back every second.
+        if (!ok && !eventsSyncFailed_ && c.error.isEmpty())
+            c.error = QStringLiteral("the disk refused the event log %1").arg(QDir::toNativeSeparators(events_.fileName()));
+        eventsSyncFailed_ = !ok;
     }
     return c;
 }
@@ -195,15 +200,34 @@ Recorder::Change Recorder::write(qint64 wallMs, double groundSec, quint32 pcuMs,
     return c;
 }
 
-void Recorder::event(const QString& wallTime, const QString& level, const QString& text) {
+Recorder::Change Recorder::event(const QString& wallTime, const QString& level, const QString& text) {
+    Change c;
     if (!events_.isOpen()) {
         QDir().mkpath(dir_);
         const QString base = QStringLiteral("helios1_%1_events").arg(stamp(QDateTime::currentMSecsSinceEpoch()));
-        if (!openNew(events_, dir_, base, QStringLiteral(".txt"))) return;
+        if (!openNew(events_, dir_, base, QStringLiteral(".txt"))) {
+            eventsFailed(QStringLiteral("cannot open an event log file in %1: %2").arg(QDir::toNativeSeparators(dir_), events_.errorString()), c);
+            return c;
+        }
         eventsOut_.setDevice(&events_);
     }
     // Each line to the operating system at once (a crash of the console
     // loses none); to the disk itself with the next sync().
     eventsOut_ << wallTime << "  " << level.leftJustified(7) << "  " << text << '\n';
     eventsOut_.flush();
+    if (eventsOut_.status() == QTextStream::Ok && events_.flush() && events_.error() == QFileDevice::NoError) {
+        eventsFailed_ = false;
+        return c;
+    }
+    eventsFailed(QStringLiteral("cannot write the event log %1 (disk full?): %2")
+                     .arg(QDir::toNativeSeparators(events_.fileName()), events_.errorString()), c);
+    eventsOut_.resetStatus();  // the next line tries again
+    events_.unsetError();
+    return c;
+}
+
+// The recording itself goes on; only the text copy of the event log is missing.
+void Recorder::eventsFailed(const QString& what, Change& c) {
+    if (!eventsFailed_ && c.error.isEmpty()) c.error = what;
+    eventsFailed_ = true;
 }

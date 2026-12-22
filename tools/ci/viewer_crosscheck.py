@@ -55,6 +55,7 @@ def main():
          f"MAINSTAGE: viewer {vw['mainstage_s']:.3f} s, analysis {an['mainstage_s']:.3f} s")
     pa = an.get("mainstage", {}).get("PC", {}).get("mean")
     pv = vw["pc_mean_mainstage"]
+    want((pa is None) == (pv is None), f"Pc mean in MAINSTAGE in both or in none: viewer {pv}, analysis {pa}")
     if pa is not None and pv is not None:
         want(abs(pv - pa) <= 0.02 * abs(pa) + 0.05, f"Pc mean in MAINSTAGE: viewer {pv:.3f}, analysis {pa:.3f} bar(a)")
 
@@ -73,6 +74,7 @@ def main():
     # Abort limits: the analysis takes a pair's worse healthy sensor, the PCU
     # (and the viewer) its vote, which is never worse: the analysis margin is
     # at most the viewer's. PT-28 is the median of three in both: equal.
+    compared = 0
     for lim in vw["limits"]:
         if lim["margin"] > 1e29:
             continue
@@ -80,7 +82,9 @@ def main():
                 ((m["side"] == "low" and lim["low"] is not None and abs(m["value"] - lim["low"]) < 1e-3) or
                  (m["side"] == "high" and lim["high"] is not None and abs(m["value"] - lim["high"]) < 1e-3))]
         if not rows:
+            want(False, f"limit {lim['limit']}: watched in the viewer, not in the analysis")
             continue
+        compared += 1
         ma = min(m["margin"] for m in rows)
         tol = 0.005 * abs(rows[0]["value"]) + 0.02
         bound = f"low {lim['low']:g}" if lim["low"] is not None else f"high {lim['high']:g}"
@@ -88,6 +92,14 @@ def main():
             want(abs(lim["margin"] - ma) <= tol, f"limit PT-28 {bound}: margin viewer {lim['margin']:.3f}, analysis {ma:.3f}")
         else:
             want(ma <= lim["margin"] + tol, f"limit {lim['limit']} {bound}: margin viewer {lim['margin']:.3f} >= analysis {ma:.3f}")
+
+    want(compared > 0, f"{compared} abort limits compared")
+    # The other way round: a limit the analysis checked must be in the viewer, and evaluated.
+    for m in an["limit_margins"]:
+        side = "low" if m["side"] == "low" else "high"
+        want(any(l["limit"] == m["limit"] and l["margin"] <= 1e29 and l[side] is not None and
+                 abs(m["value"] - l[side]) < 1e-3 for l in vw["limits"]),
+             f"limit {m['limit']} {side} {m['value']:g}: watched in the viewer too")
 
     # What the scenario made happen, as the viewer tells it.
     if a.abort == "none":

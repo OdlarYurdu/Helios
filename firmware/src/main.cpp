@@ -82,6 +82,7 @@ void setup() {
 }
 
 void loop() {
+    g_timing.pass(micros());  // [wdt] the whole pass
     helios::fw::sensorsPoll();  // [sensors] read every chip that has new data
     // [can] poll
     helios::fw::linkPoll(millis(), micros());  // [link] commands + heartbeats
@@ -114,12 +115,15 @@ void loop() {
     helios::fw::watchdogKick(now);  // [wdt] only here, at the end of a complete tick
     g_timing.tick(micros() - tickStartUs);
     {
-        char msg[128];
+        char msg[160];
         if (g_timing.report(now, helios::fw::watchdogLateTicks(), helios::fw::watchdogWorstGapMs(), msg, sizeof msg)) {
             if (helios::LogWriter* log = helios::fw::sdLogWriter()) log->text(micros(), msg);  // [wdt] [sd]
         }
         if (helios::fw::actuatorsI2cReport(now, msg, sizeof msg)) {
-            if (helios::LogWriter* log = helios::fw::sdLogWriter()) log->text(micros(), msg);  // [io] [sd]
+            if (helios::LogWriter* log = helios::fw::sdLogWriter()) log->text(micros(), msg);  // [io] [can] [sd]
+        }
+        if (helios::fw::sensorsReport(now, msg, sizeof msg)) {
+            if (helios::LogWriter* log = helios::fw::sdLogWriter()) log->text(micros(), msg);  // [sensors] [sd]
         }
     }
 }

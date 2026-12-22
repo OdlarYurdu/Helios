@@ -7,7 +7,8 @@ namespace {
 
 constexpr uint16_t sb(State s) { return stateBit(s); }
 
-constexpr uint16_t kAll = 0x0FFF;
+constexpr uint16_t kAll = static_cast<uint16_t>((1u << static_cast<unsigned>(State::COUNT)) - 1u);  // every state
+static_assert(static_cast<unsigned>(State::COUNT) <= 16, "Redline::states is 16 bits");
 constexpr uint16_t kMain = sb(State::Mainstage);
 constexpr uint16_t kHotRun = sb(State::Start) | sb(State::Mainstage);
 constexpr uint16_t kTanksPressed = sb(State::Pressurize) | sb(State::Chilldown) | sb(State::Ready) |
@@ -111,7 +112,7 @@ Reading readGroup(const float* value, const uint8_t* status, uint8_t group, bool
     r.valid = true;
     for (uint8_t i = 1; i < n; ++i) r.spread = std::fmax(r.spread, std::fabs(v[i] - v[0]));
     if (n == 3) r.spread = std::fmax(r.spread, std::fabs(v[2] - v[1]));
-    const float span = kChannels[g.member[0]].max - kChannels[g.member[0]].min;
+    const float span = tol.span[group] > 0 ? tol.span[group] : kChannels[g.member[0]].max - kChannels[g.member[0]].min;
     if (n == 1) {
         r.value = v[0];
     } else if (n == 2) {

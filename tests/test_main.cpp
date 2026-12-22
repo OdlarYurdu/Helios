@@ -278,6 +278,22 @@ TEST(vote_tolerance_has_a_range_floor) {
     CHECK(readGroup(v, st, grp::PT07, true, VoteTolerance{5.0f, 0.1f}).disagree);
 }
 
+// The range is the fitted sensor's (range.TAG in the limits file), not the
+// built-in one: with a 0..100 bar unit 1 % is 1 bar, not 0.1 bar.
+TEST(vote_tolerance_takes_the_range_of_the_limits_file) {
+    float v[kChannelCount] = {};
+    uint8_t st[kChannelCount] = {};
+    v[ch::PT07_1] = 3.0f;
+    v[ch::PT07_2] = 3.5f;
+    Limits l = builtInLimits();
+    CHECK(readGroup(v, st, grp::PT07, true, voteToleranceOf(l)).disagree);  // 0..10 bar: 0.1 bar
+    l.chan[ch::PT07_1].max = l.chan[ch::PT07_2].max = 100.0f;
+    CHECK(!readGroup(v, st, grp::PT07, true, voteToleranceOf(l)).disagree);
+    Sequencer seq;
+    CHECK(seq.setLimits(l));
+    CHECK(!readGroup(v, st, grp::PT07, true, seq.voteTolerance()).disagree);  // what the PCU votes with
+}
+
 // Chamber pressure: PT-28, PT-29-1, PT-29-2, 2 out of 3 by the median.
 TEST(chamber_pressure_is_the_median_of_three) {
     float v[kChannelCount] = {};
@@ -388,6 +404,30 @@ TEST(nominal_hot_fire_10s) {
     CHECK(s.loxMainClosedAt > 0 && s.fuelMainClosedAt - s.loxMainClosedAt == 200);
     s.read();
     CHECK(s.snap.value[ch::LT06] > 5.0f && s.snap.value[ch::LT09] > 5.0f);
+}
+
+// The simulator's two tanks may have different sizes (tank.lox_litres,
+// tank.fuel_litres; it took the LOX size for both): the same burn takes half
+// the percentage out of a fuel tank twice as large.
+TEST(model_tanks_have_their_own_size) {
+    float used[2][2] = {};  // [small, large fuel tank][LOX, fuel], %
+    for (int k = 0; k < 2; ++k) {
+        Stand s;
+        s.plant.setTankLitres(9.0f, k ? 18.0f : 9.0f);
+        CHECK(s.plant.tankLitres(0) == 9.0f && s.plant.tankLitres(1) == (k ? 18.0f : 9.0f));
+        CHECK(s.cmd(Cmd::SetStage, 5) == AckResult::Ok);
+        CHECK(s.toReady());
+        s.read();
+        const float lox = s.snap.value[ch::LT06], fuel = s.snap.value[ch::LT09];
+        CHECK(s.cmd(Cmd::Fire) == AckResult::Ok);
+        CHECK(s.runUntil(State::Safing, 40000));
+        s.read();
+        used[k][0] = lox - s.snap.value[ch::LT06];
+        used[k][1] = fuel - s.snap.value[ch::LT09];
+    }
+    CHECK(used[0][1] > 10.0f);
+    CHECK(std::fabs(used[1][1] - used[0][1] / 2.0f) < 1.0f);
+    CHECK(std::fabs(used[1][0] - used[0][0]) < 1.0f);
 }
 
 // Pumps at 26 krpm with impellers designed for 26 krpm: the pressure targets

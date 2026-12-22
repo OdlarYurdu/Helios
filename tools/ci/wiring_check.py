@@ -254,7 +254,8 @@ def check_teensy(nl: Netlist, rep: Report, pins, teensy):
     for name, nets in TEENSY_NETS.items():
         rep.check(name in pins and len(pins[name]) == len(nets), f"pins.h: {name} missing or of the wrong length")
         for i, want in enumerate(nets):
-            p = pins.get(name, [None] * len(nets))[i]
+            have = pins.get(name, [])
+            p = have[i] if i < len(have) else None
             got = teensy.get(p, (None, None))[1]
             idx = f"[{i}]" if len(nets) > 1 else ""
             rep.check(got == want, f"pins.h {name}{idx} = pin {p}: schematic net {got}, expected {want}")

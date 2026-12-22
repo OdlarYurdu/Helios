@@ -112,7 +112,8 @@ public:
     void line(const char* text, uint32_t nowMs, const Snapshot& snap, const BenchStatus& st);
 
     // Every millisecond: time-outs and the 'watch' printout.
-    void tick(uint32_t nowMs, const Snapshot& snap);
+    // actuatorHealth: act:: bits (A21 lost = WDT OK cannot be read).
+    void tick(uint32_t nowMs, const Snapshot& snap, uint16_t actuatorHealth);
 
     // What the outputs should do now. Give it to Actuators::update().
     ActuatorCommand command() const;

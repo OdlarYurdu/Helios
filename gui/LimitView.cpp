@@ -64,7 +64,7 @@ LimitView::Level LimitView::level(const Limits& l, const Telemetry& t, int c) {
 }
 
 const Redline* LimitView::redlineFor(const Limits& l, int c, State state, const Telemetry& t) {
-    const VoteTolerance tol{l.cfg.votePct, l.cfg.voteSpanPct};
+    const VoteTolerance tol = voteToleranceOf(l);
     const Redline* first = nullptr;
     for (uint8_t i = 0; i < l.redlineCount; ++i) {
         const Redline& r = l.redlines[i];

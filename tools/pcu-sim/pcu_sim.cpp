@@ -149,9 +149,9 @@ public:
           log_(ring_.data(), ring_.size()), rt_(seq_, sink_, logDir.isEmpty() ? nullptr : &log_), sock_(sock) {
         plant_.setReferences(limits);
         plant_.setPumpDesignKrpm(limits.cfg.pumpDesignKrpm);
-        // The model's tanks are the size the settings file says (tank.lox_litres),
+        // The model's tanks are the size the settings file says (tank.lox_litres, tank.fuel_litres),
         // so the console's burn-time estimate and the FT-14 / LT-06 check agree with it.
-        plant_.setTankLitres(limits.cfg.tankLitres[0]);
+        plant_.setTankLitres(limits.cfg.tankLitres[0], limits.cfg.tankLitres[1]);
         plant_.refill();
         rt_.setObserver(&printer_);
         rt_.seedCommandToken(QRandomGenerator::global()->generate());  // as the PCU: new every start
@@ -218,6 +218,11 @@ public:
         if (!logFile_.isOpen()) return;
         log_.padSector();
         drainLog();
+        if (!logFile_.isOpen()) return;  // drainLog() met a full disk and said so
+        // The last sectors are still in QFile's buffer: a full disk shows here.
+        if (!logFile_.flush())
+            std::printf("SD log: the end of %s is missing (disk full?): %s\n",
+                        qPrintable(QDir::toNativeSeparators(logFile_.fileName())), qPrintable(logFile_.errorString()));
         logFile_.close();
     }
 
@@ -279,8 +284,13 @@ private:
 
     void drainLog() {
         while (const uint8_t* sec = log_.frontSector()) {
-            if (logFile_.isOpen() && !plant_.fault(SimFault::SdCardMissing))
-                logFile_.write(reinterpret_cast<const char*>(sec), kLogSector);
+            if (logFile_.isOpen() && !plant_.fault(SimFault::SdCardMissing) &&
+                logFile_.write(reinterpret_cast<const char*>(sec), kLogSector) != static_cast<qint64>(kLogSector)) {
+                // As a failed card on the PCU: no log from here (sdOk() false).
+                std::printf("SD log: cannot write %s (disk full?): %s\n", qPrintable(QDir::toNativeSeparators(logFile_.fileName())),
+                            qPrintable(logFile_.errorString()));
+                logFile_.close();
+            }
             log_.popSector();
         }
     }
@@ -293,7 +303,7 @@ private:
             "  status                 state, switches, main readings\n"
             "  switch NAME on|off     estop, arm, valves, igniter (the operator box)\n"
             "  fault NAME on|off      inject a fault; 'faults' lists them\n"
-            "  tanks LITRES           tank size of the model (from tank.lox_litres, 6.6 L built in)\n"
+            "  tanks LITRES           both tank sizes of the model (from tank.*_litres, 6.6 L built in)\n"
             "  refill                 fill the tanks and the He bottle\n"
             "  quit\n"
             "Close the console during a test to see the heartbeat-loss abort.\n");
