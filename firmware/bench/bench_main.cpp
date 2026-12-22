@@ -137,7 +137,10 @@ void loop() {
 
     sensorsRead(g_snap, now);
     actuatorsFill(g_snap, now);
-    g_shell.tick(now, g_snap);
+    uint16_t health = 0;
+    uint8_t vescFault[2] = {0, 0};
+    actuatorsHealth(health, vescFault);
+    g_shell.tick(now, g_snap, health);
     actuatorsApplyCommand(now, g_shell.command(), g_snap);
     watchdogPause(g_shell.kickPaused());  // 'wdt trip' holds the kicks
     watchdogKick(now);  // only here, at the end of a complete tick

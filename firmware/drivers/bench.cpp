@@ -389,10 +389,16 @@ void BenchShell::servo(const char* w, const char* degArg, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- time ----
 
-void BenchShell::tick(uint32_t nowMs, const Snapshot& snap) {
+void BenchShell::tick(uint32_t nowMs, const Snapshot& snap, uint16_t actuatorHealth) {
     if (tripping_) {
         const uint32_t dt = nowMs - tripAt_;
-        if (!(snap.inputs & bit(in::WDT_OK))) {
+        if (actuatorHealth & act::InputsLost) {
+            // Every input reads off now, WDT OK too: that is not a trip.
+            tripping_ = false;
+            stopAll("watchdog test stopped");
+            printf("NO RESULT: A21 stopped answering, WDT OK cannot be read. Kicking again.\r\n"
+                   "Check A21 ('status'), then repeat 'wdt trip'.\r\n> ");
+        } else if (!(snap.inputs & bit(in::WDT_OK))) {
             tripping_ = false;
             stopAll("watchdog trip");
             printf("WATCHDOG TRIPPED: WDT OK off %lu ms after the last kick (A21 read; the scope on\r\n"

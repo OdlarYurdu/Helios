@@ -98,6 +98,11 @@ private:
     uint16_t lastOutputs_ = 0;
     uint32_t changedAt_[out::COUNT] = {};
     bool started_ = false;
+    // act::CanTxDropped: on from a dropped frame until none for this long.
+    static constexpr uint32_t kDropShownMs = 1000;
+    uint32_t dropsSeen_[2] = {};
+    uint32_t dropAt_[2] = {};
+    bool dropping_[2] = {};
 };
 
 }  // namespace fw

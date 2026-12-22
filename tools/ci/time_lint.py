@@ -23,6 +23,7 @@ unit Ms/Us, `since`, `now`, millis() or micros()):
       same time: a global must be std::atomic / volatile or only read with
       interrupts off; a member of a class whose methods the interrupt calls
       must be std::atomic or say why not with isr-ok: on its declaration
+  I2  noInterrupts() with no interrupts() after it in the same function
 
 Interrupt paths: functions given to attachInterrupt() and DMA callbacks
 (a parameter of type EventResponderRef) in firmware/src, followed into the
@@ -475,7 +476,12 @@ def isr_rules(files: dict[str, tuple[str, str]]) -> tuple[list[Finding], list[st
         crit = []  # noInterrupts() ... interrupts()
         for m in re.finditer(r"\bnoInterrupts\s*\(\s*\)", code):
             e = re.compile(r"(?<!no)\binterrupts\s*\(\s*\)").search(code, m.end())
-            crit.append((m.start(), e.end() if e else len(code)))
+            end = code.find("\n}", m.end())  # the function's closing brace (column 0)
+            if not e or (0 <= end < e.start()):  # one in a later function does not count
+                found.append(Finding(p, line_of(code, m.start()), "I2",
+                                     "noInterrupts() with no interrupts() after it in the function"))
+                continue
+            crit.append((m.start(), e.end()))
         for name, (lo, hi) in spans:
             b = code[lo:hi]
             notes.append(f"{p}:{line_of(code, lo)}: interrupt entry {name}()")
@@ -667,6 +673,7 @@ MUTATIONS = [
     ("firmware/drivers/adc_scheduler.h", "std::atomic<uint32_t> lastEdgeUs_{0};", "uint32_t lastEdgeUs_ = 0;", "I1"),
     ("firmware/drivers/ad7606.h", "std::atomic<bool> busy_{false};", "bool busy_ = false;", "I1"),
     ("firmware/src/actuators_teensy.cpp", "    noInterrupts();\n", "    // noInterrupts();\n", "I1"),
+    ("firmware/src/actuators_teensy.cpp", "    interrupts();\n", "    // interrupts();\n", "I2"),
 ]
 
 

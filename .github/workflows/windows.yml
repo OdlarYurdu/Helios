@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write  # only used to attach the zip to a release on a v* tag
+  contents: read  # only the release job below may write
 
 jobs:
   windows:
@@ -22,7 +22,9 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Install Qt 6
-        uses: jurplel/install-qt-action@v4
+        # Not GitHub's own: pinned to a commit (v4 on 21 Dec 2026), so a moved
+        # tag cannot change what the release is built with.
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06
         with:
           version: '6.8.3'
           arch: win64_msvc2022_64
@@ -72,8 +74,35 @@ jobs:
           path: HELIOS1-windows
           retention-days: 30
 
+      - uses: actions/upload-artifact@v6
+        with:
+          name: HELIOS1-windows-zip
+          path: HELIOS1-windows.zip
+          retention-days: 7
+
+  release:
+    # The only job with write access: it runs no code of the build, it only
+    # attaches the zip. Started by hand (workflow_dispatch) it does everything
+    # but the upload, so it can be tried before a release.
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: HELIOS1-windows-zip
+      - name: Check the zip and the access to releases
+        run: |
+          unzip -tq HELIOS1-windows.zip
+          gh release list --limit 1
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v3
-        with:
-          files: HELIOS1-windows.zip
+        run: |
+          gh release view "$TAG" > /dev/null || gh release create "$TAG" --verify-tag --title "$TAG" --notes ""
+          gh release upload "$TAG" HELIOS1-windows.zip --clobber

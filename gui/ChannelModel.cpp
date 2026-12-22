@@ -56,7 +56,7 @@ QVariant ChannelModel::data(const QModelIndex& index, int role) const {
     const uint8_t nom = have_ && ok && nom_ ? nom_[r] : static_cast<uint8_t>(NomNone);
     const bool offNominal = nom == NomLow || nom == NomHigh;
     const int grp = groupOf(static_cast<uint8_t>(r));
-    const VoteTolerance tol = limits_ ? VoteTolerance{limits_->cfg.votePct, limits_->cfg.voteSpanPct} : VoteTolerance{};
+    const VoteTolerance tol = limits_ ? voteToleranceOf(*limits_) : VoteTolerance{};
     const bool pcuWarns = have_ && grp != kNoGroup && (t_.groupWarn >> grp) & 1u;
     auto nominalText = [&]() {
         if (setup.nomStates == 0) return QStringLiteral("—");

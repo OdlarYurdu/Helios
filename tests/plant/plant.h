@@ -35,8 +35,9 @@ public:
 
     // Usable volume of each propellant tank. Default 6.6 L (ELEC-002: LT-06,
     // LT-09 range); a larger value shows a run with more propellant.
-    void setTankLitres(float litres) { tankLitres_ = litres; }
-    float tankLitres() const { return tankLitres_; }
+    void setTankLitres(float litres) { tankLitres_[0] = tankLitres_[1] = litres; }
+    void setTankLitres(float lox, float fuel) { tankLitres_[0] = lox; tankLitres_[1] = fuel; }
+    float tankLitres(int tank = 0) const { return tankLitres_[tank & 1]; }  // 0 = LOX, 1 = fuel
 
     // Ground crew refills both tanks and the helium bottle (the simulator
     // calls this when the stand returns to SAFE, so every run starts full).
@@ -81,7 +82,7 @@ private:
     float heBar_ = 300.0f;
     float loxTank_ = 0.0f, fuelTank_ = 0.0f;  // bar(g)
     float loxLevel_ = 92.0f, fuelLevel_ = 92.0f;  // % of tankLitres_
-    float tankLitres_ = 6.6f;
+    float tankLitres_[2] = {6.6f, 6.6f};      // LOX, fuel
     float loxInletC_ = 15.0f, loxInjC_ = 15.0f;
     float rpm_[2] = {0, 0};                    // krpm
     float designKrpm_ = SequencerConfig{}.pumpDesignKrpm;

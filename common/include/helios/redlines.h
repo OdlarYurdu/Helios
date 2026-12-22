@@ -67,6 +67,9 @@ struct Reading {
 struct VoteTolerance {
     float pct = 5.0f;
     float spanPct = 1.0f;
+    // Sensor range (max - min) of each group from range.TAG of the limits
+    // file; 0 = the built-in range. Filled by voteToleranceOf (limits.h).
+    float span[kGroupCount] = {};
 };
 
 // Voting rule ("HELIOS 1 — Electronics: sensors and communication" §5,

@@ -65,6 +65,7 @@ constexpr int kAdcCount = 5;   // S1..S5
 constexpr int kRtdCount = 7;   // R.0..R.6
 constexpr int kTcCount = 8;    // T.0..T.7
 constexpr int kLcCount = 3;    // L.0..L.2
+constexpr uint8_t kSlowCount = kRtdCount + kTcCount + kLcCount;  // readSlow()'s round: RTDs, TCs, load cells
 constexpr int kDynCount = 8;   // D.0..D.7 (D.6, D.7: IEPE bias read-back)
 
 // How one input becomes an engineering value.
@@ -144,6 +145,10 @@ struct FrontendConfig {
     uint16_t rmsWindowMs = 50;
     uint16_t slowPeriodMs = 4;      // one RTD/TC/load cell chip this often (18 chips -> 72 ms round)
     uint16_t retryPeriodMs = 1000;  // re-run begin() on a chip that is not ready
+    // After begin() a slow chip is not read for this long: until its first
+    // conversion it answers 0 without an error (MAX31856 at 50 Hz: up to
+    // ~190 ms, MAX31865 ~70 ms, ADS1220 at 20 SPS 50 ms).
+    uint16_t slowFirstMs = 250;
 };
 
 class SensorFrontend {
@@ -238,7 +243,7 @@ private:
     void addRms(Acc& a, double v, uint32_t window);
     uint8_t readyMask() const;
     void readSlow(uint32_t nowMs);
-    void beginRtd(int i);
+    void beginSlow(uint8_t k, uint32_t nowMs);
     uint32_t nowUs(uint32_t nowMs) const { return hw_.clock ? hw_.clock->micros() : nowMs * 1000u; }
     void conditionAdc(uint8_t c, float volts, Snapshot& snap) const;
 
@@ -270,6 +275,12 @@ private:
     uint32_t lastRetryMs_ = 0;
     uint32_t lastSlowMs_ = 0;
     uint8_t slowNext_ = 0;
+    bool slowSettling_[kSlowCount] = {};     // set up, first conversion not awaited yet
+    uint32_t slowBeganMs_[kSlowCount] = {};
+    // ADS131M08 (sinc3): the first two results after a SYNC are not settled
+    // and the chip sends them all the same.
+    static constexpr uint8_t kAdcSettleFrames = 2;
+    uint8_t adcSettle_[kAdcCount] = {};
 };
 
 }  // namespace helios::fw

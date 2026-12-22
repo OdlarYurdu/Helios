@@ -130,8 +130,8 @@ void Plant::step(uint32_t dtMs, uint16_t commanded, const float pumpCmd[2], cons
     const float fuelPump = (kNominalFlow - kTankHeadFlow) * rpm_[1] / designKrpm_ * flowAtRise(kFuelRiseBar, rs);
     qLox_ = loxPath * (loxTankHead + loxPump) + chill;
     qFuel_ = fuelPath * (fuelTankHead + fuelPump);
-    loxLevel_ = std::max(0.0f, loxLevel_ - qLox_ / tankLitres_ * 100.0f * dt);
-    fuelLevel_ = std::max(0.0f, fuelLevel_ - qFuel_ / tankLitres_ * 100.0f * dt);
+    loxLevel_ = std::max(0.0f, loxLevel_ - qLox_ / tankLitres_[0] * 100.0f * dt);
+    fuelLevel_ = std::max(0.0f, fuelLevel_ - qFuel_ / tankLitres_[1] * 100.0f * dt);
 
     // LOX side temperatures: cold while LOX flows, warms slowly otherwise.
     if (qLox_ > 0.01f) lag(loxInletC_, -183.0f, 8.0f, dt);

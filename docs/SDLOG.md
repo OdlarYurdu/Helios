@@ -51,11 +51,18 @@ changed, so the decoder reads **only format 4**: decode older logs with the
 - After a failure the logger closes the file once, in SAFE or SAFING with
   every output off, so what was written before the failure can be read.
 - Every 10 s a text record gives the loop timing (since v0.9.11), e.g.
-  `timing: tick max 412 us, sd max 1830 us; since boot 0 late ticks, worst gap 1 ms`:
-  the longest 1 ms tick and the longest SD service call of the last 10 s,
+  `timing: tick max 412 us, loop max 2010 us, sd max 1830 us; since boot 0 late ticks, worst gap 1 ms`:
+  the longest 1 ms tick, the longest pass of the whole loop (with the
+  Ethernet, the slow sensor chips and the SD card; since v0.10.1) and the
+  longest SD service call of the last 10 s,
   and from the watchdog kick the ticks more than 3 ms apart and the longest
   gap since boot. An *sd max* near 50 000 us is close to the watchdog
   (57 ms): try another card. Bench check (OPEN_ITEMS 5).
+- Other text records, only when there is something to say (since v0.10.1):
+  `eth: cable up` / `eth: cable link lost …` / `eth: no link since boot …` and `eth: begin failed …`;
+  `can: N received VESC frames lost …`; `adc: N AFE frames and N AD7606 frames
+  lost in 10 s …`; `SPI1 lost: …` when a DMA interrupt never came (AFE, RTD,
+  thermocouple and load cell channels are *No data* until a restart).
 - At boot the first text records say why the Teensy restarted (since
   v0.9.25), from the chip's reset status register: `boot: SRSR 001`,
   `reset: power-on` (normal), or `reset: crash (fault, auto reboot)`,

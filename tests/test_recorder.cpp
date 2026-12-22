@@ -169,6 +169,25 @@ TEST(the_event_log_goes_to_a_text_file_at_once) {
     CHECK(l.size() == 2 && l[0] == QStringLiteral("2026-12-12 11:02:03.123  WARNING  LINK DOWN"));
 }
 
+// The text copy of the event log failed without a word: a full disk or a
+// folder that cannot be written left no file and no message.
+TEST(an_event_log_that_cannot_be_written_is_reported_once) {
+    QTemporaryDir dir;
+    QFile blocker(QDir(dir.path()).filePath(QStringLiteral("not-a-folder")));
+    CHECK(blocker.open(QIODevice::WriteOnly));
+    blocker.close();
+    const QString folder = QDir(blocker.fileName()).filePath(QStringLiteral("rec"));
+    Recorder rec(folder);
+    const auto say = [&rec](const char* text) {
+        return rec.event(QStringLiteral("2026-12-21 11:02:03.123"), QStringLiteral("INFO"), QString::fromUtf8(text)).error;
+    };
+    CHECK(say("one").contains(QStringLiteral("event log")));
+    CHECK(say("two").isEmpty());  // said once
+    CHECK(QFile::remove(blocker.fileName()));  // the folder can be made now
+    CHECK(say("three").isEmpty());
+    CHECK(lines(rec.eventsFileName()).size() == 1);
+}
+
 TEST(a_folder_that_cannot_be_written_is_reported) {
     QTemporaryDir dir;
     QFile blocker(QDir(dir.path()).filePath(QStringLiteral("not-a-folder")));

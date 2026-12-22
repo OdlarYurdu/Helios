@@ -95,6 +95,16 @@ slow transfer starts its burst as soon as the bus is free. If both DRDY
 lines are dead (no edge for 2 ms), `service()` from `loop()` reads a burst
 every 250 µs instead.
 
+If the interrupt of a DMA transfer never comes, the wait for the bus ends
+after 2 ms (`AdcScheduler::kStuckUs`; a frame takes 13 µs): SPI1 is given up
+until a restart, its channels go *Stale* and the 1 kHz loop runs on. Without
+that end the loop would hang and the watchdog would cut every output.
+
+After `begin()` (power-on or a chip that lost its configuration) a slow chip
+is first read after 250 ms (`FrontendConfig::slowFirstMs`): before that its
+result register holds no conversion. After a SYNC the first two frames of an
+ADS131M08 are dropped (`kAdcSettleFrames`): its filter has not settled yet.
+
 The AD7606 runs on its own SPI0: CONVST at 20 kHz from a PWM pin (28), the BUSY
 falling edge (pin 9) reads the 8 channels.
 

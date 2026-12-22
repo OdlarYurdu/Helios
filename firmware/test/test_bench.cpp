@@ -68,7 +68,7 @@ struct Bench {
     void run(uint32_t n) {
         for (uint32_t i = 0; i < n; ++i) {
             ++ms;
-            shell.tick(ms, snap);
+            shell.tick(ms, snap, st.actuatorHealth);
             act.update(ms, shell.command(), snap);
         }
     }
@@ -329,6 +329,20 @@ TEST(wdt_trip_fails_without_a_trip_and_needs_a20_a21) {
     b.st.actuatorHealth = 0;
     b.type("wdt frob");
     CHECK(b.text.has("usage: wdt"));
+}
+
+// A21 lost during the test: every input reads off, WDT OK too. That was told as
+// "WATCHDOG TRIPPED", a passed test of a latch nobody had seen trip.
+TEST(wdt_trip_gives_no_result_when_a21_is_lost) {
+    Bench b;
+    b.type("wdt trip");
+    b.run(20);
+    CHECK(b.shell.kickPaused());
+    b.st.actuatorHealth = act::InputsLost;
+    b.snap.inputs = 0;
+    b.run(1);
+    CHECK(!b.shell.kickPaused());
+    CHECK(b.text.has("NO RESULT") && !b.text.has("TRIPPED"));
 }
 
 TEST(line_reader_handles_cr_lf_and_backspace) {

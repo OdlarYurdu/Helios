@@ -11,6 +11,7 @@
 
 #include "helios/channels.h"
 #include "helios/crc32.h"
+#include "helios/protocol.h"
 
 namespace helios {
 namespace {
@@ -212,6 +213,7 @@ const Key kKeys[] = {
     {"Network", "net.pcu_ip", Kind::IP4, OFF(pcuIp), 0, 0,
      "PCU address on the fiber link. The UDP ports are fixed: PCU 5005, console 5006."},
 };
+static_assert(sizeof(kKeys) / sizeof(kKeys[0]) <= kLimitsMaxKeys, "the limits pages carry kLimitsMaxKeys keys (protocol.h)");
 // clang-format on
 #undef OFF
 
@@ -540,6 +542,17 @@ const NominalBand kNominalBands[] = {
 };
 // clang-format on
 const size_t kNominalBandCount = sizeof(kNominalBands) / sizeof(kNominalBands[0]);
+
+VoteTolerance voteToleranceOf(const SequencerConfig& cfg, const ChannelSetup (&chan)[kChannelCount]) {
+    VoteTolerance t;
+    t.pct = cfg.votePct;
+    t.spanPct = cfg.voteSpanPct;
+    for (uint8_t g = 0; g < kGroupCount; ++g) {
+        const ChannelSetup& c = chan[kGroups[g].member[0]];
+        t.span[g] = c.max - c.min;
+    }
+    return t;
+}
 
 ChannelSetup builtInChannel(uint8_t channel) {
     ChannelSetup c;

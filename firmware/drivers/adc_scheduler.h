@@ -50,6 +50,7 @@ public:
     static constexpr uint32_t kPeriodUs = 250;  // 4 kSPS
     static constexpr uint32_t kMinGapUs = 125;  // two edges closer than this = one conversion
     static constexpr uint32_t kStallUs = 2000;  // no DRDY this long -> service() reads
+    static constexpr uint32_t kStuckUs = 2000;  // a burst (~70 µs) not done after this long: its interrupt is lost
 
     struct Frame {
         uint8_t chip;
@@ -63,9 +64,10 @@ public:
     uint8_t enabled() const { return enabled_.load(); }
 
     // start(): accept interrupts. stop(): refuse new bursts and wait for the
-    // one in flight to finish, so the caller may use the bus directly.
+    // one in flight to finish, so the caller may use the bus directly. false:
+    // the bus is stuck (below), leave it alone.
     void start(uint32_t nowUs = 0);
-    void stop();
+    bool stop();
     bool running() const { return running_.load(); }
 
     // Interrupt side. line: 0 = DRDY_S (AFE-S1), 1 = DRDY_S2 (AFE-S2).
@@ -75,8 +77,15 @@ public:
     // loop() side: slow chips on the same bus. lockBus() waits for a burst
     // in flight to finish and keeps new ones off the bus until unlockBus().
     // While the scheduler is stopped the bus is the caller's anyway.
-    void lockBus();
+    // false: the bus is stuck, no transfer.
+    bool lockBus();
     void unlockBus();
+
+    // A burst never finished (its DMA interrupt is lost). Nothing uses SPI1
+    // again until a restart: every channel on it goes stale, so a running
+    // test aborts in order (no healthy sensor) and ARM is refused. Waiting
+    // for the interrupt without a limit ended in the watchdog instead.
+    bool stuck() const { return stuck_.load(); }
 
     // loop() side: reads a burst itself when no DRDY came for kStallUs.
     void service(uint32_t nowUs);
@@ -98,6 +107,7 @@ private:
     void runPending();
     bool startBurst();
     bool startFrom(uint8_t first);
+    bool waited(uint32_t sinceUs);
 
     AsyncSpiBus& bus_;
     uint8_t tx_[Ads131m08::kFrameBytes];
@@ -107,6 +117,7 @@ private:
     std::atomic<uint8_t> owner_{kIdle};
     std::atomic<bool> running_{false};
     std::atomic<bool> pending_{false};
+    std::atomic<bool> stuck_{false};
     std::atomic<uint8_t> enabled_{0};
     std::atomic<uint32_t> lastEdgeUs_{0};
     std::atomic<uint32_t> lastPollUs_{0};
@@ -129,7 +140,10 @@ class SharedSpiDevice : public SpiDevice {
 public:
     SharedSpiDevice(SpiDevice& chip, AdcScheduler& scheduler) : chip_(chip), sched_(scheduler) {}
     void transfer(const uint8_t* tx, uint8_t* rx, size_t n) override {
-        sched_.lockBus();
+        if (!sched_.lockBus()) {
+            for (size_t i = 0; i < n; ++i) rx[i] = 0;  // as a chip that does not answer
+            return;
+        }
         chip_.transfer(tx, rx, n);
         sched_.unlockBus();
     }

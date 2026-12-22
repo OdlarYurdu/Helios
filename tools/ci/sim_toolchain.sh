@@ -56,6 +56,9 @@ if [ -x "$build/helios1-ground" ]; then
 fi
 
 # The log viewer reads the same SD log: it must name the hot abort and its reason.
+if [ -n "${CI:-}" ] && ! [ -x "$build/helios1-viewer" -a -x "$build/helios1-ground" ]; then
+    echo "FAILED  no console or viewer in $build: their checks would be skipped"; exit 1
+fi
 if [ -x "$build/helios1-viewer" ]; then
     hlog=$(ls "$work/hbloss/logs"/LOG*.H1L | tail -1)
     QT_QPA_PLATFORM=offscreen "$build/helios1-viewer" --check "$hlog" > "$work/hbloss/viewer.txt"

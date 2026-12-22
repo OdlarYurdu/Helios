@@ -30,7 +30,7 @@ Type `help`. When the bench work is done, flash the PCU firmware again:
 | `pump 1 2.5` | Pump 1 (LOX) or 2 (fuel) at up to 3 krpm; `pump 1 0` stops |
 | `servo 1 -4` / `servo 1 off` | TVC servo 1 or 2 to an angle, ±10° at most |
 | `wdt` | Watchdog latch U9 (WDT OK on = armed, off = tripped) and the kick counters |
-| `wdt trip` | Stops kicking U3 until the latch trips (or 500 ms: FAIL), then kicks again and switches everything off. Watchdog trip test, ELEC-002 §7.5 step 7 |
+| `wdt trip` | Stops kicking U3 until the latch trips (or 500 ms: FAIL), then kicks again and switches everything off. Watchdog trip test, ELEC-002 §7.5 step 7. **NO RESULT**: A21 stopped answering, so the latch could not be read: repair A21 and repeat |
 | `stop` or an empty line | Everything off at once (also cancels a running `wdt trip`) |
 
 ## Safety rules (built in, tested on the PC)

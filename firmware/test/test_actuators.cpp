@@ -267,6 +267,30 @@ TEST(vesc_command_stream_and_timeout) {
     CHECK(d.status().txDropped > 0);
 }
 
+// "CAN frame dropped" says what the bus does now, not what it did once since
+// power-on: it goes off again 1 s after the last dropped frame.
+TEST(can_drop_flag_clears_when_the_bus_takes_frames_again) {
+    FakeCan can1, can2;
+    FakePwm pwm;
+    FakePort port;
+    Actuators act(can1, can2, pwm, port);
+    const Snapshot snap;
+    ActuatorCommand cmd;
+    uint32_t t = 0xFFFFFE00u;  // across the millis() wrap
+    auto run = [&](int n) { for (int i = 0; i < n; ++i) act.update(++t, cmd, snap); };
+    run(100);
+    CHECK(!(act.health() & act::CanTxDropped));
+    can2.full = true;
+    run(50);
+    CHECK(act.health() & act::CanTxDropped);
+    can2.full = false;
+    run(900);
+    CHECK(act.health() & act::CanTxDropped);
+    run(200);
+    CHECK(!(act.health() & act::CanTxDropped));
+    CHECK(act.vesc(1).txDropped > 0);  // the count stays
+}
+
 TEST(vesc_fault_poll_round_trip) {
     FakeCan bus;
     VescDriver d(bus);  // id 1, ours 100

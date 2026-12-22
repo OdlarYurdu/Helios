@@ -148,7 +148,7 @@ public:
     // Redundant sensors that disagree (vote.warn_ms): any group, and a bit per group.
     bool pairWarning() const { return groupWarn_ != 0; }
     uint32_t groupWarnings() const { return groupWarn_; }
-    VoteTolerance voteTolerance() const { return VoteTolerance{cfg_.votePct, cfg_.voteSpanPct}; }
+    const VoteTolerance& voteTolerance() const { return voteTol_; }
     bool prechargeDone() const { return precharge_[0].done && precharge_[1].done; }
     const SequencerConfig& config() const { return cfg_; }
 
@@ -188,6 +188,7 @@ private:
     void reportBypass();
 
     SequencerConfig cfg_;
+    VoteTolerance voteTol_;  // of cfg_ and chan_
     Redline redlines_[kMaxRedlines] = {};
     uint8_t redlineCount_ = 0;
     // Sensor ranges and nominal bands: not used here, kept so that limits()

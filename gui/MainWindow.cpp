@@ -825,7 +825,7 @@ void MainWindow::onTelemetry(const Telemetry& t, quint32 pcuMs) {
         fillRedlineTable(l);
         panel_->setLimits(l);
         channels_.setLimits(l);
-        schematic_->setVoteTolerance(l ? VoteTolerance{l->cfg.votePct, l->cfg.voteSpanPct} : VoteTolerance{});
+        schematic_->setVoteTolerance(l ? voteToleranceOf(*l) : VoteTolerance{});
     }
     checkActuators(t, first);
     // The PCU stopped hearing our heartbeat while its telemetry still comes in.
@@ -1016,8 +1016,10 @@ void MainWindow::log(const QString& text, const QString& color, Level level) {
     // The whole event log also goes to a text file (not in a replay).
     if (!replay_) {
         static const char* const kLevelNames[] = {"INFO", "COMMAND", "WARNING", "ERROR", "ABORT"};
-        recorder_.event(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")),
-                        QString::fromLatin1(kLevelNames[level]), text);
+        const Recorder::Change c = recorder_.event(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")),
+                                                   QString::fromLatin1(kLevelNames[level]), text);
+        // Said once per failure, so this call does not come back here again.
+        if (!c.error.isEmpty()) log(QStringLiteral("CANNOT RECORD: %1").arg(c.error), QStringLiteral("#ff8a80"), Error);
     }
     if (level >= logFilter_->currentData().toInt()) appendLogLine(html);
 
@@ -1096,7 +1098,7 @@ void MainWindow::newAbort(const Telemetry& t, State before, double now) {
         if (g == kNoGroup) {
             a.valueText = valueOf(c);
         } else {
-            const VoteTolerance tol = known_ ? VoteTolerance{known_->cfg.votePct, known_->cfg.voteSpanPct} : VoteTolerance{};
+            const VoteTolerance tol = known_ ? voteToleranceOf(*known_) : VoteTolerance{};
             a.valueText = fmt::groupText(g, t, tol);
         }
         if (a.reason == AbortReason::Redline) {

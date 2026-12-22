@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <map>
 
 #include "../gui/Format.h"
 #include "helios/io.h"
@@ -272,6 +273,11 @@ struct LogData::Analyzer {
     std::vector<int> limitMap;       // redline index of the current set -> limitUse
     bool afterOverrun = false;      // records were lost just before the next sample
     int overrunFinding = -1;        // the "records lost" finding the next loss may join
+    struct Refusal {
+        size_t finding = 0;
+        QString why;  // of the first one
+    };
+    std::map<std::pair<int, int>, Refusal> refused;  // (command, answer): the finding the next one may join
     uint64_t overrunRecords = 0;    // records lost in that finding
     double pcSum = 0;
     uint64_t pcN = 0;
@@ -327,12 +333,14 @@ struct LogData::Analyzer {
     }
     void addEvent(double t, EventRow::Kind k, Severity s, const QString& text) { d.events.push_back({t, k, s, text}); }
 
-    VoteTolerance tol() const { return VoteTolerance{lim->cfg.votePct, lim->cfg.voteSpanPct}; }
+    VoteTolerance tolerance = voteToleranceOf(builtIn);  // of *lim; every sample asks for it
+    const VoteTolerance& tol() const { return tolerance; }
 
     // ------------------------------------------------------------ limits
     void useLimits(const Limits& l, double t) {
         d.limits = l;
         lim = &d.limits;
+        tolerance = voteToleranceOf(l);
         limitMap.assign(l.redlineCount, -1);
         for (uint8_t i = 0; i < l.redlineCount && i < kMaxRedlines; ++i) {
             const Redline& r = l.redlines[i];
@@ -673,7 +681,10 @@ struct LogData::Analyzer {
                                                             a.channel >= 0 ? QStringLiteral(" [%1]").arg(fmt::channelLabel(a.channel)) : QString()));
         }
 
-        // Channel statistics and sensor faults.
+        // Channel statistics and sensor faults. Means are over time: the PCU logs
+        // SAFE at 50 Hz and a test at 1 kHz, so a mean over samples would count
+        // a second of the test 20 times.
+        const double weight = std::max(dt, 1e-6);  // a single sample has a mean too
         for (int c = 0; c < kChannelCount; ++c) {
             ChannelStats& st = d.stats[static_cast<size_t>(c)];
             const uint8_t status = s.status[c];
@@ -684,13 +695,15 @@ struct LogData::Analyzer {
                 if (!st.n) st.min = st.max = val;
                 st.min = std::min(st.min, val);
                 st.max = std::max(st.max, val);
-                st.sum += val;
+                st.sum += val * weight;
+                st.sumT += weight;
                 ++st.n;
                 if (hot) {
                     if (!st.hotN) st.hotMin = st.hotMax = val;
                     st.hotMin = std::min(st.hotMin, val);
                     st.hotMax = std::max(st.hotMax, val);
-                    st.hotSum += val;
+                    st.hotSum += val * weight;
+                    st.hotSumT += weight;
                     ++st.hotN;
                 }
             }
@@ -1223,10 +1236,22 @@ bool LogData::loadSdLog(Analyzer& a, QString* error, const std::function<bool(in
                         const QString red = a.havePrev ? redChecks(a.prev.checks) : QString();
                         if (c.result == AckResult::Interlock && !red.isEmpty())
                             why += QStringLiteral(" Red on the go/no-go list then: %1.").arg(red);
-                        a.addFinding(Severity::Warning, Category::Command, sec, -1,
-                                     QStringLiteral("PCU refused %1: %2").arg(QString::fromUtf8(cmdName(c.cmd.cmd)),
-                                                                              QString::fromUtf8(ackResultText(c.result))),
-                                     why);
+                        // The same refusal again and again (a button held, a script): one problem with a count.
+                        const auto key = std::make_pair(static_cast<int>(c.cmd.cmd), static_cast<int>(c.result));
+                        const auto it = a.refused.find(key);
+                        Finding* last = it != a.refused.end() ? &findings[it->second.finding] : nullptr;
+                        if (last && sec - last->tEnd <= kMergeGapS) {
+                            ++last->count;
+                            last->tEnd = sec;
+                            last->detail = QStringLiteral("%1 Refused %2 times until %3.")
+                                               .arg(it->second.why).arg(last->count).arg(timeText(sec));
+                        } else {
+                            a.addFinding(Severity::Warning, Category::Command, sec, -1,
+                                         QStringLiteral("PCU refused %1: %2").arg(QString::fromUtf8(cmdName(c.cmd.cmd)),
+                                                                                  QString::fromUtf8(ackResultText(c.result))),
+                                         why, sec);
+                            a.refused[key] = {findings.size() - 1, why};
+                        }
                     }
                     break;
                 }

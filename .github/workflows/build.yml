@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   linux:
     runs-on: ubuntu-24.04
@@ -135,7 +138,8 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install PlatformIO
-        run: pip install platformio
+        # Pinned like the platform and the libraries in platformio.ini.
+        run: pip install platformio==6.2.0
       - name: Build PCU firmware
         shell: bash
         run: cd firmware && pio run -e teensy41 2>&1 | tee ../teensy41.txt

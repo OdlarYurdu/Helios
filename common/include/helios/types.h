@@ -172,7 +172,7 @@ enum : uint16_t {
     Tvc2NoFeedback = 1u << 7,
     LoxMainMismatch = 1u << 8,  // ZSO/ZSC-10 disagree with the V10 command
     FuelMainMismatch = 1u << 9, // ZSO/ZSC-15 disagree with the V15 command
-    CanTxDropped = 1u << 10,    // a CAN frame to a VESC could not be queued
+    CanTxDropped = 1u << 10,    // a CAN frame to a VESC could not be queued in the last second
     OutputsLost = 1u << 11,     // A20 output expander not answering: DO_EN dropped
     InputsLost = 1u << 12,      // A21 input expander not answering: inputs read as off
     OutputOpenLoad = 1u << 13,  // an output is on but draws no current (coil open, wire off)

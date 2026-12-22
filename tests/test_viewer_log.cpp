@@ -455,6 +455,60 @@ TEST(gaps_in_safe_are_by_design_gaps_outside_safe_are_a_late_loop) {
     CHECK(f && f->count == 1);
 }
 
+// SAFE is logged at 50 Hz, a test at 1 kHz: a mean over the samples counted a
+// second of the test 20 times.
+TEST(channel_means_are_over_time_not_over_samples) {
+    std::vector<uint8_t> ring(16 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0007u), 0);
+    const auto put = [&](uint32_t tick, State s, float bar) {
+        Telemetry t = quiet(s);
+        t.status[ch::PT04] = static_cast<uint8_t>(ChannelStatus::Ok);
+        t.value[ch::PT04] = bar;
+        CHECK(w.sample(tick * 1000u, tick, t));
+        card.drain(w);
+    };
+    uint32_t tick = 0;
+    for (; tick <= 3000; tick += 20) put(tick, State::Safe, 0.0f);          // 3 s at 0 bar
+    for (tick = 3001; tick <= 4000; ++tick) put(tick, State::Armed, 4.0f);  // 1 s at 4 bar
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    const viewer::ChannelStats& st = l.d.stats[ch::PT04];
+    CHECK(std::fabs(st.mean() - 1.0) < 0.02);
+    CHECK(st.min == 0.0f && st.max == 4.0f);
+}
+
+// A held button or a script: 200 refusals a few ms apart are one problem with a
+// count, not 200 problems.
+TEST(the_same_refusal_again_and_again_is_one_problem) {
+    std::vector<uint8_t> ring(16 * kLogSector);
+    LogWriter w(ring.data(), ring.size());
+    Card card;
+    w.begin(makeHeader(0x55AA0008u), 0);
+    for (uint32_t tick = 0; tick <= 8000; tick += 20) {
+        CHECK(w.sample(tick * 1000u, tick, quiet(State::Safe)));
+        if (tick < 4000 || tick == 7000) {  // 200 in 4 s, one 3 s later
+            LogCommand c;
+            c.seq = tick;
+            c.cmd = Command{Cmd::Fire, 0, 0};
+            c.result = AckResult::WrongState;
+            CHECK(w.command(tick * 1000u + 500u, c));
+        }
+        card.drain(w);
+    }
+    card.close(w);
+    Loaded l(card.bytes);
+    CHECK(l.ok);
+    std::vector<const Finding*> refused;
+    for (const auto& f : l.d.findings)
+        if (f.title.contains(QStringLiteral("PCU refused FIRE"))) refused.push_back(&f);
+    CHECK(refused.size() == 2);
+    CHECK(refused.size() == 2 && refused[0]->count == 200 && refused[1]->count == 1);
+    CHECK(!refused.empty() && refused[0]->detail.contains(QStringLiteral("200 times")));
+}
+
 TEST(a_welded_contactor_is_a_critical_problem) {
     std::vector<uint8_t> ring(16 * kLogSector);
     LogWriter w(ring.data(), ring.size());

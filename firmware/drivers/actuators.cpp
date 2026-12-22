@@ -89,7 +89,14 @@ void Actuators::update(uint32_t nowMs, const ActuatorCommand& cmd, const Snapsho
         const VescStatus& st = vesc_[i].status();
         if (!st.online) h = static_cast<uint16_t>(h | (i ? act::Vesc2Offline : act::Vesc1Offline));
         if (st.fault) h = static_cast<uint16_t>(h | (i ? act::Vesc2Fault : act::Vesc1Fault));
-        if (st.txDropped) h |= act::CanTxDropped;
+        if (st.txDropped != dropsSeen_[i]) {
+            dropsSeen_[i] = st.txDropped;
+            dropAt_[i] = nowMs;
+            dropping_[i] = true;
+        } else if (dropping_[i] && nowMs - dropAt_[i] >= kDropShownMs) {
+            dropping_[i] = false;  // the bus takes frames again
+        }
+        if (dropping_[i]) h |= act::CanTxDropped;
     }
 
     const uint8_t fbCh[2] = {ch::ZT40_1, ch::ZT40_2};

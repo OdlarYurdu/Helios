@@ -177,6 +177,8 @@ bool LogWriter::padSector() {
 
 bool LogWriter::sample(uint32_t tUs, uint32_t tickMs, const Telemetry& t) {
     uint8_t p[512];
+    // Too small would drop every sample at run time without a word.
+    static_assert(49 + 5 * kChannelCount <= sizeof p, "a sample does not fit: make p larger");
     Out w(p, sizeof p);
     w.u32(tickMs);
     w.u8(static_cast<uint8_t>(t.state));

@@ -39,7 +39,9 @@ public:
     }
     bool read(CanFrame& f) override {
         CAN_message_t m;
-        if (!can_.read(m)) return false;
+        // Not can_.read(): it looks in the FIFO only every other time, at
+        // random, so "nothing" does not mean empty and frames pile up.
+        if (can_.readFIFO(m) != 1) return false;
         f.id = m.id;
         f.extended = m.flags.extended;
         f.len = m.len > 8 ? 8 : m.len;
@@ -254,7 +256,7 @@ void actuatorsHealth(uint16_t& bits, uint8_t vescFault[2]) {
 const Actuators& actuators() { return *g_act; }
 
 bool actuatorsI2cReport(uint32_t nowMs, char* out, size_t cap) {
-    static uint32_t lastMs = 0, lastFailures = 0, lastNacks = 0;
+    static uint32_t lastMs = 0, lastFailures = 0, lastNacks = 0, lastCanDropped = 0;
     static bool started = false;
     static bool senseLost[2] = {false, false};
     if (!started) {
@@ -266,6 +268,12 @@ bool actuatorsI2cReport(uint32_t nowMs, char* out, size_t cap) {
         senseLost[i] = !senseLost[i];
         std::snprintf(out, cap, "A20: current read-back of OUT%d-%d %s", 8 * i, 8 * i + 7,
                       senseLost[i] ? "lost (ADS7828): no open-load or fault report" : "back");
+        return true;
+    }
+    if (g_hub.dropped() != lastCanDropped) {
+        std::snprintf(out, cap, "can: %lu received VESC frames lost (queue full)",
+                      static_cast<unsigned long>(g_hub.dropped() - lastCanDropped));
+        lastCanDropped = g_hub.dropped();
         return true;
     }
     if (nowMs - lastMs < 10000) return false;

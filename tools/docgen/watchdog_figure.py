@@ -12,7 +12,7 @@ OUT = pathlib.Path(__file__).resolve().parents[2] / "docs" / "electronics"
 TEXT = {
     "EN": {
         "loop": "1 kHz loop",
-        "a20": ["A20", "74HC541 enable", "16 outputs OFF"],
+        "a20": ["A20", "74HCT541 enable", "16 outputs OFF"],
         "a21": ["A21 IN10", "WDT_OK", "firmware reads it"],
         "s2": ["S2 WDT RESET", "push-button (PCU box)"],
         "rc": "RC 100 kΩ / 1 µF",
@@ -20,7 +20,7 @@ TEXT = {
     },
     "AZ": {
         "loop": "1 kHz dövrü",
-        "a20": ["A20", "74HC541 enable", "16 çıxış SÖNÜR"],
+        "a20": ["A20", "74HCT541 enable", "16 çıxış SÖNÜR"],
         "a21": ["A21 IN10", "WDT_OK", "firmware oxuyur"],
         "s2": ["S2 WDT RESET", "düymə (PCU qutusu)"],
         "rc": "RC 100 kΩ / 1 µF",

@@ -58,6 +58,18 @@ const char* eventName(EventCode c) {
     return "Unknown";
 }
 
+// Names from the file itself (firmware, channel tags). A damaged record must not
+// put a comma, a line end or a control byte into the CSV.
+template <size_t N>
+std::string fileText(const char (&raw)[N]) {
+    std::string s;
+    for (size_t i = 0; i < N && raw[i] != '\0'; ++i) {
+        const char c = raw[i];
+        s += c > ' ' && c < 0x7F && c != ',' && c != '"' ? c : (c == ' ' ? ' ' : '?');
+    }
+    return s;
+}
+
 std::string eventDetail(const Event& e) {
     char b[160];
     switch (e.code) {
@@ -263,23 +275,17 @@ int main(int argc, char** argv) {
                     const bool first = session == 0;
                     session = h.sessionId;
                     ++nSessions;
-                    char fw[sizeof h.firmware + 1] = {};
-                    std::memcpy(fw, h.firmware, sizeof h.firmware);
                     std::fprintf(events, "%.6f,header,session,%08" PRIx32 " protocol v%u firmware %s unix %" PRIu32 "\n",
-                                 t, h.sessionId, h.protocolVersion, fw, h.unixTime);
+                                 t, h.sessionId, h.protocolVersion, fileText(h.firmware).c_str(), h.unixTime);
                     if (!first) break;  // the CSV columns are already written
                     std::fprintf(samples, "t_s,tick_ms,state,abort_reason,abort_channel,stage_s,t_ms,outputs,inputs,"
                                           "flags,checks,pump1_krpm,pump2_krpm,tvc1_deg,tvc2_deg,"
                                           "act_health,vesc1_fault,vesc2_fault,group_warn,ft14_level_lps");
                     for (uint8_t i = 0; i < h.channelCount; ++i) {
-                        char tag[kLogTagSize + 1] = {};
-                        std::memcpy(tag, h.tags[i], kLogTagSize);
-                        std::fprintf(samples, ",%s", tag);
+                        std::fprintf(samples, ",%s", fileText(h.tags[i]).c_str());
                     }
                     for (uint8_t i = 0; i < h.channelCount; ++i) {
-                        char tag[kLogTagSize + 1] = {};
-                        std::memcpy(tag, h.tags[i], kLogTagSize);
-                        std::fprintf(samples, ",%s_status", tag);
+                        std::fprintf(samples, ",%s_status", fileText(h.tags[i]).c_str());
                     }
                     std::fprintf(samples, "\n");
                     break;
